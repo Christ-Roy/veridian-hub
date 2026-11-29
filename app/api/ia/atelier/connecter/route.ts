@@ -10,10 +10,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { writeAuditLog } from '@/lib/admin/audit-log';
-import { RateLimiter } from '@/lib/auth/rate-limit';
 import { adresseAtelierDuTenant } from '@/lib/ia/atelier';
 import { connecterAtelier, etatAtelier } from '@/lib/ia/atelier-dispatch';
 import { espaceAtelier } from '@/lib/ia/atelier-espace';
+import { connecterLimiter, etatLimiter } from '@/lib/ia/atelier-limiteurs';
 import { contexteUtilisateur } from '@/lib/ia/contexte';
 import { refusSiCroisee } from '@/lib/ia/requete';
 import { prisma } from '@/lib/prisma';
@@ -22,8 +22,6 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /** 10 créations demandées par compte et par 10 minutes ; la lecture d'état, 120 (l'écran la relit toutes les 3 s). */
-export const connecterLimiter = new RateLimiter({ name: 'ia-atelier-connecter', capacity: 10, windowMs: 10 * 60_000 });
-export const etatLimiter = new RateLimiter({ name: 'ia-atelier-etat', capacity: 120, windowMs: 10 * 60_000 });
 
 const frais = (id: string) => adresseAtelierDuTenant(id, process.env, { frais: true });
 const trop = (s: number) => NextResponse.json({ error: 'trop_de_demandes' }, { status: 429, headers: { 'Retry-After': String(s) } });

@@ -56,7 +56,7 @@ describe('(a) le binaire officiel non modifié, ou rien', () => {
   });
 
   it('les empreintes gravées sont celles des tarballs officiels 0.3.330, et le Dockerfile installe ce paquet', () => {
-    expect(BINAIRE_ATTENDU.empreintes['linux-x64-musl']).toBe('510d57bbf077b49288b9f3b53b11324048f4c2da5dcb980563be82534980d621');
+    expect(BINAIRE_ATTENDU.empreintes['linux-x64-musl']).toBe('510d57bbf077b49288b9f3b53b11324048f4c2da5dcb980563be82534980d621'); // check-no-secrets:allow (empreinte SHA-256 publique du tarball npm officiel)
     const docker = readFileSync('Dockerfile', 'utf8');
     expect(docker).toContain(`@anthropic-ai/claude-agent-sdk@${BINAIRE_ATTENDU.paquet}`);
     expect(docker).toContain('claude-agent-sdk-linux-x64-musl/claude');

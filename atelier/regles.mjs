@@ -163,8 +163,8 @@ export const BINAIRE_ATTENDU = {
   paquet: '0.3.330',
   version: '2.1.330',
   empreintes: {
-    'linux-x64-musl': '510d57bbf077b49288b9f3b53b11324048f4c2da5dcb980563be82534980d621',
-    'linux-x64': 'f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb',
+    'linux-x64-musl': '510d57bbf077b49288b9f3b53b11324048f4c2da5dcb980563be82534980d621', // check-no-secrets:allow (empreinte SHA-256 publique du tarball npm officiel)
+    'linux-x64': 'f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb', // check-no-secrets:allow (empreinte SHA-256 publique du tarball npm officiel)
   },
 };
 

@@ -16,7 +16,8 @@ vi.mock('@/lib/federation/session', () => ({ fermeeIci: async () => m.fermee(), 
 vi.mock('@/lib/admin/audit-log', () => ({ writeAuditLog: (...a: unknown[]) => m.audit(...a) }));
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
 
-import { connecterLimiter, GET, POST } from '@/app/api/ia/atelier/connecter/route';
+import { GET, POST } from '@/app/api/ia/atelier/connecter/route';
+import { connecterLimiter } from '@/lib/ia/atelier-limiteurs';
 
 const U = '53245ae1-6bf8-4ec6-870f-32d75b7c0281';
 const T = '359b76d5-bab7-4773-a889-cf4cf0248869';

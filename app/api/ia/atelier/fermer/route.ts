@@ -13,7 +13,7 @@ import { contexteUtilisateur } from '@/lib/ia/contexte';
 import { refusSiCroisee } from '@/lib/ia/requete';
 import { prisma } from '@/lib/prisma';
 
-import { connecterLimiter } from '../connecter/route';
+import { connecterLimiter } from '@/lib/ia/atelier-limiteurs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
