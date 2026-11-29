@@ -207,6 +207,15 @@ job "hub" {
       # Traefik relit le catalogue toutes les 15 s : l'allocation sortante sert encore pendant qu'il l'oublie.
       shutdown_delay = "30s"
       kill_timeout   = "30s"
+      # Atelier en libre-service (VER-278) : le Hub dispatche `hub-atelier` dans le namespace `ateliers` avec l'identité de CETTE tâche
+      # (politique hub-ateliers-dispatch de l'infra : dispatch-job, read-job, list-jobs dans ateliers seulement). Aucun jeton rangé.
+      identity {
+        env = true
+      }
+      env {
+        # Le tag servi, passé en Meta image_tag au dispatch d'un atelier : l'atelier tourne la même image que le Hub.
+        HUB_IMAGE_TAG = "${var.image_tag}"
+      }
       service {
         name     = "hub-selfheal"
         provider = "nomad"
