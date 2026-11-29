@@ -622,7 +622,8 @@ EOH
   # Fusible de capacité : un client par atelier (pas d'enfermement par processus sur nos nœuds, docs/MON-IA.md).
   ATELIER_CLIENTS_MAX=1
   ATELIER_HUB_URL_FICHIER=/local/hub-url
-  {{ with nomadVar "nomad/jobs/hub" }}{{ with .ATELIER_SECRET }}ATELIER_SECRET={{ .Value }}{{ end }}{{ end }}
+  # Clé de CET atelier, jamais le secret maître (chasse sécu, 30/11) : sha256("<maître>:<t8>"), comme cleAtelier (lib/ia/atelier.ts).
+  {{ with nomadVar "nomad/jobs/hub" }}{{ with .ATELIER_SECRET }}ATELIER_SECRET={{ printf "%s:%s" .Value "${group.value}" | sha256Hex }}{{ end }}{{ end }}
   EOH
         }
         # Adresse interne du Hub, relue à chaque appel : un déploiement du Hub ne relance pas l'atelier. Pendant un

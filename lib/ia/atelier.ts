@@ -1,9 +1,9 @@
 /**
- * Le Hub et l'atelier (moteur `claude-code-abonnement`, docs/MON-IA.md). Les deux sens sont signés avec
- * ATELIER_SECRET (HMAC sur `${ts}.${corps}`, en-tête X-Veridian-Atelier-Signature). L'atelier n'a aucun
- * autre secret ; le Hub reste le seul à joindre les apps.
+ * Le Hub et l'atelier (moteur `claude-code-abonnement`, docs/MON-IA.md). Les deux sens sont signés avec la clé de
+ * l'atelier du tenant (HMAC sur `${ts}.${corps}`, en-tête X-Veridian-Atelier-Signature), dérivée du secret maître
+ * ATELIER_SECRET que seul le Hub détient : `cleAtelier`. L'atelier n'a que sa clé ; le Hub reste le seul à joindre les apps.
  */
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { adresseAuCatalogue, coupeDans, oublierCacheAteliers, suffixeAtelier } from './atelier-dispatch';
@@ -34,10 +34,25 @@ export async function adresseAtelierDuTenant(tenantId: string, env: NodeJS.Proce
   return (await adresseAuCatalogue(tenantId, env, o)) ?? adresseDuFichier(tenantId, env);
 }
 
+/**
+ * Clé de l'atelier d'un tenant (chasse sécu, 30/11) : `sha256("<maître>:<t8>")` en hexadécimal. Un atelier compromis ne signe
+ * plus que pour son tenant. Les gabarits Nomad la calculent pareil : `{{ printf "%s:%s" .Value <t8> | sha256Hex }}`.
+ */
+export function cleAtelier(maitre: string, tenantId: string): string {
+  return createHash('sha256').update(`${maitre}:${suffixeAtelier(tenantId)}`).digest('hex');
+}
+
+/**
+ * Passage à la clé par tenant : jusqu'à cette échéance, un atelier encore au secret maître est accepté (et journalisé), le
+ * temps que les gabarits des ateliers suivent. Après, plus jamais : la fenêtre se ferme seule.
+ */
+export const ECHEANCE_CLE_COMMUNE = Date.parse('2026-12-01T12:00:00Z');
+const cleCommuneAcceptee = (maintenant: number) => maintenant < ECHEANCE_CLE_COMMUNE;
+
 async function config(env: NodeJS.ProcessEnv = process.env, tenantId?: string) {
   const url = tenantId ? (await adresseAtelierDuTenant(tenantId, env))?.replace(/\/+$/, '') : undefined;
-  const secret = env.ATELIER_SECRET ?? '';
-  return url && secret.length >= 32 ? { url, secret } : null;
+  const maitre = env.ATELIER_SECRET ?? '';
+  return url && tenantId && maitre.length >= 32 ? { url, secret: cleAtelier(maitre, tenantId), maitre } : null;
 }
 
 /** Le tenant a-t-il un atelier joignable (né, secret posé) ? */
@@ -102,29 +117,56 @@ export async function appelerAtelier(
     if (typeof t.hubUserId !== 'string' || typeof t.sessionId !== 'string' || !opts.tenantId) throw new Error('atelier_tour_incomplet');
     charge.intention = jetonIntention(c.secret, { hubUserId: t.hubUserId, tenantId: opts.tenantId, sessionId: t.sessionId });
   }
-  const brut = JSON.stringify(charge);
-  const ts = String(Date.now());
-  const sig = createHmac('sha256', c.secret).update(`${ts}.${brut}`).digest('hex');
-  return fetch(`${c.url}${chemin}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Veridian-Timestamp': ts, 'X-Veridian-Atelier-Signature': sig },
-    body: brut,
-    signal: opts.signal ?? AbortSignal.timeout(180_000),
-  });
+  const envoyer = (cle: string, avecIntention: Record<string, unknown>) => {
+    const brut = JSON.stringify(avecIntention);
+    const ts = String(Date.now());
+    const sig = createHmac('sha256', cle).update(`${ts}.${brut}`).digest('hex');
+    return fetch(`${c.url}${chemin}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Veridian-Timestamp': ts, 'X-Veridian-Atelier-Signature': sig },
+      body: brut,
+      signal: opts.signal ?? AbortSignal.timeout(180_000),
+    });
+  };
+  const r = await envoyer(c.secret, charge);
+  // Atelier encore au secret maître (gabarit pas encore suivi) : une seconde tentative, jusqu'à l'échéance seulement.
+  if (r.status !== 401 || !cleCommuneAcceptee(Date.now())) return r;
+  console.warn(JSON.stringify({ tag: '[ia][atelier] cle_commune', sens: 'vers_atelier', t8: suffixeAtelier(opts.tenantId ?? '') }));
+  const ancienne = { ...charge };
+  if (chemin === '/tour') {
+    const t = corps as { hubUserId: string; sessionId: string };
+    ancienne.intention = jetonIntention(c.maitre, { hubUserId: t.hubUserId, tenantId: opts.tenantId!, sessionId: t.sessionId });
+  }
+  return envoyer(c.maitre, ancienne);
 }
 
 /** L'appel vient-il de l'atelier ? Signature valide et horodatage à moins de 5 minutes. */
 export function vientDeLAtelier(headers: Headers, brut: string, env: NodeJS.ProcessEnv = process.env, maintenant = Date.now()): boolean {
-  // Le secret seul : la vérification ne dépend d'aucune adresse d'atelier (D2 : plus d'atelier commun, 23/11).
-  const secret = env.ATELIER_SECRET ?? '';
+  // La clé du tenant annoncé dans le corps signé : un atelier ne signe que pour le sien (chasse sécu, 30/11).
+  const maitre = env.ATELIER_SECRET ?? '';
   const ts = headers.get('x-veridian-timestamp') ?? '';
   const sig = (headers.get('x-veridian-atelier-signature') ?? '').toLowerCase();
-  if (secret.length < 32 || !/^\d{10,16}$/.test(ts) || !/^[0-9a-f]{64}$/.test(sig)) return false;
+  if (maitre.length < 32 || !/^\d{10,16}$/.test(ts) || !/^[0-9a-f]{64}$/.test(sig)) return false;
   const tsMs = ts.length <= 10 ? Number(ts) * 1000 : Number(ts);
   if (Math.abs(maintenant - tsMs) > 5 * 60_000) return false;
-  const attendu = Buffer.from(createHmac('sha256', secret).update(`${ts}.${brut}`).digest('hex'));
-  const recu = Buffer.from(sig);
-  return attendu.length === recu.length && timingSafeEqual(attendu, recu);
+  let tenantId: unknown;
+  try {
+    tenantId = (JSON.parse(brut) as { tenantId?: unknown } | null)?.tenantId;
+  } catch {
+    return false;
+  }
+  if (typeof tenantId !== 'string' || suffixeAtelier(tenantId).length !== 8) return false;
+  const signeAvec = (cle: string) => {
+    const attendu = Buffer.from(createHmac('sha256', cle).update(`${ts}.${brut}`).digest('hex'));
+    const recu = Buffer.from(sig);
+    return attendu.length === recu.length && timingSafeEqual(attendu, recu);
+  };
+  if (signeAvec(cleAtelier(maitre, tenantId))) return true;
+  if (cleCommuneAcceptee(maintenant) && signeAvec(maitre)) {
+    console.warn(JSON.stringify({ tag: '[ia][atelier] cle_commune', sens: 'vers_hub', t8: suffixeAtelier(tenantId) }));
+    return true;
+  }
+  return false;
 }
 
 /**

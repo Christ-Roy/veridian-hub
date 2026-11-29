@@ -213,7 +213,12 @@ dispatcher, `GET /v1/jobs?namespace=ateliers&prefix=hub-atelier/dispatch-&meta=t
 d'arrêter un job ; « Débrancher et fermer » (`POST /api/ia/atelier/fermer`) débranche l'abonnement puis appelle `POST
 /fermer` (signé, anti-rejeu), l'atelier interrompt ses processus et sort en 0. Un atelier n'accepte que les appels de son
 tenant (`NOMAD_META_tenant`). Il joint le Hub par `ATELIER_HUB_URL` (https://app.veridian.site). Sans atelier, aucun
-(`atelier_indisponible`), jamais celui d'un autre tenant. La signature des appels ne dépend que d'`ATELIER_SECRET`.
+(`atelier_indisponible`), jamais celui d'un autre tenant. La signature des appels utilise la **clé de l'atelier du tenant** (chasse sécu, 30/11) : `cleAtelier` =
+`sha256("<ATELIER_SECRET>:<t8>")`, que le gabarit Nomad de l'atelier calcule pareil (`sha256Hex`). L'atelier ne détient jamais le
+secret maître : compromis, il ne signe que pour son tenant. Le Hub vérifie avec la clé du tenant annoncé dans le corps signé ; l'ancien
+secret commun est accepté, journalisé `[ia][atelier] cle_commune`, jusqu'au 01/12 12:00Z seulement (`ECHEANCE_CLE_COMMUNE`). La porte de
+l'atelier exige en plus une session touchée par le Hub depuis moins de 10 min (`TOUR_FRAIS_MS`) : un identifiant ancien, fuité ou
+rejoué, n'ouvre rien. Les journaux et l'audit ne portent que l'empreinte d'une session (`empreinteSession`, garde de contrat).
 
 Avant VER-278 : `local.ateliers` dans `deploy/hub.nomad.hcl` (8 premiers caractères du tenant_id), un `dynamic "group"` par
 tenant avec son volume `hub-atelier-<t8>` (`nomad-veridian/scripts/hub-ateliers.py ouvrir|fermer|migrer`) ; ces deux ateliers

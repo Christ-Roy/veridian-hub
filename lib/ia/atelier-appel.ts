@@ -12,10 +12,18 @@ import { MOTEUR_ABONNEMENT } from './atelier';
 
 export type DemandeAtelier = { hubUserId: string; tenantId: string; sessionId: string };
 
+/**
+ * Un appel de l'atelier n'arrive que pendant un tour que le Hub vient d'ouvrir (le tour est borné à 180 s, appelerAtelier) :
+ * le Hub a touché la session à l'instant. Une session restée sans usage plus de 10 min n'est celle d'aucun tour en cours :
+ * un identifiant fuité ou rejoué est refusé (chasse sécu, 30/11 : des sessions complètes avaient été journalisées).
+ */
+export const TOUR_FRAIS_MS = 10 * 60_000;
+
 export async function appelantPourAtelier(d: Partial<DemandeAtelier> & { app?: string }): Promise<{ qui: Appelant; t: DemandeAtelier } | null> {
   if (typeof d.hubUserId !== 'string' || typeof d.tenantId !== 'string' || typeof d.sessionId !== 'string') return null;
   const session = await prisma.iaSession.findUnique({ where: { id: d.sessionId } }).catch(() => null);
   if (!session || session.hubUserId !== d.hubUserId || session.tenantId !== d.tenantId || session.moteur !== MOTEUR_ABONNEMENT) return null;
+  if (!session.lastUsedAt || Date.now() - new Date(session.lastUsedAt).getTime() > TOUR_FRAIS_MS) return null;
   const triplet = { hubUserId: d.hubUserId, app: session.app, tenantId: d.tenantId };
   if (!(await ouvrirSession(prisma, triplet, MOTEUR_ABONNEMENT, d.sessionId))) return null;
   if (!(await estActive(prisma, triplet))) return null;
