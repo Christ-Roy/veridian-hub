@@ -32,7 +32,8 @@ const NOMS_APPS: Record<string, string> = { crm: 'Le CRM', twenty: 'Le CRM', aca
 type Params = { connecter?: string | string[]; app?: string | string[]; retour?: string | string[]; cle?: string | string[] };
 const un = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-export default async function AssistantsIaPage(props: { searchParams?: Promise<Params> } = {}) {
+// Props requises (contrainte PageProps de Next) : un paramètre facultatif ou une valeur par défaut fait échouer le build.
+export default async function AssistantsIaPage(props: { searchParams: Promise<Params> }) {
   const params = (await props.searchParams) ?? {};
   const session = await auth();
   if (!session?.user?.id) redirect('/login?callbackUrl=/dashboard/ia');
