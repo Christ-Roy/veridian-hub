@@ -2955,7 +2955,11 @@ connexion obligatoire d'une organisation (§5.19.6). Deux obligations, pour chaq
    Ainsi l'obligation d'une organisation n'a qu'une porte à tenir, le rebond, où le Hub la lit.
 
 Un compte non relié (client d'avant le Hub) garde sa porte locale jusqu'à son rattachement ; il n'en existe plus de
-nouveau, puisque le Hub crée seul les comptes.
+nouveau, puisque le Hub crée seul les comptes. **Ordre obligatoire pour un compte existant** : l'adresse est d'abord prouvée
+au Hub (`email_verified`), puis le compte est relié, puis sa porte locale se ferme. Relié sans adresse prouvée, il serait
+enfermé dehors : le rebond ne délivre aucun lien à une adresse non prouvée (§6bis.8.0), et sa porte locale serait fermée.
+Mesuré le 29/11 : trois clients réels d'Analytics ont un compte Hub sans adresse prouvée. Prouver l'adresse d'un client
+demande un mail à ce client : décision de Robert.
 
 **Mesure** : batterie, cas 61 (`e2e/systeme-sso/61-connexion-par-le-hub.spec.ts`) : A, l'adresse de l'app tapée avec une
 session Hub ouverte arrive sans écran (captures `61-<app>.png`) ; B, chaque porte locale d'un compte relié répond 403
