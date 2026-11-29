@@ -148,7 +148,8 @@ for (const { app, chemin } of APPS.filter((x) => !process.env.SSO_MON_IA_APP || 
           liens: Array.from(el.querySelectorAll('a[href]')).map((a) => a.getAttribute('href') ?? ''),
           texte: `${(el as HTMLElement).innerText} ${Array.from(el.querySelectorAll('input')).map((i) => (i as HTMLInputElement).value).join(' ')}`,
         }));
-        expect(l.assistants.filter((a) => !vu.liens.includes(a.installation)).map((a) => a.cle), 'carte : un bouton par assistant, lien du Hub').toEqual([]);
+        // `claude` est porté par « Connecter Claude » (§5.24.2, parcours du Hub) : il n'a plus de bouton à lui dans la carte.
+        expect(l.assistants.filter((a) => a.cle !== 'claude' && !vu.liens.includes(a.installation)).map((a) => a.cle), 'carte : un bouton par assistant (hors Claude), lien du Hub').toEqual([]);
         expect([vu.texte.includes(l.url), vu.texte.includes(l.claudeCode)], 'carte : adresse MCP et commande Claude Code').toEqual([true, true]);
       }
       await p1.waitForTimeout(2_000);
