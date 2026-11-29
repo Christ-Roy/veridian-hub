@@ -14,6 +14,8 @@ const m = vi.hoisted(() => ({
   session: vi.fn(),
   ouvert: vi.fn(),
   fournisseur: vi.fn(),
+  modeles: vi.fn(),
+  alerte: vi.fn(async () => true),
   atelier: vi.fn(),
   audit: vi.fn(async () => undefined),
   minute: { enforce: vi.fn(() => ({ ok: true })) },
@@ -25,6 +27,8 @@ vi.mock('@/lib/ia/fournisseur', async (orig) => ({
   verifierAppel: (...a: unknown[]) => m.qui(...a),
   appelerFournisseur: (...a: unknown[]) => m.fournisseur(...a),
 }));
+vi.mock('@/lib/ia/alerte-atelier', () => ({ signalerAtelierInjoignable: (...a: unknown[]) => m.alerte(...a) }));
+vi.mock('@/lib/ia/modeles', () => ({ resoudreModele: (...a: unknown[]) => m.modeles(...a) }));
 vi.mock('@/lib/ia/contexte', () => ({ espaceDe: (...a: unknown[]) => m.espace(...a), parMinute: m.minute, parJour: m.jour }));
 vi.mock('@/lib/ia/branchements', () => ({
   estActive: (...a: unknown[]) => m.active(...a),
@@ -53,6 +57,7 @@ beforeEach(() => {
   m.session.mockResolvedValue({ id: '00000000-0000-5000-8000-000000000001', creee: true });
   m.ouvert.mockResolvedValue(true);
   m.minute.enforce.mockReturnValue({ ok: true });
+  m.modeles.mockImplementation(async (d: unknown, b: { modele: string }) => ({ modele: d === 'veridian-auto' || !d ? b.modele : String(d) }));
   m.fournisseur.mockResolvedValue(new Response('data: {"choices":[{"delta":{"content":"12"}}]}\n\ndata: [DONE]\n\n'));
 });
 
@@ -116,5 +121,60 @@ describe('moteurs', () => {
     expect(texte).toContain('lecture seule');
     expect(texte.trim().endsWith('data: [DONE]')).toBe(true);
     expect(m.atelier).toHaveBeenCalledWith('/approbation', { hubUserId: 'robert', id: 'a1', ok: false }, { tenantId: 't1' });
+  });
+
+  describe('atelier injoignable : jamais de panne sèche', () => {
+    beforeEach(() => m.moteur.mockResolvedValue('claude-code-abonnement'));
+
+    it('clé branchée : bascule sur cle-api, même flux, audit bascule', async () => {
+      m.atelier.mockRejectedValue(new Error('atelier_non_configure'));
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const r = await POST(req());
+      expect(await r.text()).toContain('"content":"12"');
+      expect(m.fournisseur).toHaveBeenCalledTimes(1);
+      await new Promise((ok) => setTimeout(ok, 0));
+      expect(m.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ payload: expect.objectContaining({ bascule: 'atelier_injoignable', moteur: 'cle-api' }) }));
+      expect(m.alerte).toHaveBeenCalledWith('t1', 'atelier_non_configure');
+      expect(JSON.stringify(m.alerte.mock.calls)).not.toContain('sk-ant-x');
+      expect(JSON.stringify(m.alerte.mock.calls)).not.toContain('combien');
+      log.mockRestore();
+    });
+    it("atelier non-OK (502) : même bascule", async () => {
+      m.atelier.mockResolvedValue(new Response('boom', { status: 502 }));
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await (await POST(req())).text();
+      expect(m.fournisseur).toHaveBeenCalledTimes(1);
+      expect(m.alerte).toHaveBeenCalledWith('t1', 'statut_502');
+      log.mockRestore();
+    });
+    it("sans clé : un message qui dit quoi faire, avec le lien Mon IA, pas « incident de notre côté »", async () => {
+      m.atelier.mockRejectedValue(new Error('atelier_non_configure'));
+      m.cle.mockResolvedValue(null);
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const t = await (await POST(req())).text();
+      expect(t).toContain('/dashboard/ia');
+      expect(t).toContain('Branchez votre IA');
+      expect(t).not.toContain('incident de notre côté');
+      expect(m.fournisseur).not.toHaveBeenCalled();
+      log.mockRestore();
+    });
+  });
+
+  describe('modèle demandé (BYO key)', () => {
+    it('modèle du bon fournisseur : relayé tel quel', async () => {
+      await (await POST(req({ model: 'claude-opus-4-5', stream: true, messages: [{ role: 'user', content: 'x' }] }))).text();
+      expect(m.fournisseur.mock.calls[0][0]).toMatchObject({ modele: 'claude-opus-4-5' });
+    });
+    it('veridian-auto : modèle du branchement', async () => {
+      await (await POST(req())).text();
+      expect(m.fournisseur.mock.calls[0][0]).toMatchObject({ modele: 'claude-sonnet-5-5' });
+    });
+    it("modèle d'un autre fournisseur : 409 modele_hors_branchement, aucun appel", async () => {
+      m.modeles.mockResolvedValue({ refus: 'modele_hors_branchement', message: "Votre IA branchée est Anthropic, ce modèle n'y est pas." });
+      const r = await POST(req({ model: 'gpt-5.1', messages: [{ role: 'user', content: 'x' }] }));
+      expect(r.status).toBe(409);
+      expect((await r.json()).error.code).toBe('modele_hors_branchement');
+      expect(m.fournisseur).not.toHaveBeenCalled();
+    });
   });
 });

@@ -126,7 +126,7 @@ les autres apps (Academy).
 
 - **Point d'accès** : base `https://app.veridian.site/api/ia/v1`. `POST /chat/completions` (format OpenAI, `stream:
   true` : SSE `data: {…}` puis `data: [DONE]`, `choices[0].delta.content`, `delta.tool_calls`, `finish_reason`
-  `stop` ou `tool_calls`, `usage` dans le dernier morceau) ; `GET /models` → un seul modèle, `veridian-auto`. Erreurs
+  `stop` ou `tool_calls`, `usage` dans le dernier morceau) ; `GET /models` → `veridian-auto` et les alias génériques (« Quel modèle répond », plus bas). Erreurs
   au format OpenAI (`{ error: { message, type, code } }`), jamais de détail du fournisseur ni de clé.
 - **Authentification, deux niveaux, refus 401 au moindre écart** :
   1. `Authorization: Bearer <IA_FOURNISSEUR_CLE>` : la clé de l'instance Twenty (comparaison à temps constant).
@@ -154,6 +154,21 @@ les autres apps (Academy).
 - **Preuve attendue** : une question dans le chat natif de Twenty, sur le compte de Robert, qui lit une vraie donnée du
   CRM, et le fil qui revient au message suivant. Tests vus échouer : jeton absent, clé d'instance fausse, signature,
   `aud`, `exp`, `jti` rejoué, workspace étranger, compte non prouvé, retrait volontaire, plafond.
+
+#### Quel modèle répond, et jamais de panne sèche (29/11)
+
+Cible de Robert : BYO key, la clé ou l'intégration du client, jamais une API intégrée par nous.
+- `model` absent ou `veridian-auto` : le modèle choisi au branchement. Tout autre `model` est honoré **s'il appartient
+  au fournisseur de la clé** : identifiant exact présent dans le `GET <base>/models` du fournisseur (appelé avec SA clé,
+  liste gardée 1 h en mémoire, indexée par l'empreinte SHA-256 fournisseur + clé : jamais la clé en clair dans une clé
+  de cache ou un journal), ou **alias générique** résolu vers le meilleur correspondant (version la plus haute, sans
+  date ni variante mini/audio/image). Sinon `409 modele_hors_branchement` (« votre IA branchée est X, ce modèle n'y est
+  pas ») ; liste du fournisseur injoignable : `503 modeles_indisponibles`. L'atelier (abonnement) ignore `model`.
+- Alias (table `ALIAS_MODELES`, `lib/ia/modeles.ts`) : `claude-opus`, `claude-sonnet`, `claude-haiku` (Anthropic,
+  OpenRouter), `gpt` (OpenAI, OpenRouter), `mistral-large` (Mistral, OpenRouter). `GET /models` les liste avec `veridian-auto`.
+- **Atelier injoignable ou non-OK** : si une clé est branchée, la même question passe par la clé (`cle-api`, même flux,
+  audit `bascule: atelier_injoignable`). Sans clé, le chat dit quoi faire (brancher son IA sur `/dashboard/ia`). Journal
+  `[ia][atelier] injoignable` (tenant, cause courte, jamais le contenu).
 
 ## Où vit l'atelier (moteur abonnement)
 
