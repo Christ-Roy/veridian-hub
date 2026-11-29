@@ -674,12 +674,13 @@ EOH
       }
 
       # Sonde de sortie (ADR-033) : la sortie du réseau atelier perdue (règle CNI ou pare-feu), l'allocation échoue et
-      # Nomad la replace avec un réseau neuf. Pas de tâche planifiée. DNS sur les deux résolveurs autorisés, deux échecs
-      # consécutifs. Mêmes paramètres que les relais mail (éprouvés sur dragonair, plan/INFRA-CIBLE.md 4.1.6).
+      # Nomad la replace avec un réseau neuf. Pas de tâche planifiée. Deux noms de la liste blanche de sortie (30/11 : la liste
+      # blanche d'atelier-sortie répond NXDOMAIN à tout autre nom ; one.one.one.one tuait l'atelier de Robert), trois échecs
+      # consécutifs, trois relances (deux secondes de DNS perdues ne tuent plus l'atelier). Mêmes paramètres que les relais mail (éprouvés sur dragonair, plan/INFRA-CIBLE.md 4.1.6).
       task "hub-atelier-sonde-sortie" {
         driver = "docker"
         restart {
-          attempts = 1
+          attempts = 3
           interval = "10m"
           delay    = "5s"
           mode     = "fail"
@@ -687,7 +688,7 @@ EOH
         config {
           image        = "busybox:1.36.1@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662"
           command      = "sh"
-          args         = ["-c", "sleep 10; k=0; while :; do if timeout 3 nslookup -type=a one.one.one.one 1.1.1.1 >/dev/null 2>&1 || timeout 3 nslookup -type=a dns.quad9.net 9.9.9.9 >/dev/null 2>&1; then k=0; else k=$((k+1)); echo \"sortie KO ($k)\"; fi; [ $k -ge 2 ] && { echo 'sortie perdue : echec pour replanifier'; exit 1; }; sleep 5; done"]
+          args         = ["-c", "sleep 10; k=0; while :; do if timeout 3 nslookup -type=a api.anthropic.com 1.1.1.1 >/dev/null 2>&1 || timeout 3 nslookup -type=a app.veridian.site 9.9.9.9 >/dev/null 2>&1; then k=0; else k=$((k+1)); echo \"sortie KO ($k)\"; fi; [ $k -ge 3 ] && { echo 'sortie perdue : echec pour replanifier'; exit 1; }; sleep 5; done"]
           security_opt = ["no-new-privileges:true"]
           cap_drop     = ["ALL"]
           labels = {
