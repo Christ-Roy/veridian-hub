@@ -17,9 +17,9 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { Browser, BrowserContext } from '@playwright/test';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
 
-import { APP_URL, type AppKey } from './lib/cibles';
+import { APP_URL, HUB_URL, type AppKey } from './lib/cibles';
 import { cas, NonAbouti } from './lib/etat';
 import { adminOk } from './lib/hub-admin';
 import { assurerRybbit, compte, contexteDe } from './lib/monde';
@@ -29,14 +29,42 @@ const CAPTURES = join(RUN_DIR, 'captures');
 const ACADEMY = process.env.ACADEMY_URL || 'https://academy.app.veridian.site';
 const sabotage = process.env.SSO_SABOTAGE ?? '';
 
-type Entree = { app: AppKey | null; nom: string; url: string; connexion: RegExp };
-/** Où l'on entre (une page protégée de l'app) et à quoi se reconnaît son écran de connexion. */
+/**
+ * Preuve POSITIVE de session, lue chez l'app elle-même : l'absence de formulaire ne suffit pas (29/11, premier passage : Analytics « passait »
+ * sans compte Analytics, sur sa page d'accueil anonyme). Rend l'adresse vue par l'app, ou null.
+ */
+type Preuve = (page: Page) => Promise<string | null>;
+const lireJson = async (page: Page, url: string) => page.request.get(url, { timeout: 15_000 }).then((r) => (r.ok() ? r.json() : null)).catch(() => null);
+type Entree = { app: AppKey | null; nom: string; url: string; connexion: RegExp; session: Preuve };
+/** Où l'on entre (une page protégée de l'app), à quoi se reconnaît son écran de connexion, et comment elle dit qui est connecté. */
 const ENTREES: Entree[] = [
-  { app: 'prospection', nom: 'prospection', url: `${APP_URL.prospection}/`, connexion: /^\/login/ },
-  { app: 'notifuse', nom: 'mail', url: `${APP_URL.notifuse}/console/`, connexion: /^\/console\/signin/ },
-  { app: 'analytics', nom: 'analytics', url: `${APP_URL.analytics}/`, connexion: /^\/(login|signup)/ },
-  { app: null, nom: 'academy', url: `${ACADEMY}/`, connexion: /^\/login/ },
+  { app: 'prospection', nom: 'prospection', url: `${APP_URL.prospection}/`, connexion: /^\/login/,
+    session: async (p) => (await lireJson(p, `${APP_URL.prospection}/api/auth/session`))?.user?.email ?? null },
+  { app: 'notifuse', nom: 'mail', url: `${APP_URL.notifuse}/console/`, connexion: /^\/console\/signin/,
+    // La console garde son jeton en localStorage (pas de cookie) : on lit `user.me` avec lui.
+    session: async (p) => {
+      const jeton = await p.evaluate(() => Object.entries(localStorage).find(([k]) => /token/i.test(k))?.[1] ?? null).catch(() => null);
+      if (!jeton) return null;
+      const r = await p.request.get(`${APP_URL.notifuse}/api/user.me`, { headers: { authorization: `Bearer ${String(jeton).replace(/^"|"$/g, '')}` } }).catch(() => null);
+      return r?.ok() ? ((await r.json().catch(() => null))?.user?.email ?? null) : null;
+    } },
+  { app: 'analytics', nom: 'analytics', url: `${APP_URL.analytics}/`, connexion: /^\/(login|signup)/,
+    session: async (p) => (await lireJson(p, `${APP_URL.analytics}/api/auth/get-session`))?.user?.email ?? null },
+  // Academy n'a pas de route de session : son serveur renvoie un anonyme de /bienvenue sur /auth/depart (307, mesuré le 29/11). Un 200 sans
+  // redirection, avec les cookies de la page, est donc sa preuve de session.
+  { app: null, nom: 'academy', url: `${ACADEMY}/`, connexion: /^\/(login|auth\/depart)/,
+    session: async (p) => {
+      const r = await p.request.get(`${ACADEMY}/bienvenue`, { maxRedirects: 0, timeout: 15_000 }).catch(() => null);
+      return r?.status() === 200 ? 'session reconnue par Academy' : null;
+    } },
 ];
+
+/** Seuls les cookies du Hub : une session d'app restée d'un cas précédent ferait passer le cas sans rebond. */
+async function contexteHubSeul(browser: Browser, ctxHub: BrowserContext) {
+  const etat = await ctxHub.storageState();
+  const hub = new URL(HUB_URL).hostname;
+  return browser.newContext({ storageState: { cookies: etat.cookies.filter((c) => c.domain.replace(/^\./, '') === hub), origins: [] } });
+}
 
 async function entrerParLApp(ctx: BrowserContext, e: Entree) {
   const page = await ctx.newPage();
@@ -56,17 +84,20 @@ async function entrerParLApp(ctx: BrowserContext, e: Entree) {
   }
   // L'écran de connexion d'une SPA n'existe que dans le navigateur : on compte les champs VISIBLES.
   const champs = await page.locator('input[type=email]:visible, input[type=password]:visible, input[name=email]:visible').count().catch(() => 0);
+  const qui = await e.session(page);
   mkdirSync(CAPTURES, { recursive: true });
   await page.screenshot({ path: join(CAPTURES, `61-${e.nom}.png`), fullPage: false }).catch(() => undefined);
   await page.close();
-  return { hote: fin.host, chemin: fin.pathname, champs, attendu: hote, navigations };
+  return { hote: fin.host, chemin: fin.pathname, champs, qui, attendu: hote, navigations };
 }
 
-function jugerArrivee(e: Entree, r: Awaited<ReturnType<typeof entrerParLApp>>) {
+function jugerArrivee(e: Entree, r: Awaited<ReturnType<typeof entrerParLApp>>, email: string) {
   const vu = `fin sur ${r.hote}${r.chemin}, ${r.champs} champ(s) de connexion visible(s), parcours ${r.navigations.slice(0, 6).join(' → ')}`;
   if (r.hote !== r.attendu) throw new Error(`${e.nom} : pas arrivé dans l'app (${vu})`);
   if (e.connexion.test(r.chemin) || r.champs > 0) throw new Error(`${e.nom} : écran de connexion de l'app réaffiché malgré la session Hub (${vu})`);
-  return vu;
+  if (!r.qui) throw new Error(`${e.nom} : aucune session ouverte dans l'app, selon l'app elle-même (${vu})`);
+  if (r.qui.includes('@') && r.qui.toLowerCase() !== email.toLowerCase()) throw new Error(`${e.nom} : l'app a ouvert la session d'un AUTRE compte (${vu})`);
+  return `${vu} ; session lue chez l'app`;
 }
 
 /** Le compte A, relié à chaque app mesurée (Academy est réservée : on ouvre son accès, `delete-tenant` retire l'espace au nettoyage). */
@@ -82,11 +113,13 @@ for (const e of ENTREES) {
   cas(e.app, `${e.nom} : session Hub ouverte, l'adresse de l'app tapée directement arrive sans son écran de connexion`, async ({ browser }) => {
     const A = await compteRelie(browser);
     const sansSession = sabotage === 'hub-seul-sans-session' && e.nom === 'prospection';
-    const ctx = sansSession ? await browser.newContext() : await contexteDe(browser, A);
+    const hub = await contexteDe(browser, A);
+    const ctx = sansSession ? await browser.newContext() : await contexteHubSeul(browser, hub);
     try {
-      return jugerArrivee(e, await entrerParLApp(ctx, e));
+      return jugerArrivee(e, await entrerParLApp(ctx, e), A.email);
     } finally {
       await ctx.close();
+      await hub.close();
     }
   }, { timeout: 180_000 });
 }
