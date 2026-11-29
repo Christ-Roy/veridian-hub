@@ -45,6 +45,7 @@ const lancer = (code: string, o: Partial<DemandeProgramme> = {}) =>
   });
 
 beforeEach(() => {
+  vi.useRealTimers(); // un test qui fige la date ne la laisse jamais au suivant
   oublierProgrammes();
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
@@ -119,6 +120,10 @@ describe('bornes, tenues par le Hub', () => {
   });
 
   it('un programme à la fois par utilisateur ; le budget se vérifie avant, jamais à mi-course', async () => {
+    // Horloge figée : la fenêtre du budget est d'une minute ; sur un runner chargé la boucle dépassait 60 s et la place se rouvrait
+    // (CI rouge du 29/11 sur d6fc0f6). Seule la date est figée, les minuteries restent réelles (le programme tourne dans un processus).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-29T12:00:00Z'));
     const p = (await prendrePlace('u'));
     expect(p.ok).toBe(true);
     expect((await prendrePlace('u')).ok).toBe(false);
