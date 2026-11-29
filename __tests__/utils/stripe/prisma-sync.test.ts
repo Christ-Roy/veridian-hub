@@ -539,3 +539,61 @@ describe('manageSubscriptionStatusChange — analytics et crm suivent le palier 
     expect(setAppPlanMock).not.toHaveBeenCalled();
   });
 });
+
+describe('manageSubscriptionStatusChange — provisionne_max résiste à Stripe (VER-279)', () => {
+  const PROVISIONNE = {
+    id: 'tenant-1',
+    notifuseWorkspaceSlug: 'ws-1',
+    notifusePlan: 'enterprise',
+    prospectionPlan: 'enterprise',
+    prospectionProvisionedAt: new Date('2026-11-29T10:00:00Z'),
+    metadata: {
+      plan_offert: 'provisionne_max',
+      provisionne: { origine: 'cli', par: 'token:ADMIN_SECRET', le: '2026-11-29T10:00:00Z' },
+      notifuse_plan_source: 'provisionne_max',
+      analytics: { workspace_id: 'a' },
+      analytics_plan: 'enterprise',
+      analytics_plan_source: 'grant_manual',
+      crm: { workspace_id: 'c' },
+      crm_plan: 'enterprise',
+      crm_plan_source: 'grant_manual',
+    },
+  };
+
+  it('abonnement annulé (rétrogradation) : aucune app ne bouge, le Hub garde enterprise partout', async () => {
+    subscriptionsRetrieveMock.mockResolvedValueOnce(makeSub({ metadata: { plan_key: 'veridian-pro' }, status: 'canceled' }));
+    tenantFindFirstMock.mockResolvedValueOnce(PROVISIONNE);
+    const updatePlan = vi.fn(async () => undefined);
+    const { manageSubscriptionStatusChange } = await import('@/utils/stripe/prisma-sync');
+    const result = await manageSubscriptionStatusChange('sub_test_1', CUSTOMER, false, { notifuseClient: { updatePlan } as never });
+    const data = tenantUpdateMock.mock.calls[0][0].data;
+    expect(data).toEqual({ notifusePlan: 'enterprise', prospectionPlan: 'enterprise' });
+    expect(updatePlan, 'Notifuse ne reçoit aucun downgrade').not.toHaveBeenCalled();
+    expect(setAppPlanMock, 'ni Analytics ni le CRM').not.toHaveBeenCalled();
+    expect(result.applied.filter((a) => a.immune).map((a) => a.app).sort()).toEqual(['analytics', 'crm', 'notifuse', 'prospection']);
+    expect(result.failures).toEqual([]);
+  });
+
+  it('un bundle actif ne le fait pas descendre non plus (business < enterprise)', async () => {
+    subscriptionsRetrieveMock.mockResolvedValueOnce(makeSub({ metadata: { plan_key: 'veridian-business' } }));
+    tenantFindFirstMock.mockResolvedValueOnce(PROVISIONNE);
+    const updatePlan = vi.fn(async () => undefined);
+    const { manageSubscriptionStatusChange } = await import('@/utils/stripe/prisma-sync');
+    await manageSubscriptionStatusChange('sub_test_1', CUSTOMER, true, { notifuseClient: { updatePlan } as never });
+    expect(tenantUpdateMock.mock.calls[0][0].data).toEqual({ notifusePlan: 'enterprise', prospectionPlan: 'enterprise' });
+    expect(updatePlan).not.toHaveBeenCalled();
+    expect(setAppPlanMock).not.toHaveBeenCalled();
+  });
+
+  it('internal inchangé : Notifuse immunisé comme avant, et la marque provisionne_max n\'y est pas', async () => {
+    subscriptionsRetrieveMock.mockResolvedValueOnce(makeSub({ metadata: { plan_key: 'notifuse-pro' }, status: 'canceled' }));
+    tenantFindFirstMock.mockResolvedValueOnce({ id: 'tenant-1', notifuseWorkspaceSlug: null, notifusePlan: 'internal', prospectionPlan: 'pro', metadata: { notifuse_plan_source: 'internal' } });
+    const { manageSubscriptionStatusChange } = await import('@/utils/stripe/prisma-sync');
+    const result = await manageSubscriptionStatusChange('sub_test_1', CUSTOMER, false);
+    const data = tenantUpdateMock.mock.calls[0][0].data;
+    expect(data.notifusePlan).toBe('internal');
+    // Comme avant le 29/11 : Prospection d'un `internal` suit Stripe (seul `provisionne_max` l'immunise).
+    expect(data.prospectionPlan).toBe('freemium');
+    expect(result.applied.find((a) => a.app === 'prospection')?.immune).toBe(false);
+  });
+});

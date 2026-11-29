@@ -17,6 +17,8 @@ import {
 import { abonnerParDefaut } from '@/lib/evenements/naissance';
 import { prisma } from '@/lib/prisma';
 import { assurerTenantHub as assurerTenantHubDb } from '@/lib/tenants/assurer';
+import { estProvisionneMax, PROJECTION_PROVISIONNE_MAX } from '@/lib/plans/provisionne';
+import { pushProspectionPlan } from '@/lib/prospection/plan-push';
 
 function slugify(email: string): string {
   return email.split('@')[0].replace(/[^a-z0-9]/gi, '').toLowerCase();
@@ -58,11 +60,13 @@ export async function provisionNotifuseTenant(
     const avant = await prisma.tenant.findUnique({ where: { id: hubTenantId }, select: { notifuseWorkspaceSlug: true, metadata: true } });
     // Un espace déjà noté garde son identifiant, quel qu'il soit ; sinon le Hub le tire de l'id du tenant, le même à chaque rejeu.
     const workspaceId = avant?.notifuseWorkspaceSlug ?? workspaceIdDuTenant(hubTenantId, email);
+    // Compte provisionné (VER-279) : l'espace naît à son plan offert ; un curieux, en free.
+    const planNotifuse = estProvisionneMax(avant?.metadata) ? PROJECTION_PROVISIONNE_MAX.notifuse : 'free';
     const result = await client.provisionWorkspace({
       tenantId: workspaceId,
       ownerEmail: email,
       workspaceName,
-      plan: 'free',
+      plan: planNotifuse,
       hubUserId: userId,
       hubTenantId,
       emailProven: await isEmailProvenInDb(prisma, userId),
@@ -73,7 +77,7 @@ export async function provisionNotifuseTenant(
     // pour un espace neuf seulement (plan free, celui qu'il vient de recevoir). Meilleur effort.
     if (result.created) {
       await client
-        .updatePlan({ tenantId: result.workspace_id, plan: 'free', hubTenantId })
+        .updatePlan({ tenantId: result.workspace_id, plan: planNotifuse, hubTenantId })
         .catch((err: unknown) => logStep('NOTIFUSE', 'Lien tenant Hub non posé', { error: err instanceof Error ? err.message : 'erreur' }));
     }
     // Le lien seul, à chaque création comme à chaque rejeu : sans lui, Mail refuse les actions des autres apps (26/11, essai du CRM).
@@ -168,7 +172,16 @@ export async function provisionProspectionTenant(
       prospectionProvisionedAt: new Date(),
     };
 
-    await prisma.tenant.update({ where: { id: tenantId }, data: prospectionData, select: { id: true } });
+    const apres = await prisma.tenant.update({ where: { id: tenantId }, data: prospectionData, select: { id: true, metadata: true } });
+
+    // Compte provisionné (VER-279) : Prospection reçoit son plan offert dès la naissance de l'espace. Meilleur effort : un refus se
+    // lit dans reconcile, il ne casse pas l'ouverture.
+    if (estProvisionneMax(apres.metadata)) {
+      const plan = await pushProspectionPlan({ hubTenantId: tenantId, email, plan: PROJECTION_PROVISIONNE_MAX.prospection, planSource: 'grant_manual', reason: 'compte provisionné (VER-279)' })
+        .catch((err: unknown) => ({ ok: false as const, error: err instanceof Error ? err.message : 'erreur' }));
+      if (!plan.ok) logStep('PROSPECTION', 'Plan provisionné non posé', { error: plan.error });
+      else await prisma.tenant.update({ where: { id: tenantId }, data: { prospectionPlan: PROJECTION_PROVISIONNE_MAX.prospection }, select: { id: true } });
+    }
 
     try {
       await prisma.provisioningLog.create({

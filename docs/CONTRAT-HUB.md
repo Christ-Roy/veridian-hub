@@ -381,6 +381,12 @@ Tout app doit supporter **AU MINIMUM ces 3 plans non-Stripe** :
 | `lifetime_partner` | Partenaire bizdev qui doit accéder à l'app gratuitement | Équivalent à `pro` ou `enterprise` selon l'accord |
 | `internal` | Comptes internes Veridian (Robert, démo prospect, tests E2E) | Quota illimité — **ne PAS appliquer de paywall** |
 
+**`provisionne_max` (Robert, 29/11/2026, VER-279)** : compte créé par Robert ou à sa demande (route admin, CLI `hub users:create`).
+Ses mots : « si je demande de provisionner un compte c'est qu'il doit etre en max et les curieux que je ne connais pas doivent avoir
+tout dans la limite du freemium ». C'est une marque du HUB (`metadata.plan_offert`), jamais une valeur du fil : l'app reçoit
+`enterprise` + `grant_manual` (Academy : `entreprise` + `grant_manual`), donc rien à coder chez elle. Distinct d'`internal`
+(équipe Veridian). Détail : `PRICING-VERIDIAN.md` « Plans offerts » ; règle : `lib/plans/provisionne.ts`.
+
 **Critique** : ces plans sont **immune aux webhooks Stripe**. Si une subscription
 Stripe expire ou est canceled pour un tenant qui a `plan IN (lifetime_*, internal)`,
 le webhook **ne doit pas** downgrade le tenant à `free`. C'est ce que Notifuse a
@@ -827,6 +833,10 @@ le plan, sans aucune limite (générosité maximale) ; seule la marque blanche e
 Le Hub le pose par `hub plan --app analytics|crm`, à l'activation (`app-access`, première ouverture du
 CRM) et à chaque abonnement Stripe d'un bundle (`lib/plans/app-plan.ts`), et le retient dans
 `metadata.<app>_plan`. La découverte de l'app le rend, `hub reconcile` compare. Un refus n'écrit rien.
+**Plan à la naissance d'un espace (29/11, VER-279, remplace « aucun plan par défaut » du 22/11)** : compte provisionné, son
+plan offert (`enterprise`/`grant_manual`, Academy `entreprise`) ; curieux, `free`, que l'app a reçu au provisionnement et que le
+Hub NOTE avec la source locale `freemium`, sans rien pousser. Jamais de `grant_manual` free sur le fil : Analytics l'immunise
+(`updatePlan.ts`), le premier abonné resterait en free (défaut du 22/11).
 
 ### 5.3 `POST /api/tenants/attach-owner`
 
@@ -3178,8 +3188,10 @@ pour le bounce OAuth, sa déclaration (point 4) :
    Le regex de la whitelist ne suffit pas à lui seul.
 5. App à espace par utilisateur (CRM, Academy) : une entrée dans `ESPACE_APPS`
    (`lib/apps/espace-app.ts`), qui porte provisionnement, `metadata.<app>`, activation
-   `tenant_apps`, plan initial et suppression. App réservée (Academy) : le rebond refuse
-   (`user_not_in_app`) tout compte non activé au Hub, même connu de l'app.
+   `tenant_apps`, plan initial et suppression. Depuis le 29/11 (VER-279), CRM, Analytics et
+   Academy sont ouverts à TOUT compte (`lib/tenant-apps` : défaut ouvert) ; le rebond refuse
+   (`user_not_in_app`) seulement un compte dont l'app a été coupée (`enabled=false`). Le CMS,
+   qui s'éteint, reste réservé.
 Aucune PR Hub, aucune migration Hub, aucun déploiement Hub n'est requis
 pour onboarder l'OAuth de la nouvelle app.
 
@@ -4753,6 +4765,15 @@ chaque app retry indéfiniment avec backoff plafond 1h.
 ---
 
 ## 16. Changements
+
+### v1.11 — 2026-11-29 (tout ouvert, `provisionne_max`, VER-279)
+
+- **Décision de Robert du 29/11** (vérifiée par la parente dans la transcription) : « je veux pas que ce sois ça. tout doit etre
+  natif et ouvert completement quand je créer un compte ou que tu m'aide a le faire via le cli si je demande de provisionner un
+  compte c'est qu'il doit etre en max et les curieux que je ne connais pas doivent avoir tout dans la limite du freemium ».
+- Plan offert `provisionne_max` (§3.3) ; apps réservées ouvertes par défaut, CMS excepté (§11, point 5) ; plan `free` noté pour
+  chaque curieux (§5, Analytics et CRM) ; connexions extérieures ouvertes par défaut (`CONNECTEURS.md`). Levées : « aucun plan par
+  défaut » (22/11), accès Academy à la main (22/11), connexions fermées par défaut (25/11).
 
 ### v1.10 — 2026-11-29 (le Hub fournisseur OIDC)
 

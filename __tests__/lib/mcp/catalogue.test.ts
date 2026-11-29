@@ -14,21 +14,22 @@ const QUI = { hubUserId: 'u', email: 'u@example.test', clientId: 'c', scope: 've
 const APP = { appKey: 'crm', label: 'CRM', mcpUrl: 'https://crm.test/mcp' };
 
 describe('appsDe et espacesDe', () => {
-  it('une app « tenant_app » n\'est ouverte que si elle est activée pour ce compte', async () => {
-    const base = (actives: string[]) => ({
+  it('une app « tenant_app » est ouverte par défaut (29/11, VER-279), fermée par une coupure explicite ; le CMS seulement activé', async () => {
+    const base = (lignes: Array<{ appKey: string; enabled: boolean }>) => ({
       ...LIBRE,
-      mcpApp: { findMany: async () => [{ appKey: 'academy', label: 'Academy', mcpUrl: 'x', acces: 'tenant_app' }, { appKey: 'notifuse', label: 'Mail', mcpUrl: 'y', acces: 'tous' }] },
-      tenantApp: { findMany: async () => actives.map((appKey) => ({ appKey })) },
+      mcpApp: { findMany: async () => [{ appKey: 'academy', label: 'Academy', mcpUrl: 'x', acces: 'tenant_app' }, { appKey: 'cms', label: 'CMS', mcpUrl: 'z', acces: 'tenant_app' }, { appKey: 'notifuse', label: 'Mail', mcpUrl: 'y', acces: 'tous' }] },
+      tenantApp: { findMany: async () => lignes },
     }) as unknown as Db;
-    expect((await appsDe(base([]), 'u', { par: 'personne' })).map((a) => a.appKey)).toEqual(['notifuse']);
-    expect((await appsDe(base(['academy']), 'u', { par: 'personne' })).map((a) => a.appKey)).toEqual(['academy', 'notifuse']);
+    expect((await appsDe(base([]), 'u', { par: 'personne' })).map((a) => a.appKey)).toEqual(['academy', 'notifuse']);
+    expect((await appsDe(base([{ appKey: 'academy', enabled: false }]), 'u', { par: 'personne' })).map((a) => a.appKey)).toEqual(['notifuse']);
+    expect((await appsDe(base([{ appKey: 'cms', enabled: true }]), 'u', { par: 'personne' })).map((a) => a.appKey)).toEqual(['academy', 'cms', 'notifuse']);
   });
 
-  it('le CRM coché par une organisation s\'ouvre à son membre vivant ; retiré, il se referme ; Academy non', async () => {
+  it('le CRM coché par une organisation s\'ouvre à son membre vivant (qui l\'a coupé pour lui) ; retiré, il se referme ; Academy non', async () => {
     const base = (membre: boolean) => ({
       ...LIBRE,
       mcpApp: { findMany: async () => ['academy', 'twenty'].map((appKey) => ({ appKey, label: appKey, mcpUrl: 'x', acces: 'tenant_app' })) },
-      tenantApp: { findMany: async () => [] },
+      tenantApp: { findMany: async () => [{ appKey: 'academy', enabled: false }, { appKey: 'twenty', enabled: false }] },
       tenantMember: { findMany: async () => (membre ? [{ tenantId: 'T' }] : []) },
       tenant: { findMany: async ({ where }: { where: { OR: { id?: { in: string[] } }[] } }) => where.OR.flatMap((o) => o.id?.in ?? []).map((id) => ({ id })) },
       organisation: { findMany: async ({ where }: { where: { tenantId: { in: string[] } } }) => where.tenantId.in.map(() => ({ modules: ['crm', 'academy'] })) },

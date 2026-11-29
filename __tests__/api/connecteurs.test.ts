@@ -43,7 +43,7 @@ describe('POST', () => {
     expect(r.cookie).toMatch(/veridian-connecteur=scelle; Path=\/api\/connecteurs\/retour;.*Max-Age=600;.*Secure; HttpOnly; SameSite=lax/i);
   });
   it('fermé : brancher est refusé AVANT tout départ, couper marche', async () => {
-    vi.stubEnv('CONNECTEURS_OUVERTS', '');
+    vi.stubEnv('CONNECTEURS_OUVERTS', '0');
     expect((await jouer({ connecteur: 'notion', geste: 'brancher' })).lieu).toBe('/dashboard/connexions?avis=ferme');
     expect(m.partir).not.toHaveBeenCalled();
     expect((await jouer({ connecteur: 'notion', geste: 'couper' })).lieu).toContain('avis=coupee');
@@ -55,7 +55,7 @@ describe('POST', () => {
     expect((await jouer({ connecteur: 'notion', geste: 'brancher' })).lieu).not.toContain('avis=ferme');
   });
   it('fermé : allumer et remplacer sont refusés sans rien toucher ; éteindre et garder, qui retirent un accès, marchent', async () => {
-    vi.stubEnv('CONNECTEURS_OUVERTS', '');
+    vi.stubEnv('CONNECTEURS_OUVERTS', '0');
     for (const geste of ['allumer', 'remplacer']) expect((await jouer({ connecteur: 'notion', geste })).lieu).toContain('avis=ferme');
     expect([m.regler.mock.calls.length, m.trancher.mock.calls.length]).toEqual([0, 0]);
     expect([(await jouer({ connecteur: 'notion', geste: 'eteindre' })).lieu, (await jouer({ connecteur: 'notion', geste: 'garder' })).lieu]).toEqual(['/dashboard/connexions?avis=lecture', '/dashboard/connexions?avis=garde&service=notion']);

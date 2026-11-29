@@ -1,7 +1,7 @@
 /**
  * Quelles apps sont ouvertes pour un compte, et par où on y entre.
  * Seule vérité : la page du tableau de bord et le sélecteur d'apps de l'en-tête l'appellent toutes deux.
- * Une app ouverte : activée (apps réservées), ou provisionnée, ou servie par les notes du tenant. Academy reste réservée : sans activation, rien.
+ * Une app ouverte : ouverte au compte (`getEnabledGatedApps` : ouvert par défaut sauf coupure, 29/11), ou provisionnée, ou servie par les notes du tenant.
  */
 import { idEspaceMeta } from '@/lib/apps/espace-note';
 import { lienApp } from '@/lib/apps/lien-app';
@@ -34,7 +34,7 @@ export function notesTenant(tenant: TenantApps) {
 
 export type EntreeApps = {
   tenant: TenantApps;
-  /** Apps réservées activées pour ce compte (`getEnabledGatedApps`). */
+  /** Apps ouvertes à ce compte (`getEnabledGatedApps` : défaut ouvert, coupure explicite). */
   activees: ReadonlySet<string>;
   /** Sites qu'Analytics reconnaît pour cet email (0 si muet) : en avoir un suffit à ouvrir la carte. */
   sitesAnalytics?: number;
@@ -56,7 +56,7 @@ export function etatApps({ tenant, activees, sitesAnalytics = 0, env = process.e
     cms: activees.has('cms') || !!notes.cms?.fallback_url || !!idEspaceMeta(tenant?.metadata, 'cms'),
     // Le CRM est ouvert à tout compte : la première ouverture crée l'espace.
     crm: !!env.CRM_API_URL,
-    // Academy est réservée : activée ET branchée.
+    // Academy : ouverte au compte (défaut, 29/11) ET branchée ; une coupure explicite la retire.
     academy: activees.has('academy') && !!env.ACADEMY_API_URL,
   };
 }

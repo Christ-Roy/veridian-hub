@@ -1,25 +1,42 @@
 /**
- * Activation des apps "gated" par tenant — panneau d'admin SaaS.
+ * Activation des apps « réservées » par compte (`tenant_apps`).
  *
- * Robert (gestionnaire SaaS) active/désactive une app pour un tenant via
- * l'Admin API. Le dashboard lit ces flags pour décider quelles cards de
- * services pas-encore-grand-public afficher comme "actives".
- *
- * Modèle (décision 2026-05-29) :
- *   - DÉFAUT OFF : sans row `TenantApp.enabled=true`, l'app est désactivée.
- *   - Apps GATED : twenty (CRM), analytics, cms, academy — pas prêtes pour le
- *     grand public, activées au cas par cas par tenant (academy : Robert seul, 22/11).
- *   - Apps GRAND PUBLIC : prospection, notifuse — TOUJOURS visibles, jamais
- *     gérées par ce système (ne pas les passer ici).
+ * Modèle (Robert, 29/11, VER-279 : « tout doit etre natif et ouvert completement […] les curieux que je ne connais pas doivent avoir
+ * tout dans la limite du freemium ») : OUVERT PAR DÉFAUT. Sans ligne, le CRM, Analytics et Academy sont ouverts à tout compte ; une
+ * ligne `enabled=false` est une coupure explicite (`hub app-access … --enabled false`), qui tient. Remplace le « défaut OFF » du
+ * 29/05 et l'activation d'Academy à la main du 22/11.
+ *   - Le CMS reste réservé (il s'éteint) : ouvert seulement par une ligne `enabled=true`.
+ *   - Prospection et Mail ne passent pas ici (toujours ouverts).
  */
 
 import type { PrismaClient } from '@prisma/client';
 
 import { appsParOrganisation } from './organisation';
 
-/** Apps gérées par le système d'activation par tenant (gated, défaut OFF). */
+/** Apps gérées par le système d'activation par compte. */
 export const GATED_APP_KEYS = ['twenty', 'analytics', 'cms', 'academy'] as const;
 export type GatedAppKey = (typeof GATED_APP_KEYS)[number];
+
+/** Ouvertes à tout compte sans ligne (29/11). Le CMS n'y est pas : il s'éteint. */
+export const OUVERTES_PAR_DEFAUT: readonly string[] = ['twenty', 'analytics', 'academy'];
+
+/**
+ * Parmi `cles`, celles qui sont ouvertes à ce compte, d'après ses lignes : une ligne `enabled=true` ouvre, `enabled=false` coupe,
+ * sans ligne c'est le défaut (ouvert pour `OUVERTES_PAR_DEFAUT`). Une ligne sans champ `enabled` vaut ouverte (lecture filtrée).
+ * Seule règle : le tableau de bord, le rebond, la porte MCP et la délégation la lisent toutes.
+ */
+export function ouvertesSelonLignes(cles: readonly string[], lignes: ReadonlyArray<{ appKey: string; enabled?: boolean | null }>): Set<string> {
+  const etat = new Map<string, boolean>();
+  for (const l of lignes) etat.set(l.appKey, l.enabled !== false);
+  return new Set(cles.filter((k) => etat.get(k) ?? OUVERTES_PAR_DEFAUT.includes(k)));
+}
+
+/** Les mêmes, lues en base pour un compte (une requête). */
+export async function appsOuvertesParmi(db: Pick<PrismaClient, 'tenantApp'>, userUuid: string, cles: readonly string[]): Promise<Set<string>> {
+  if (!cles.length) return new Set();
+  const lignes = await db.tenantApp.findMany({ where: { userId: userUuid, appKey: { in: [...cles] } }, select: { appKey: true, enabled: true } });
+  return ouvertesSelonLignes(cles, lignes ?? []);
+}
 
 /** True si `key` est une app gated valide. */
 export function isGatedAppKey(key: string): key is GatedAppKey {
@@ -27,8 +44,8 @@ export function isGatedAppKey(key: string): key is GatedAppKey {
 }
 
 /**
- * Retourne l'ensemble des apps gated ACTIVÉES pour un tenant (par son UUID
- * bridge). Une app absente de la table = désactivée (défaut OFF).
+ * Retourne l'ensemble des apps réservées OUVERTES pour un compte (par son UUID
+ * bridge) : ses lignes, le défaut ouvert (`ouvertesSelonLignes`), et ce que son organisation a coché.
  *
  * Best-effort : toute erreur DB renvoie un Set vide (le dashboard reste
  * affichable, toutes les apps gated retombent OFF — fail-safe : on ne
@@ -40,12 +57,12 @@ export async function getEnabledGatedApps(
 ): Promise<Set<GatedAppKey>> {
   try {
     const rows = await prisma.tenantApp.findMany({
-      where: { userId: userUuidValue, enabled: true },
-      select: { appKey: true },
+      where: { userId: userUuidValue },
+      select: { appKey: true, enabled: true },
     });
     const enabled = new Set<GatedAppKey>();
-    for (const row of rows) {
-      if (isGatedAppKey(row.appKey)) enabled.add(row.appKey);
+    for (const app of Array.from(ouvertesSelonLignes(GATED_APP_KEYS, rows))) {
+      if (isGatedAppKey(app)) enabled.add(app);
     }
     for (const app of Array.from(await appsParOrganisation(prisma, userUuidValue))) enabled.add(app);
     return enabled;

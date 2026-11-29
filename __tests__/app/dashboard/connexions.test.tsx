@@ -29,7 +29,7 @@ it('chacun son geste : brancher, couper, rebrancher ; aucun champ de clé', asyn
   expect([h.includes('Rebrancher'), /type="(password|text)"/.test(h)]).toEqual([true, false]);
 });
 it('fermé : rien à brancher, ce qui est branché se coupe', async () => {
-  vi.stubEnv('CONNECTEURS_OUVERTS', '');
+  vi.stubEnv('CONNECTEURS_OUVERTS', '0');
   expect(gestes(await html())).toEqual(['Couper Linear', 'Couper Canva']);
   m.liste.mockResolvedValue([]);
   expect(await html()).toContain('pas encore ouverte');
@@ -50,14 +50,14 @@ it('lecture seule dite, écriture service par service ; fermé, elle s\'éteint 
   const h = await html();
   expect(gestes(h)).toEqual(['Allumer l\'écriture de Notion', 'Couper Notion', 'Éteindre l\'écriture de Linear', 'Couper Linear', 'Couper Sentry']);
   expect([h.includes('Lecture seule.'), h.includes('Lecture et écriture.'), h.includes('attendent notre relecture')]).toEqual([true, true, true]);
-  vi.stubEnv('CONNECTEURS_OUVERTS', '');
+  vi.stubEnv('CONNECTEURS_OUVERTS', '0');
   expect(gestes(await html())).toEqual(['Couper Notion', 'Éteindre l\'écriture de Linear', 'Couper Linear', 'Couper Sentry']);
 });
 it('rebranchement : les deux comptes montrés, deux choix ; fermé, seulement garder', async () => {
   m.liste.mockResolvedValue([S({ cle: 'notion', nom: 'Notion', etat: 'active', compte: 'ACME', attente: { compte: null } })]);
   const h = await html();
   expect([h.includes('Relié : ACME. Nouveau : nom non donné par le service.'), gestes(h)]).toEqual([true, ['Couper Notion', 'Prendre le nouveau compte de Notion', 'Garder le compte actuel de Notion']]);
-  vi.stubEnv('CONNECTEURS_OUVERTS', '');
+  vi.stubEnv('CONNECTEURS_OUVERTS', '0');
   expect(gestes(await html())).toEqual(['Couper Notion', 'Garder le compte actuel de Notion']);
 });
 it.each([['organisation', { user: { federe: true } }], ['emprunt', { user: { impersonated: true } }], ['sans session', null]])('session %s : ses connexions ne sont pas lues', async (_n, x) => {

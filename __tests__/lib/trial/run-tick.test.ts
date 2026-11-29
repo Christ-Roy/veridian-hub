@@ -805,3 +805,70 @@ describe('runTrialTick — Notifuse reçoit son slug, la ligne porte l\'id du te
     expect(updatePlanMock).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'robertbrunon', plan: 'pro' }));
   });
 });
+
+// ============================================================================
+// provisionne_max : immunisé contre la machine d'essai (VER-279, 29/11)
+// ============================================================================
+
+describe('runTrialTick — un compte provisionné n\'est jamais touché par l\'essai (VER-279)', () => {
+  const HUB = '359b76d5-bab7-4773-a889-cf4cf0248869';
+  const PROVISIONNE = { id: HUB, slug: 'pmax', notifuseWorkspaceSlug: 'pmax', userId: 'u', notifuseUserEmail: 'o@x.fr', metadata: { plan_offert: 'provisionne_max' } };
+  const deps = (updatePlan: ReturnType<typeof vi.fn>, sendEmail: ReturnType<typeof vi.fn>) => ({
+    notifuseClient: { updatePlan } as never,
+    sendEmail,
+    notifierAlerte: vi.fn(),
+    hasActiveStripeSubForTenant: vi.fn().mockResolvedValue(false),
+    now: NOW,
+  });
+
+  it('les trois requêtes l\'écartent (marque plan_offert), comme un tenant supprimé', async () => {
+    setupEmptyScans();
+    const { runTrialTick } = await import('@/lib/trial/run-tick');
+    await runTrialTick({ now: NOW });
+    expect(queryRawMock).toHaveBeenCalledTimes(3);
+    for (const call of queryRawMock.mock.calls) {
+      const sqlObj = call[0] as { strings?: readonly string[]; sql?: string };
+      const sqlString = sqlObj.strings ? sqlObj.strings.join('') : (sqlObj.sql ?? String(sqlObj));
+      expect(sqlString).toMatch(/metadata->>'plan_offert'.*<> 'provisionne_max'/);
+    }
+  });
+
+  it('activation : rien (ni état, ni plan pro, ni mail), même si la ligne passe la requête', async () => {
+    queryRawMock.mockResolvedValueOnce([{ tenant_id: HUB, app: 'notifuse', eligible_at: new Date(NOW.getTime() - 49 * 3600_000) }]);
+    queryRawMock.mockResolvedValue([]);
+    tenantFindManyMock.mockResolvedValue([PROVISIONNE]);
+    const updatePlan = vi.fn().mockResolvedValue(undefined);
+    const sendEmail = vi.fn().mockResolvedValue(undefined);
+    const { runTrialTick } = await import('@/lib/trial/run-tick');
+    const summary = await runTrialTick(deps(updatePlan, sendEmail));
+    expect(summary.activated).toBe(0);
+    expect(updatePlan).not.toHaveBeenCalled();
+    expect(tenantTrialUpdateMock).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('fin d\'essai : jamais ramené au free, aucun mail d\'expiration', async () => {
+    queryRawMock.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ tenant_id: HUB, app: 'notifuse', trial_ends_at: new Date('2026-06-15T11:00:00Z') }]);
+    tenantFindManyMock.mockResolvedValue([PROVISIONNE]);
+    const updatePlan = vi.fn().mockResolvedValue(undefined);
+    const sendEmail = vi.fn().mockResolvedValue(undefined);
+    const { runTrialTick } = await import('@/lib/trial/run-tick');
+    const summary = await runTrialTick(deps(updatePlan, sendEmail));
+    expect(summary.expired).toBe(0);
+    expect(updatePlan).not.toHaveBeenCalled();
+    expect(tenantTrialUpdateMock).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('témoin : le même compte SANS la marque est activé (le test sait voir une activation)', async () => {
+    queryRawMock.mockResolvedValueOnce([{ tenant_id: HUB, app: 'notifuse', eligible_at: new Date(NOW.getTime() - 49 * 3600_000) }]);
+    queryRawMock.mockResolvedValue([]);
+    tenantTrialUpdateMock.mockResolvedValue({});
+    tenantFindManyMock.mockResolvedValue([{ ...PROVISIONNE, metadata: { plan_offert: 'internal' } }]);
+    const updatePlan = vi.fn().mockResolvedValue(undefined);
+    const { runTrialTick } = await import('@/lib/trial/run-tick');
+    const summary = await runTrialTick(deps(updatePlan, vi.fn().mockResolvedValue(undefined)));
+    expect(summary.activated).toBe(1);
+    expect(updatePlan).toHaveBeenCalledWith(expect.objectContaining({ plan: 'pro' }));
+  });
+});

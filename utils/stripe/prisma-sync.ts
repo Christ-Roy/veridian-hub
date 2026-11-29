@@ -13,6 +13,7 @@
 
 import { pushProspectionPlan } from '@/lib/prospection/plan-push';
 import { bundleTier, estPlanOffert, PLAN_APPS, setAppPlan, tenantHasApp, type PlanApp } from '@/lib/plans/app-plan';
+import { estProvisionneMax, PLAN_PROVISIONNE_MAX, PROJECTION_PROVISIONNE_MAX } from '@/lib/plans/provisionne';
 import { trialStatusForTenant } from '@/lib/plans/trial-status';
 import Stripe from 'stripe';
 
@@ -291,9 +292,11 @@ export async function manageSubscriptionStatusChange(
   const meta = (tenant.metadata as Record<string, unknown> | null) ?? {};
   const notifusePlanSource =
     (meta.notifuse_plan_source as string | undefined) ?? 'manual';
-  const isImmuneNotifuse = ['lifetime_site_vitrine', 'lifetime_partner', 'internal'].includes(
-    notifusePlanSource,
-  );
+  // `provisionne_max` (VER-279) : le compte provisionné est immunisé partout, Notifuse comme Prospection.
+  const isProvisionneMax = estProvisionneMax(meta);
+  const isImmuneNotifuse =
+    isProvisionneMax ||
+    ['lifetime_site_vitrine', 'lifetime_partner', 'internal', PLAN_PROVISIONNE_MAX].includes(notifusePlanSource);
 
   const targetNotifuse = isImmuneNotifuse
     ? tenant.notifusePlan ?? 'free'
@@ -301,9 +304,11 @@ export async function manageSubscriptionStatusChange(
       ? appPlans.find((p) => p.app === 'notifuse')?.plan?.replace(/^notifuse-/, '') ?? 'free'
       : 'free';
 
-  const targetProspection = isActive
-    ? appPlans.find((p) => p.app === 'prospection')?.plan?.replace(/^prospection-/, '') ?? 'freemium'
-    : 'freemium';
+  const targetProspection = isProvisionneMax
+    ? tenant.prospectionPlan ?? PROJECTION_PROVISIONNE_MAX.prospection
+    : isActive
+      ? appPlans.find((p) => p.app === 'prospection')?.plan?.replace(/^prospection-/, '') ?? 'freemium'
+      : 'freemium';
 
   // ─── 1. Sync DB Hub (source de vérité côté Hub) ───
   try {
@@ -323,7 +328,7 @@ export async function manageSubscriptionStatusChange(
   }
 
   result.applied.push({ app: 'notifuse', targetPlan: targetNotifuse, immune: isImmuneNotifuse });
-  result.applied.push({ app: 'prospection', targetPlan: targetProspection, immune: false });
+  result.applied.push({ app: 'prospection', targetPlan: targetProspection, immune: isProvisionneMax });
 
   console.log(
     `[stripe-sync] Tenant ${tenant.id} updated: notifuse=${targetNotifuse}, prospection=${targetProspection} ` +
@@ -426,7 +431,7 @@ export async function manageSubscriptionStatusChange(
 
   // ─── 3. Propagation HMAC Hub → Prospection ───
   // Un plan offert côté app reste immune (409 traité comme tel par le helper).
-  if (tenant.prospectionProvisionedAt) {
+  if (tenant.prospectionProvisionedAt && !isProvisionneMax) {
     const owner = await prisma.user.findFirst({
       where: { supabaseUserId: uuid },
       select: { email: true },

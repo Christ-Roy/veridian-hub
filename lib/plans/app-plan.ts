@@ -15,6 +15,7 @@ import type { PrismaClient } from '@prisma/client';
 
 import { resolveAppConfig } from '@/lib/auth/bounce-apps';
 import { entetesSignature } from '@/lib/hmac/signature-hub';
+import { estProvisionneMax, planProvisionne, SOURCE_FREEMIUM } from '@/lib/plans/provisionne';
 import { trialStatusForTenant, type TenantTrialStatus } from '@/lib/plans/trial-status';
 import { fusionnerMetadata } from '@/lib/tenants/metadata-fusion';
 
@@ -96,6 +97,8 @@ export function choisirPlanInitial(
   metadata: unknown,
   app: PlanApp,
 ): { plan: string; planSource: PlanSource } | null {
+  // Compte provisionné (VER-279) : son plan offert, quelle que soit l'app qui naît.
+  if (estProvisionneMax(metadata)) return planProvisionne(app);
   const { plan, source } = readAppPlan(metadata, app);
   if (!isAppPlan(app, plan)) return null;
   const planSource = (PLAN_SOURCES as readonly string[]).includes(source ?? '') ? (source as PlanSource) : null;
@@ -110,8 +113,23 @@ export function choisirPlanInitial(
  * abonné (22/11). Même règle chez Twenty et Academy.
  */
 export function estPlanOffert(metadata: unknown, app: PlanApp): boolean {
+  if (estProvisionneMax(metadata)) return true;
   const { plan, source } = readAppPlan(metadata, app);
   return source === 'grant_manual' && plan !== null && plan !== 'free';
+}
+
+/**
+ * Plan d'un curieux, noté au Hub sans rien pousser (VER-279) : l'app a reçu `free` à la création de l'espace, le Hub le retient
+ * avec la source locale `freemium` pour qu'aucun plan ne soit « absent ». Jamais `grant_manual` (il immuniserait un free chez
+ * Analytics) ; Stripe et l'essai l'écrasent normalement, `choisirPlanInitial` ne le repousse jamais.
+ */
+export function clesPlanFreemium(app: PlanApp, setBy: string, maintenant: Date = new Date()): Record<string, unknown> {
+  return {
+    [`${app}_plan`]: 'free',
+    [`${app}_plan_source`]: SOURCE_FREEMIUM,
+    [`${app}_plan_set_at`]: maintenant.toISOString(),
+    [`${app}_plan_set_by`]: setBy,
+  };
 }
 
 export type PushResult =

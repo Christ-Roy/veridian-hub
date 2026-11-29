@@ -40,7 +40,7 @@ describe('POST /api/oauth/authorize', () => {
   });
   it('services extérieurs : seulement ouverts ET lus à l\'écran', async () => {
     const vu = async (ouvert: string, services?: string) => { vi.stubEnv('CONNECTEURS_OUVERTS', ouvert); m.params = { decision: 'autoriser', ...(services ? { services } : {}) }; m.code.mockClear(); await poster(); return m.code.mock.calls[0][4]; };
-    expect([await vu('1', '1'), await vu('1'), await vu('', '1'), await vu('1', 'oui')]).toEqual([true, false, false, false]);
+    expect([await vu('1', '1'), await vu('1'), await vu('0', '1'), await vu('1', 'oui')]).toEqual([true, false, false, false]);
     m.params = { decision: 'autoriser' };
   });
   it('autre origine : refusée', async () => expect((await poster('https://pirate.test')).status).toBe(403));

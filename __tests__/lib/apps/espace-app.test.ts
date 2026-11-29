@@ -7,6 +7,7 @@ vi.mock('@/lib/evenements/naissance', () => ({ abonnerParDefaut: (...a: unknown[
 
 import { ensureAppWorkspace, ESPACE_APPS } from '@/lib/apps/espace-app';
 import { exigeV1, exigeV2 } from '../hmac/aide-v2';
+import { fausseBase } from '../plans/fausse-base';
 
 const env = { CRM_API_URL: 'https://crm.test', CRM_HUB_API_SECRET: 's', ACADEMY_API_URL: 'https://a.test', ACADEMY_HUB_API_SECRET: 's' } as never;
 const db = { tenant: { findFirst: async () => ({ id: 't-1' }), findUnique: async () => ({ id: 't-1', name: 'ACME', metadata: {} }), update: async () => ({}) }, tenantApp: { upsert: async () => ({}) }, $executeRaw: async () => 1 } as never;
@@ -55,4 +56,37 @@ it('base injectée sans $executeRaw : l\'ouverture échoue franchement, jamais d
   const sans = { tenant: { findFirst: async () => ({ id: 't-1' }), findUnique: async () => ({ id: 't-1', name: 'ACME', metadata: {} }), update }, tenantApp: { upsert: async () => ({}) } } as never;
   await expect(ensureAppWorkspace(ESPACE_APPS.crm, sans, { hubUserId: 'h', email: 'a@x.io' }, { env, fetchImpl: (async () => new Response(JSON.stringify({ workspace_id: 'ws', created: true }), { status: 200 })) as never })).rejects.toThrow();
   expect(update.mock.calls.some((c) => JSON.stringify(c).includes('metadata'))).toBe(false);
+});
+
+// VER-279 (29/11) : le plan à la naissance d'un espace. Base en mémoire : ce que la base garde, pas ce que la fonction annonce.
+
+const appelsVers = () => {
+  const vus: { url: string; corps: Record<string, unknown> }[] = [];
+  const f = (async (url: string, init: RequestInit) => {
+    vus.push({ url, corps: JSON.parse(String(init.body)) });
+    return new Response(JSON.stringify(url.endsWith('/update-plan') ? { previous_plan: 'free' } : { workspace_id: 'ws', created: true }), { status: 200 });
+  }) as never;
+  return { vus, f };
+};
+
+it('curieux : l\'espace naît en free, le Hub le NOTE (source freemium) sans rien pousser, jamais grant_manual', async () => {
+  const base = fausseBase({ tenants: [{ id: 't-1', userId: 'h', slug: 'a', metadata: {}, notifuseWorkspaceSlug: null, prospectionProvisionedAt: null }] });
+  const { vus, f } = appelsVers();
+  expect((await ensureAppWorkspace(ESPACE_APPS.crm, base as never, { hubUserId: 'h', email: 'a@x.io' }, { env, fetchImpl: f })).ok).toBe(true);
+  expect(vus.map((v) => v.url)).toEqual(['https://crm.test/api/tenants/provision']);
+  expect(vus[0].corps.plan).toBe('free');
+  expect(base.tenants[0].metadata).toMatchObject({ crm_plan: 'free', crm_plan_source: 'freemium' });
+  expect(JSON.stringify(base.tenants[0].metadata)).not.toContain('grant_manual');
+});
+
+it('compte provisionné : l\'espace reçoit son plan offert (CRM enterprise, Academy entreprise), en grant_manual', async () => {
+  const meta = { plan_offert: 'provisionne_max', provisionne: { origine: 'cli', par: 'x', le: '2026-11-29T00:00:00Z' } };
+  for (const [cle, attendu] of [['crm', 'enterprise'], ['academy', 'entreprise']] as const) {
+    const base = fausseBase({ tenants: [{ id: 't-1', userId: 'h', slug: 'a', metadata: { ...meta }, notifuseWorkspaceSlug: null, prospectionProvisionedAt: null }] });
+    const { vus, f } = appelsVers();
+    await ensureAppWorkspace(ESPACE_APPS[cle], base as never, { hubUserId: 'h', email: 'a@x.io' }, { env, fetchImpl: f });
+    const plan = vus.find((v) => v.url.endsWith('/api/tenants/update-plan'));
+    expect(plan?.corps, cle).toMatchObject({ plan: attendu, plan_source: 'grant_manual' });
+    expect(base.tenants[0].metadata).toMatchObject({ [`${cle}_plan`]: attendu, [`${cle}_plan_source`]: 'grant_manual' });
+  }
 });

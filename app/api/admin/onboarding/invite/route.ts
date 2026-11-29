@@ -11,9 +11,8 @@ export const dynamic = 'force-dynamic';
 
 const bodySchema = z.object({
   email: z.string().email(),
-  apps: z
-    .array(z.enum(['hub', 'notifuse', 'prospection', 'analytics', 'cms', 'crm']))
-    .default(['hub']),
+  // Absent : toutes les apps pour un compte provisionné (VER-279), le Hub seul sinon (lib/onboarding/service.ts).
+  apps: z.array(z.enum(['hub', 'notifuse', 'prospection', 'analytics', 'cms', 'crm'])).optional(),
   invitedBy: z.string().min(1).max(120).optional(),
   sendEmail: z.boolean().default(true),
   /** Lien plus court que les 14 jours : une minute au moins. */

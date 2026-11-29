@@ -1,6 +1,6 @@
 # PRICING-VERIDIAN.md — Source de vérité pricing & trial cross-app
 
-> **Statut** : v1.0 (2026-05-21) — figé par Robert
+> **Statut** : v1.2 (2026-11-29), figé par Robert (v1.0 du 2026-05-21 ; plans offerts et freemium ouvert du 29/11)
 > **Scope** : pricing + flow trial + responsabilités cross-app pour TOUTES
 > les apps Veridian (Notifuse, Prospection, Analytics, CMS, futures).
 > **Audience** : agents Claude (Hub + apps), reviewers humains, Robert.
@@ -110,6 +110,15 @@ Pourquoi pas Stripe Metered : leads = permanents (pas de cumul fin de
 mois). Pourquoi pas Wallet/crédits : sur-engineering tant qu'une seule
 action monétisable (commande leads). À reconsidérer v2.
 
+### Commun à tous les plans, par compte
+
+| Dimension | Freemium (et sans plan) | Pro | Business | Enterprise, `provisionne_max`, `internal` |
+|---|---|---|---|---|
+| **Espace de l'assistant IA** (dossier de l'atelier « Mon IA ») | 200 Mo | 1 Go | 1 Go | 2,5 Go |
+
+Appliqué par l'atelier à chaque tour (code : `lib/ia/`, côté atelier), avec un refus propre au-delà, jamais une coupure muette.
+Plafonds alignés sur le job de l'infra, qui borne dur à 5 Go (parente, 29/11).
+
 ### Bundles cross-app Veridian
 
 | Bundle | Mensuel | Annuel (par mois) | Composition | Économie vs à la carte |
@@ -121,17 +130,57 @@ Bundle = 1 Stripe Subscription qui débloque les deux apps en même
 temps. Le dispatcher webhook Stripe propage `update-plan` à Notifuse
 ET Prospection sur le même event.
 
-### Plans offerts (assignés manuellement par admin Hub)
+### Plans offerts (assignés par le Hub, jamais par Stripe)
 
 | Plan | Public | Équivalent |
 |---|---|---|
+| `provisionne_max` | Compte créé par Robert ou à sa demande (route admin, CLI `hub`) | Enterprise illimité, toutes les apps |
 | `lifetime_site_vitrine` | Client qui a pris un site vitrine Veridian | Veridian Pro à vie |
 | `lifetime_partner` | Partenaire revendeur | Veridian Business à vie |
-| `internal` | Usage interne équipe Veridian | Enterprise illimité |
+| `internal` | Usage interne équipe Veridian, et lui seul | Enterprise illimité |
 
 **Immunes au downgrade Stripe** : aucune subscription Stripe associée,
 le dispatcher webhook ne les touche pas. Géré via
 `POST /api/admin/grant-unlimited` côté apps.
+
+#### `provisionne_max` (Robert, 29/11/2026, VER-279)
+
+Ses mots : « tout doit etre natif et ouvert completement quand je créer un compte ou que tu m'aide a le faire via le cli si je
+demande de provisionner un compte c'est qu'il doit etre en max et les curieux que je ne connais pas doivent avoir tout dans la limite
+du freemium ».
+
+- **À qui** : tout compte CRÉÉ par une route admin authentifiée (`POST /api/admin/users/create`, donc `hub users:create`). L'origine
+  (`cli` ou `admin`) est notée pour le dire, jamais pour décider. Un compte qui existait déjà n'est pas touché par la création ; il
+  passe par la migration (`hub comptes provisionnes --migrer --sauf-stripe`), qui saute tout abonnement Stripe en cours et tout autre
+  plan offert. Compte de batterie : freemium, sauf `--max`. Refus explicite : `hub users:create --freemium`.
+- **Ce qu'il donne** : Enterprise illimité partout, sans aucun geste après la création. Toutes les apps cochées (CRM, Analytics,
+  Academy comprise : plus de `hub app-access --app academy`), Mail et Prospection créés à l'activation de l'invitation, le CRM et
+  Academy à la première ouverture, chacun à son plan offert. Mon IA, la porte MCP et les connecteurs : ouverts, comme pour tout compte.
+  Espace de l'assistant IA : 2,5 Go.
+- **Sur le fil** : une marque du Hub (`metadata.plan_offert = provisionne_max`), jamais une valeur du contrat (enum fermé,
+  CONTRAT-BILLING §3.2). Projection : `enterprise` + `grant_manual` chez Mail, Prospection (qui le range en `business`), Analytics et
+  le CRM ; `entreprise` + `grant_manual` chez Academy (sa grille).
+- **Immunisé** contre Stripe (`utils/stripe/prisma-sync.ts` : ni Mail, ni Prospection, ni Analytics, ni le CRM ne bougent) et contre
+  la machine d'essai (`lib/trial/run-tick.ts` : jamais activé, jamais ramené au free, aucun mail d'expiration).
+- **Différent d'`internal`** : `internal` reste réservé à l'équipe Veridian. Les rapports (`hub comptes provisionnes`, la marque
+  `plan_offert`) distinguent les deux.
+- **Règle unique** : `lib/plans/provisionne.ts` ; geste : `lib/plans/provisionner.ts`.
+
+### Freemium : le curieux a tout, borné par ces seuls chiffres (29/11/2026)
+
+Une personne qui s'inscrit seule (formulaire, Google, fédération) a toutes les apps ouvertes, sans porte fermée par défaut : CRM,
+Analytics, Academy, Mail, Prospection, Mon IA, porte MCP, connecteurs. Son plan est `free` partout, noté au Hub (source locale
+`freemium`, jamais envoyée à une app : un `grant_manual` free serait immunisé chez Analytics). Ce qui la borne, et rien d'autre :
+
+| App | Limite chiffrée du freemium |
+|---|---|
+| Mail (Notifuse) | durée : essai Pro 15 jours révélé à J+2 après le 5e mail, puis lecture seule (drapeau coupé par défaut) ; volumes illimités |
+| Prospection | 100 leads de bienvenue (une fois) ; fonctions Pro et Business absentes (table Prospection) |
+| Analytics, CRM, Academy | aucune limite : plan `free` stocké |
+| Mon IA | espace de l'assistant IA : 200 Mo |
+
+Une app non cochée, une connexion fermée ou un plan absent pour un curieux est un défaut à corriger, pas un réglage. Seule
+exception : le CMS, qui s'éteint, reste réservé (ouvert par `hub app-access --app cms --enabled true`).
 
 ### Valeur ajoutée annuel (NEW 2026-05-21)
 
@@ -431,6 +480,12 @@ arrivent automatiquement quand ils touchent au pricing :
 ---
 
 ## Changements
+
+- **v1.2 (2026-11-29, Robert, VER-279)** : « tout doit etre natif et ouvert completement […] si je demande de provisionner un
+  compte c'est qu'il doit etre en max et les curieux que je ne connais pas doivent avoir tout dans la limite du freemium ».
+  Plan offert `provisionne_max` (compte créé par un admin ou le CLI) ; freemium tout ouvert, borné par ses limites chiffrées ;
+  fin du « aucun plan par défaut » (22/11), de l'accès manuel à Academy (22/11) et des connexions fermées par défaut (25/11).
+  Espace de l'assistant IA par plan : 200 Mo, 1 Go, 2,5 Go.
 
 - **v1.0 (2026-05-21)** : création du doc, pivot pricing acté.
   Remplace l'ancienne grille dimensionnelle (Free 300mails/500contacts/

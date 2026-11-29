@@ -161,6 +161,18 @@ describe('onboarding service', () => {
     });
   });
 
+  it('VER-279 : sans liste d\'apps, un compte provisionné est invité sur toutes les apps ; un autre, sur le Hub seul', async () => {
+    (prisma as any).tenant = { findFirst: vi.fn(async () => ({ metadata: { plan_offert: 'provisionne_max' } })) };
+    const max = await createOnboardingInvitation(prisma, { email: 'client@example.com', actor: 'token:ADMIN_SECRET', sendEmail: false });
+    expect(max.apps).toEqual(['hub', 'notifuse', 'prospection', 'analytics', 'crm']);
+    (prisma as any).tenant = { findFirst: vi.fn(async () => ({ metadata: {} })) };
+    const curieux = await createOnboardingInvitation(prisma, { email: 'client@example.com', actor: 'token:ADMIN_SECRET', sendEmail: false });
+    expect(curieux.apps).toEqual(['hub']);
+    // Une liste demandée l'emporte toujours.
+    (prisma as any).tenant = { findFirst: vi.fn(async () => ({ metadata: { plan_offert: 'provisionne_max' } })) };
+    expect((await createOnboardingInvitation(prisma, { email: 'client@example.com', apps: ['crm'], actor: 'a', sendEmail: false })).apps).toEqual(['crm']);
+  });
+
   it('génère un lien durable en stockant uniquement le hash du token brut', async () => {
     const result = await createOnboardingInvitation(prisma, {
       email: 'CLIENT@example.com',

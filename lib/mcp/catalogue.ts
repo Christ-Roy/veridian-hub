@@ -14,6 +14,7 @@ import type { Provisionneur } from './provisionneurs';
 import { servicesDe, sessionExterne } from '@/lib/connecteurs/porte';
 import type { Deps as DepsConnecteur } from '@/lib/connecteurs/sortie';
 import { fermees, type DbObligation, type Fermee, type Preuve } from '@/lib/federation/obligation';
+import { appsOuvertesParmi } from '@/lib/tenant-apps';
 import { appsParOrganisation } from '@/lib/tenant-apps/organisation';
 
 export { viderCache } from './cache';
@@ -59,16 +60,8 @@ export type Deps = {
 export async function appsDe(db: Db, hubUserId: string, preuve: Preuve): Promise<AppInscrite[]> {
   const apps = await db.mcpApp.findMany({ where: { enabled: true }, orderBy: { appKey: 'asc' } });
   const besoinActivation = apps.filter((a) => a.acces !== 'tous').map((a) => a.appKey);
-  const actives = besoinActivation.length
-    ? new Set(
-        (
-          await db.tenantApp.findMany({
-            where: { userId: hubUserId, enabled: true, appKey: { in: besoinActivation } },
-            select: { appKey: true },
-          })
-        ).map((r) => r.appKey),
-      )
-    : new Set<string>();
+  // Ouvert par défaut sauf coupure explicite (VER-279, 29/11) : la règle de `lib/tenant-apps`, jamais recopiée ici.
+  const actives = await appsOuvertesParmi(db, hubUserId, besoinActivation);
   for (const app of besoinActivation.length ? Array.from(await appsParOrganisation(db, hubUserId, undefined, (await fermees(db, hubUserId, preuve)).map((f) => f.tenantId))) : []) actives.add(app);
   return apps
     .filter((a) => a.acces === 'tous' || actives.has(a.appKey))

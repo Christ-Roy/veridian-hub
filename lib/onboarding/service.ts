@@ -4,7 +4,9 @@ import type { PrismaClient } from '@prisma/client';
 import { sendMail } from '@/lib/email/send';
 import { buildOnboardingInvitationEmail } from '@/lib/email/templates/onboarding-invitation';
 import { provisionDefaultWorkspace } from '@/lib/workspace/provision';
+import { APPS_INVITATION_PROVISIONNE, estProvisionneMax } from '@/lib/plans/provisionne';
 import { provisionNotifuseTenant, provisionProspectionTenant } from '@/utils/tenants/provision';
+import { provisionnerAnalytics } from '@/lib/analytics/provision';
 import { getURL } from '@/utils/helpers';
 import {
   generateOnboardingToken,
@@ -137,6 +139,15 @@ function serializeOnboardingRecord(row: {
   };
 }
 
+async function estCompteProvisionne(prisma: PrismaClient, hubUserId: string | null): Promise<boolean> {
+  if (!hubUserId) return false;
+  // Lecture ratée : l'invitation garde le Hub seul (comportement d'avant), jamais un refus d'inviter.
+  const t = await Promise.resolve()
+    .then(() => prisma.tenant.findFirst({ where: { userId: hubUserId, deletedAt: null }, orderBy: { createdAt: 'asc' }, select: { metadata: true } }))
+    .catch(() => null);
+  return estProvisionneMax(t?.metadata);
+}
+
 export async function createOnboardingInvitation(
   prisma: PrismaClient,
   input: {
@@ -157,7 +168,6 @@ export async function createOnboardingInvitation(
   emailSent: boolean;
 }> {
   const email = normalizeEmail(input.email);
-  const apps = normalizeApps(input.apps);
   const user = await prisma.user.findUnique({
     where: { email },
     select: { id: true, email: true, name: true, supabaseUserId: true },
@@ -166,6 +176,8 @@ export async function createOnboardingInvitation(
   if (!user) {
     throw Object.assign(new Error('User not found'), { code: 'user_not_found' });
   }
+  // Compte provisionné (VER-279) : sans liste demandée, l'invitation ouvre toutes les apps, et l'activation les crée.
+  const apps = normalizeApps(input.apps?.length ? input.apps : (await estCompteProvisionne(prisma, user.supabaseUserId)) ? [...APPS_INVITATION_PROVISIONNE] : undefined);
 
   const workspace = await provisionDefaultWorkspace(
     { userId: user.id, email: user.email, name: user.name },
@@ -462,6 +474,17 @@ export async function activateOnboarding(
         activation.user.supabaseUserId,
       );
       provisioning.prospection = { success: result.success, error: result.error };
+    }
+    // Analytics (VER-279) : l'organisation naît à l'activation, l'adresse vient d'être prouvée ; le CRM et Academy naissent à la
+    // première ouverture (rebond). Meilleur effort : un refus se lit ici et dans reconcile.
+    if (activation.apps.includes('analytics')) {
+      const tenant = await prisma.tenant.findFirst({ where: { userId: activation.user.supabaseUserId, deletedAt: null }, orderBy: { createdAt: 'asc' }, select: { id: true } });
+      const result = tenant
+        ? await provisionnerAnalytics(prisma, { hubUserId: activation.user.supabaseUserId, email: activation.user.email, name: activation.user.name ?? null }, tenant.id).catch(
+            (err: unknown) => ({ ok: false as const, error: err instanceof Error ? err.message.slice(0, 80) : 'erreur' }),
+          )
+        : ({ ok: false as const, error: 'tenant_absent' });
+      provisioning.analytics = result.ok ? { success: true } : { success: false, error: ('attente' in result && result.attente) || ('error' in result ? result.error : 'inconnu') };
     }
   }
 

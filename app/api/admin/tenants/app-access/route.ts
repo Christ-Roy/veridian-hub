@@ -1,10 +1,11 @@
 /**
  * POST /api/admin/tenants/app-access
  *
- * Active ou désactive une app GATED (twenty/CRM, analytics, cms, academy) pour un
- * tenant. Outil d'admin SaaS : Robert pilote l'accès aux services pas-encore-
- * grand-public, par tenant. Défaut OFF (sans activation explicite, la card
- * reste éteinte sur le dashboard).
+ * Active ou coupe une app réservée (twenty/CRM, analytics, cms, academy) pour un compte.
+ * Depuis le 29/11 (VER-279, Robert : « tout doit etre natif et ouvert completement ») CRM,
+ * Analytics et Academy sont OUVERTS à tout compte sans ligne (`lib/tenant-apps`) : `enabled:
+ * false` est la coupure, qui tient ; `enabled: true` crée l'espace tout de suite au lieu
+ * d'attendre la première ouverture. Le CMS, qui s'éteint, reste réservé (défaut fermé).
  *
  * Prospection + Notifuse ne sont PAS gérés ici (toujours grand public).
  *

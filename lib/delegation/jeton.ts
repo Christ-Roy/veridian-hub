@@ -11,6 +11,7 @@ import { readAppSecrets } from '@/lib/sync/discovery';
 import type { SyncApp } from '@/lib/sync/types';
 import { signerAction } from '@/lib/mcp/identite';
 import { estFermee, type DbObligation } from '@/lib/federation/obligation';
+import { appsOuvertesParmi } from '@/lib/tenant-apps';
 import { appsParOrganisation } from '@/lib/tenant-apps/organisation';
 
 import { liaisonActive, noterPassage } from './etat';
@@ -97,7 +98,7 @@ export async function echanger(db: Db, app: AppPaire, d: Demande, env: NodeJS.Pr
   const cibleMcp = await db.mcpApp.findUnique({ where: { appKey: CLE_MCP[p.cible] }, select: { mcpUrl: true, enabled: true, acces: true } });
   if (!cibleMcp?.enabled) return { statut: 503, error: 'target_not_registered' };
   // Une app réservée, que l'utilisateur n'a pas : la délégation ne l'y fait pas entrer.
-  const aLui = async () => Boolean(await db.tenantApp.findFirst({ where: { userId: g.hubUserId, appKey: CLE_MCP[p.cible], enabled: true }, select: { appKey: true } }));
+  const aLui = async () => (await appsOuvertesParmi(db, g.hubUserId, [CLE_MCP[p.cible]])).has(CLE_MCP[p.cible]);
   const parOrg = async () => (await appsParOrganisation(db, g.hubUserId, g.tenantId)).has(CLE_MCP[p.cible] as never);
   if (cibleMcp.acces !== 'tous' && !(await aLui()) && !(await parOrg())) return refuser('app_not_open');
   const url = adresseAction(p.cible, cibleMcp.mcpUrl);

@@ -56,7 +56,7 @@ describe('GET', () => {
     expect((await revenir()).avis).toBe('echec');
   });
   it('fermé : aucun échange, rien n\'est gardé', async () => {
-    vi.stubEnv('CONNECTEURS_OUVERTS', '');
+    vi.stubEnv('CONNECTEURS_OUVERTS', '0');
     expect((await revenir()).avis).toBe('ferme');
     expect([m.terminer.mock.calls.length, m.garder.mock.calls.length]).toEqual([0, 0]);
   });

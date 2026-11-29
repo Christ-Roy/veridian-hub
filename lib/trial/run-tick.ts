@@ -69,6 +69,7 @@ import {
 import { computeTrialEndsAt } from '@/lib/trial/transitions';
 import { trialMachineEnabled } from '@/lib/trial/flag';
 import { estPlanOffert, PLAN_APPS, setAppPlan, tenantHasApp } from '@/lib/plans/app-plan';
+import { estProvisionneMax } from '@/lib/plans/provisionne';
 import { trialStatusForTenant } from '@/lib/plans/trial-status';
 import {
   TRIAL_ELIGIBLE_WAIT_HOURS,
@@ -229,6 +230,7 @@ async function processActivations(
           OR t.slug = tenant_trials.tenant_id
         )
         AND t.deleted_at IS NULL
+        AND COALESCE(t.metadata->>'plan_offert', '') <> 'provisionne_max'
       )
     ORDER BY eligible_at ASC
     LIMIT 100
@@ -243,6 +245,8 @@ async function processActivations(
   const refs = await resolveTenantRefs(tenantIds);
 
   for (const row of rows) {
+    // Compte provisionné (VER-279) : immunisé contre l'essai. La requête l'écarte déjà ; défense en profondeur.
+    if (refs.get(row.tenant_id)?.provisionneMax) continue;
     try {
       const trialEndsAt = computeTrialEndsAt(now);
 
@@ -328,6 +332,7 @@ async function processEndingSoon(
           OR t.slug = tenant_trials.tenant_id
         )
         AND t.deleted_at IS NULL
+        AND COALESCE(t.metadata->>'plan_offert', '') <> 'provisionne_max'
       )
     ORDER BY trial_started_at ASC
     LIMIT 100
@@ -352,6 +357,8 @@ async function processEndingSoon(
   ]);
 
   for (const row of rows) {
+    // Compte provisionné (VER-279) : aucun « ton essai expire » pour un plan offert.
+    if (refs.get(row.tenant_id)?.provisionneMax) continue;
     try {
       const hasSub = subMap.get(row.tenant_id) ?? false;
       if (hasSub) {
@@ -432,6 +439,7 @@ async function processFinalize(
           OR t.slug = tenant_trials.tenant_id
         )
         AND t.deleted_at IS NULL
+        AND COALESCE(t.metadata->>'plan_offert', '') <> 'provisionne_max'
       )
     ORDER BY trial_ends_at ASC
     LIMIT 100
@@ -449,6 +457,8 @@ async function processFinalize(
   ]);
 
   for (const row of rows) {
+    // Compte provisionné (VER-279) : jamais ramené au free par la fin d'un essai.
+    if (refs.get(row.tenant_id)?.provisionneMax) continue;
     try {
       const hasSub = subMap.get(row.tenant_id) ?? false;
 
@@ -740,7 +750,7 @@ async function defaultBatchResolveHasActiveSub(
   return result;
 }
 
-type TenantRef = { hubTenantId: string; notifuseSlug: string | null };
+type TenantRef = { hubTenantId: string; notifuseSlug: string | null; provisionneMax?: boolean };
 
 /**
  * Id Hub et slug Notifuse de chaque identifiant de ligne, en une requête pour le lot (pas de N+1).
@@ -760,10 +770,10 @@ async function resolveTenantRefs(ids: string[]): Promise<Map<string, TenantRef>>
     const tenants = await prisma.tenant.findMany({
       where: { deletedAt: null, OR: or },
       orderBy: { createdAt: 'asc' },
-      select: { id: true, slug: true, notifuseWorkspaceSlug: true },
+      select: { id: true, slug: true, notifuseWorkspaceSlug: true, metadata: true },
     });
     for (const t of tenants ?? []) {
-      const ref = { hubTenantId: t.id, notifuseSlug: t.notifuseWorkspaceSlug };
+      const ref = { hubTenantId: t.id, notifuseSlug: t.notifuseWorkspaceSlug, provisionneMax: estProvisionneMax(t.metadata) };
       out.set(t.id, ref);
       if (t.slug) out.set(t.slug, ref);
       if (t.notifuseWorkspaceSlug) out.set(t.notifuseWorkspaceSlug, ref);
