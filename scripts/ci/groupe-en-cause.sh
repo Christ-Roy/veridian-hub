@@ -18,7 +18,8 @@ if not groupes or any(not g.get("Healthy", "").isdigit() or not g.get("Desired",
 mal = [g for g in groupes if int(g["Healthy"]) < int(g["Desired"])]
 st = next((g for g in groupes if g["Task Group"] == "stack"), None)
 if st is None: print("::error::groupe stack absent"); sys.exit(2)
-servi = int(st["Healthy"]) >= int(st["Desired"]) and st.get("Promoted") == "true"
+# Roulant sans canari (deux copies, VER-270) : pas de colonne Promoted, sain = servi. Avec canari : promu en plus.
+servi = int(st["Healthy"]) >= int(st["Desired"]) and st.get("Promoted", "true") == "true"
 for g in mal:
     quoi = "placé mais pas sain" if int(g.get("Placed", "0")) else "aucune place trouvée"
     nom, sains, voulus = g["Task Group"], g["Healthy"], g["Desired"]

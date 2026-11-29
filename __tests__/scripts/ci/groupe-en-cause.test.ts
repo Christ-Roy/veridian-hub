@@ -37,6 +37,12 @@ describe('groupe en cause', () => {
     expect(jouer(statut('failed', ligne('programme', 'N/A', 1, 0), ligne('stack', 'false', 1, 1))).texte).toContain('NON servie');
   });
 
+  it('roulant sans canari (deux copies, VER-270) : pas de colonne Promoted, stack sain = servi ; tableau réel de la prod du 29/11', () => {
+    const reel = `ID = hub\n\nLatest Deployment\nID          = b7f4e8f4\nStatus      = successful\nDescription = Deployment completed successfully\n\nDeployed\nTask Group        Auto Revert  Desired  Placed  Healthy  Unhealthy  Progress Deadline\natelier-359b76d5  false        1        1       1        0          2026-11-29T23:20:29Z\nprogramme         false        1        1       1        0          2026-11-29T23:20:21Z\nstack             true         2        2       2        0          2026-11-30T00:20:52+01:00\n\nAllocations\nID  Node ID\n`;
+    expect(jouer(reel)).toMatchObject({ code: 0, texte: expect.stringContaining('NOUVELLE version servie') });
+    expect(jouer(reel.replace('stack             true         2        2       2', 'stack             true         2        2       1')).texte).toContain('NON servie');
+  });
+
   it('illisible, vide ou sans stack : 2, jamais un faux vert', () => {
     for (const t of ['', 'Error querying job', statut('successful'), statut('successful', ligne('atelier-1', 'N/A', 1, 1)), statut('failed', 'stack  x  y')]) expect(jouer(t).code, t.slice(0, 40)).toBe(2);
   });

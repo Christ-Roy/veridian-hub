@@ -371,13 +371,25 @@ jobs:
       # healthy ; ce curl est une double-vérif via l'ingress public).
       - name: Smoke /api/health (retry 6x/10s)
         run: |
+          # Un 403 à corps vide est un blocage en amont : CrowdSec bannit 4 h des IP du réseau des runners (AS 8075,
+          # http-generic-401-bf, 29/11 : déploiement servi mais CI rouge). La mise en ligne se lit alors au bastion, qui fait foi.
+          bloque=0
           for i in $(seq 1 6); do
-            CODE=$(curl -sS -o /dev/null -w "%{http_code}" "$PROD_URL/api/health" || echo "000")
+            CORPS=$(curl -sS --max-time 10 -w '\n%{http_code}' "$PROD_URL/api/health" 2>/dev/null || printf '\n000')
+            CODE=$(printf '%s' "$CORPS" | tail -n1); TEXTE=$(printf '%s' "$CORPS" | sed '$d')
             echo "[$i/6] /api/health → $CODE"
             if [ "$CODE" = "200" ]; then exit 0; fi
-            [ "$i" = "6" ] && { echo "::error::Smoke /api/health failed"; exit 1; }
+            if [ "$CODE" = "403" ] && [ -z "$TEXTE" ]; then bloque=1; break; fi
             sleep 10
           done
+          if [ "$bloque" = 1 ]; then
+            echo "::warning::sonde publique bloquée en amont (403 vide, IP du runner bannie) : lecture du déploiement au bastion"
+            ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=20 \
+              "${{ secrets.NOMAD_BASTION_USER }}@${{ secrets.NOMAD_BASTION_HOST }}" "status prod" > /tmp/status.txt
+            bash scripts/ci/groupe-en-cause.sh < /tmp/status.txt | tee /tmp/verdict.txt
+            grep -q "NOUVELLE version servie" /tmp/verdict.txt && exit 0
+          fi
+          echo "::error::Smoke /api/health failed"; exit 1
 
       - name: Cleanup local runner
         if: always()
