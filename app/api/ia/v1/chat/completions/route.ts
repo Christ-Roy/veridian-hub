@@ -27,6 +27,7 @@ import {
 } from '@/lib/ia/fournisseur';
 import { modeleAccepteParAbonnement, resoudreModele } from '@/lib/ia/modeles';
 import { prisma } from '@/lib/prisma';
+import { empreinteSession } from '@/lib/ia/empreinte-session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
       actor: user.email,
       targetType: 'ia_chat',
       targetId: qui.hubUserId,
-      payload: { app: APP, tenant_id: espace.id, fil: qui.fil, session: session.id, moteur, ...payload },
+      payload: { app: APP, tenant_id: espace.id, fil: qui.fil, session: empreinteSession(session.id), moteur, ...payload },
     }).catch(() => {});
 
   // Relais clé API : les outils de Twenty passent tels quels. `bascule` : l'atelier était injoignable, cette question passe par la clé.

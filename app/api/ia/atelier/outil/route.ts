@@ -6,6 +6,7 @@ import { appelantPourAtelier } from '@/lib/ia/atelier-appel';
 import { presenterResultat } from '@/lib/ia/moteur';
 import { traiter } from '@/lib/mcp/porte';
 import { prisma } from '@/lib/prisma';
+import { empreinteSession } from '@/lib/ia/empreinte-session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest) {
     erreur: res.isError === true || Boolean(r?.error),
     code_rpc: (r?.error as { code?: number } | undefined)?.code ?? null,
     taille: texte.length,
-    session: a.t.sessionId,
+    session: empreinteSession(a.t.sessionId),
   }));
   return NextResponse.json({ texte: presenterResultat(texte, res.isError === true || Boolean(r?.error)), erreur: res.isError === true || Boolean(r?.error) });
 }

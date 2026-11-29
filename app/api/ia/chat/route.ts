@@ -17,6 +17,7 @@ import { ecrireFil } from '@/lib/ia/fils';
 import { refusSiCroisee } from '@/lib/ia/requete';
 import { approbationPour, CONSIGNES, modelePour, outilsDeLaPorte, secretApprobation, TOURS_MAX } from '@/lib/ia/moteur';
 import { prisma } from '@/lib/prisma';
+import { empreinteSession } from '@/lib/ia/empreinte-session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
         actor: c.email,
         targetType: 'ia_chat',
         targetId: c.hubUserId,
-        payload: { app, tenant_id: espace.id, session: session.id, fournisseur: branche.fournisseur, modele: branche.modele, outils: outilsAppeles, jetons: totalUsage?.totalTokens ?? null },
+        payload: { app, tenant_id: espace.id, session: empreinteSession(session.id), fournisseur: branche.fournisseur, modele: branche.modele, outils: outilsAppeles, jetons: totalUsage?.totalTokens ?? null },
       });
     },
   });
@@ -113,7 +114,7 @@ export async function POST(req: NextRequest) {
     onError: (error) => masquer(error instanceof Error ? error.message : 'erreur du fournisseur', cles),
     onEnd: async ({ messages: fil }) => {
       const ok = await ecrireFil(app, { sessionId: session.id, hubUserId: c.hubUserId, tenantId: espace.id, messages: fil });
-      if (!ok) console.warn(JSON.stringify({ tag: '[ia][fil]', level: 'warn', app, session: session.id, msg: "fil non rangé dans l'app" }));
+      if (!ok) console.warn(JSON.stringify({ tag: '[ia][fil]', level: 'warn', app, session: empreinteSession(session.id), msg: "fil non rangé dans l'app" }));
     },
   });
 }

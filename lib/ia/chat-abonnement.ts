@@ -11,6 +11,7 @@ import { prisma } from '@/lib/prisma';
 import { appelerAtelier } from './atelier';
 import { messageEspacePlein } from './atelier-plafond';
 import { ecrireFil } from './fils';
+import { empreinteSession } from '@/lib/ia/empreinte-session';
 
 type Evenement =
   | { type: 'texte'; delta: string }
@@ -94,7 +95,7 @@ export function tourAbonnement(o: {
         actor: o.email,
         targetType: 'ia_chat',
         targetId: o.hubUserId,
-        payload: { app: o.app, tenant_id: o.tenantId, session: o.sessionId, moteur: 'claude-code-abonnement', outils, jetons },
+        payload: { app: o.app, tenant_id: o.tenantId, session: empreinteSession(o.sessionId), moteur: 'claude-code-abonnement', outils, jetons },
       });
     },
     onEnd: async ({ messages }) => {
