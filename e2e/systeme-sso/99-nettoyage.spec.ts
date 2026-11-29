@@ -14,4 +14,5 @@ cas(null, 'les comptes de test sont retirés de chaque app et reconcile n\'en me
   const restes = await mesurerRestes();
   expect(restes.join(', '), `restes en prod : ${restes.join(', ')}`).toBe('');
   return `${retires} compte(s) retiré(s), 0 reste mesuré`;
-}, { timeout: 480_000 });
+// 30 min : chaque retrait Rybbit peut prendre 2 × 300 s sur un bastion saturé (lib/hub-admin.ts, DELAI_RYBBIT_MS) ; rien ne coûte si tout va bien.
+}, { timeout: 1_800_000 });
