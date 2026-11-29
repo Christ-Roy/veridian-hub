@@ -20,6 +20,7 @@ import { choisirPlanInitial, clesPlanFreemium, readAppPlan, setAppPlan, type Pla
 import type { SyncApp } from '@/lib/sync/types';
 import { setTenantAppEnabled, type GatedAppKey } from '@/lib/tenant-apps';
 import { assurerTenantHub } from '@/lib/tenants/assurer';
+import { poserPlanALaNaissance, type AppAEspace } from '@/lib/plans/plan-naissance';
 import { fusionnerMetadata } from '@/lib/tenants/metadata-fusion';
 
 const PROVISION_PATH = '/api/tenants/provision';
@@ -147,6 +148,8 @@ export async function ensureAppWorkspace(
     enabled: true,
     actorEmail: opts.actorEmail ?? null,
   });
+  // Compte provisionné : l'app a créé l'espace en free, son plan max part maintenant (VER-279, lib/plans/plan-naissance.ts).
+  await poserPlanALaNaissance(db, tenant, cfg.app as AppAEspace, { env: opts.env, fetchImpl: opts.fetchImpl });
   // Une organisation neuve dont Mail et le CRM sont ouverts : sa liaison par défaut. Jamais bloquant.
   if (cfg.app === 'crm') void abonnerParDefaut(db as unknown as Parameters<typeof abonnerParDefaut>[0], tenant.id);
   // La porte MCP ne doit pas garder « injoignable » pour un compte qui vient d'être créé.

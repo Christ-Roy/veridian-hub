@@ -12,6 +12,7 @@ import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 
 import { nomDEspace } from '@/lib/apps/nom-espace';
+import { poserPlanALaNaissance } from '@/lib/plans/plan-naissance';
 import { fusionnerMetadata } from '@/lib/tenants/metadata-fusion';
 import { resolveAppConfig } from '@/lib/auth/bounce-apps';
 import { entetesSignature } from '@/lib/hmac/signature-hub';
@@ -19,7 +20,7 @@ import { entetesSignature } from '@/lib/hmac/signature-hub';
 export type IssueProvisionAnalytics = { ok: true; organizationId: string } | { ok: false; attente?: string; error?: string };
 
 const Reponse = z.object({ organization_id: z.union([z.string().min(1).max(128), z.number().int()]) });
-type Db = Pick<PrismaClient, 'tenant' | '$executeRaw'>;
+type Db = Pick<PrismaClient, 'tenant' | 'tenantTrial' | 'subscription' | '$executeRaw'>;
 
 export async function provisionnerAnalytics(
   db: Db,
@@ -62,5 +63,7 @@ export async function provisionnerAnalytics(
   const avant = (meta.analytics && typeof meta.analytics === 'object' ? meta.analytics : {}) as Record<string, unknown>;
   // La seule clé analytics, fusionnée par la base : le reste de metadata n'est jamais réécrit depuis cette lecture (26/11).
   await fusionnerMetadata(db, tenantId, { analytics: { ...avant, workspace_id: organizationId, provisioning_source: 'hub-provision', linked_at: new Date().toISOString() } });
+  // Compte provisionné : l'organisation naît en free, son plan max part maintenant (VER-279, lib/plans/plan-naissance.ts).
+  await poserPlanALaNaissance(db, { id: tenantId, metadata: t.metadata }, 'analytics', { env, fetchImpl: deps.fetchImpl });
   return { ok: true, organizationId };
 }
