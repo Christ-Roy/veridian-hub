@@ -22,6 +22,7 @@ const FACULTATIVES: Record<string, string> = {
   ANALYTICS_TRACK_URL_STAGING: 'staging seulement',
   ANALYTICS_TRACK_SITE_ID: 'défaut : site veridian.site (2) en prod, rien hors prod',
   AUTH_DEBUG: 'débogage local',
+  NOMAD_ALLOC_ID: 'posée par Nomad dans toute allocation ; seulement journalisée ([ia][appel]), absente hors Nomad',
   DASHBOARD_GTM_ID: 'repli NEXT_PUBLIC_GTM_ID',
   DASHBOARD_NOTIFUSE_API_URL: 'repli NEXT_PUBLIC_NOTIFUSE_API_URL',
   DASHBOARD_NOTIFUSE_URL: 'repli NEXT_PUBLIC_NOTIFUSE_URL',

@@ -127,6 +127,21 @@ describe('moteurs', () => {
     expect(m.atelier).toHaveBeenCalledWith('/approbation', { hubUserId: 'robert', id: 'a1', ok: false }, { tenantId: 't1' });
   });
 
+  it("abonnement sans `stream: true` : un chat.completion JSON, pas du SSE (generate-text de Twenty, 29/11)", async () => {
+    m.moteur.mockResolvedValue('claude-code-abonnement');
+    const evts = [{ type: 'texte', delta: 'Vous avez ' }, { type: 'texte', delta: '12 sociétés.' }, { type: 'fin', jetons: 9 }];
+    m.atelier.mockImplementation(async (chemin: string) =>
+      chemin === '/tour' ? new Response(evts.map((e) => JSON.stringify(e)).join('\n') + '\n') : new Response('{}'),
+    );
+    const r = await POST(req({ model: 'veridian-auto', messages: [{ role: 'user', content: 'combien de sociétés ?' }] }));
+    expect(r.headers.get('content-type') ?? '').toContain('application/json');
+    const j = await r.json();
+    expect(j.object).toBe('chat.completion');
+    expect(j.choices[0].message).toEqual({ role: 'assistant', content: 'Vous avez 12 sociétés.' });
+    expect(j.choices[0].finish_reason).toBe('stop');
+    expect(j.usage.completion_tokens).toBe(9);
+  });
+
   describe('atelier injoignable : jamais de panne sèche', () => {
     beforeEach(() => m.moteur.mockResolvedValue('claude-code-abonnement'));
 

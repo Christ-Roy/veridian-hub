@@ -74,6 +74,8 @@ export async function POST(req: Request) {
     if (!(await lim.enforce(qui.hubUserId)).ok) return refuser(qui, 429, `plafond_${nom}`, 'Trop de questions en peu de temps.');
   }
   const moteur = await moteurActif(prisma, qui.hubUserId);
+  // Qui a servi l'appel (CRM, 29/11 : prouver quelle copie du Hub répond). Ni contenu, ni adresse : le moteur, la forme, l'allocation.
+  console.log(JSON.stringify({ tag: '[ia][appel]', moteur: moteur ?? 'aucun', flux: corps.stream === true, alloc: (process.env.NOMAD_ALLOC_ID ?? '').slice(0, 8) || null }));
   // Refus définitifs en 403/400, jamais 409 : le SDK d'IA de Twenty rejoue 408, 409, 429 et 5xx (3 essais), un refus définitif
   // triplait la charge sur nos plafonds (CRM, 29/11).
   if (!moteur) return refuser(qui, 403, 'pas_de_branchement', "Aucune IA n'est branchée à ce compte Veridian.");
@@ -149,34 +151,58 @@ export async function POST(req: Request) {
     if (branche) return relaisCle(branche, MODELE_VERIDIAN, 'atelier_injoignable');
   }
   const id = `chatcmpl-${session.id.slice(0, 8)}${Date.now()}`;
+  const stats = { outils: 0, refusees: 0, jetons: null as number | null };
+  // Une seule lecture de l'atelier, deux formes de réponse : flux SSE si `stream: true`, sinon un chat.completion JSON
+  // (CRM, 29/11 : generate-text, champs IA et workflows de Twenty attendent du JSON ; le flux leur rendait « Invalid JSON »).
+  // Valeurs figées avant la fonction : le rétrécissement de `qui` et `espace` ne traverse pas une fonction imbriquée.
+  const hubUserId = qui.hubUserId;
+  const tenantId = espace.id;
+  async function* textes(): AsyncGenerator<string> {
+    if (!r?.ok || !r.body) {
+      yield `Votre abonnement IA ne répond pas pour le moment et aucune clé d'IA n'est branchée pour prendre le relais. Branchez votre IA (OpenAI, Anthropic, Mistral ou OpenRouter) sur ${hubPublicUrl()}/dashboard/ia : l'assistant répondra tout de suite avec votre clé.`;
+      return;
+    }
+    for await (const e of lireEvenements(r.body)) {
+      if (e.type === 'texte') yield e.delta;
+      else if (e.type === 'outil') stats.outils += 1;
+      else if (e.type === 'approbation') {
+        // Pas de fenêtre de confirmation dans le chat natif : toute écriture est refusée (lecture seule).
+        stats.refusees += 1;
+        await appelerAtelier('/approbation', { hubUserId, id: e.id, ok: false }, { tenantId }).catch(() => null);
+      } else if (e.type === 'erreur') yield `\n(l'assistant s'est interrompu : ${e.code})`;
+      else if (e.type === 'fin') stats.jetons = e.jetons ?? null;
+    }
+    if (stats.refusees > 0) yield "\n\nCe chat est en lecture seule : aucune modification n'a été faite dans le CRM.";
+  }
+  const auditer = () =>
+    audit({ outils: stats.outils, ecritures_refusees: stats.refusees, jetons: stats.jetons, ...(!r?.ok || !r.body ? { atelier: 'injoignable', cause } : {}) });
+  const usage = () => ({ prompt_tokens: 0, completion_tokens: stats.jetons ?? 0, total_tokens: stats.jetons ?? 0 });
+
+  if (corps.stream !== true) {
+    let contenu = '';
+    for await (const t of textes()) contenu += t;
+    await auditer();
+    return Response.json({
+      id,
+      object: 'chat.completion',
+      created: Math.floor(Date.now() / 1000),
+      model: MODELE_VERIDIAN,
+      choices: [{ index: 0, message: { role: 'assistant', content: contenu }, finish_reason: 'stop' }],
+      usage: usage(),
+    });
+  }
+
   const enc = new TextEncoder();
   const flux = new ReadableStream<Uint8Array>({
     async start(ctrl) {
       const w = (s: string) => ctrl.enqueue(enc.encode(s));
       w(morceau(id, { role: 'assistant', content: '' }));
-      let outils = 0;
-      let refusees = 0;
-      let jetons: number | null = null;
-      if (!r?.ok || !r.body) {
-        w(morceau(id, { content: `Votre abonnement IA ne répond pas pour le moment et aucune clé d'IA n'est branchée pour prendre le relais. Branchez votre IA (OpenAI, Anthropic, Mistral ou OpenRouter) sur ${hubPublicUrl()}/dashboard/ia : l'assistant répondra tout de suite avec votre clé.` }));
-      } else {
-        for await (const e of lireEvenements(r.body)) {
-          if (e.type === 'texte') w(morceau(id, { content: e.delta }));
-          else if (e.type === 'outil') outils += 1;
-          else if (e.type === 'approbation') {
-            // Pas de fenêtre de confirmation dans le chat natif : toute écriture est refusée (lecture seule).
-            refusees += 1;
-            await appelerAtelier('/approbation', { hubUserId: qui.hubUserId, id: e.id, ok: false }, { tenantId: espace.id }).catch(() => null);
-          } else if (e.type === 'erreur') w(morceau(id, { content: `\n(l'assistant s'est interrompu : ${e.code})` }));
-          else if (e.type === 'fin') jetons = e.jetons ?? null;
-        }
-      }
-      if (refusees > 0) w(morceau(id, { content: "\n\nCe chat est en lecture seule : aucune modification n'a été faite dans le CRM." }));
+      for await (const t of textes()) w(morceau(id, { content: t }));
       w(morceau(id, {}, 'stop'));
-      w(morceau(id, {}, null, { prompt_tokens: 0, completion_tokens: jetons ?? 0, total_tokens: jetons ?? 0 }));
+      w(morceau(id, {}, null, usage()));
       w('data: [DONE]\n\n');
       ctrl.close();
-      await audit({ outils, ecritures_refusees: refusees, jetons, ...(!r?.ok || !r.body ? { atelier: 'injoignable', cause } : {}) });
+      await auditer();
     },
   });
   return new Response(flux, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' } });
