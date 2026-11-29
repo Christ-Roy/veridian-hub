@@ -46,9 +46,23 @@ cas(null, 'Connecter Claude : le clic fait naître l\'atelier de l\'espace, sans
 
     // 2. Le clic : l'atelier naît, l'écran passe au lien d'Anthropic et au champ du code.
     const debut = Date.now();
+    // La réponse du POST se lit : un refus nommé (non_membre, atelier_coupe, nomad_non_configure, 403 croisée…) dit pourquoi
+    // l'écran n'avance pas, au lieu d'attendre 300 s un lien qui ne viendra pas (cas rouge du 29/11, sans aucun audit).
+    const reponse = page.waitForResponse((r) => r.url().includes('/api/ia/atelier/connecter') && r.request().method() === 'POST', { timeout: 30_000 });
     await bouton.click();
+    const r = await reponse;
+    const corps = (await r.text().catch(() => '')).slice(0, 200);
+    if (!r.ok()) {
+      await page.screenshot({ path: '.run/captures/atelier-2-refus.png', fullPage: true });
+      throw new Error(`POST connecter : HTTP ${r.status()} ${corps}`);
+    }
     const lien = page.getByRole('link', { name: /page de connexion d.Anthropic/ });
-    await lien.waitFor({ state: 'visible', timeout: 300_000 });
+    const vu = await lien.waitFor({ state: 'visible', timeout: 300_000 }).then(() => true, () => false);
+    if (!vu) {
+      await page.screenshot({ path: '.run/captures/atelier-2-sans-lien.png', fullPage: true });
+      const message = (await page.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200);
+      throw new Error(`l'atelier n'a pas fini de naître en 300 s (POST : ${r.status()} ${corps} ; état : ${JSON.stringify(await etat())} ; écran : « ${message} »)`);
+    }
     const naissanceS = Math.round((Date.now() - debut) / 1000);
     await page.screenshot({ path: '.run/captures/atelier-2-apres-clic.png', fullPage: true });
     const href = (await lien.getAttribute('href')) ?? '';
