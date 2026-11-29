@@ -2935,8 +2935,31 @@ tableau de bord du Hub, lien de preuve envoyé.
 - **`hub reconcile`** (dry-run, n'écrit rien) : par app `ok`, `endpoint_missing` ou `unreachable` (jamais « aucun
   écart » sans comparaison), plus `testResidue` (comptes de test au Hub et dans les apps, workspaces de test Notifuse,
   tenants sans utilisateur). Le cron horaire alerte au-dessus de `RESIDUE_SEUIL` (0 par défaut).
-- **Coupure** : le Hub est à une instance, un déploiement le coupe 19 à 51 s (mesures du 07/11) ; les sessions d'app
-  déjà ouvertes continuent de servir, le rebond et les connexions neuves échouent le temps de la coupure.
+- **Coupure** : aucune depuis le 27/11 (VER-270). Le Hub tourne à deux copies sur deux nœuds et se met à jour une copie
+  à la fois ; une copie arrêtée est remplacée sans raté mesuré (0 sur 260 sondes à la seconde).
+
+#### 6bis.8.0.1 Connexion par le Hub seul : rebond silencieux et porte locale fermée (parente, 29/11)
+
+Règle de Robert du 06/11 : les humains entrent par le rebond, le Hub est la seule source. Mesuré le 29/11 : Mail, Analytics
+et Academy réaffichent leur page de connexion à une personne déjà connectée au Hub, et Analytics (mot de passe, code par
+mail, lien magique, Google, GitHub, Microsoft) comme Mail (code par mail) ouvrent une connexion locale qui ne lit pas la
+connexion obligatoire d'une organisation (§5.19.6). Deux obligations, pour chaque app où un humain se connecte :
+
+1. **Rebond silencieux.** Toute page protégée, ET la page de connexion elle-même, appliquent §6bis.8.0 point 1 : sans
+   session locale, `GET <hub>/api/auth/bounce/prepare?next=<url demandée encodée>&auto=1`, avec ses exceptions (points 2 à
+   4 : déconnexion explicite, essai unique de 5 min, jamais en iframe, POST ou API). Le CRM et Prospection le font déjà.
+2. **Porte locale fermée pour un compte relié.** Un compte qui porte un `hub_user_id` n'ouvre aucune connexion locale :
+   la demande (code, lien, mot de passe, fournisseur social) répond `403 {"error":"connexion_par_le_hub"}` **avant** de lire
+   ou de vérifier le secret, et n'envoie aucun mail. Un fournisseur social qui revient sur un compte relié est refusé au
+   retour, sans session. La page de connexion n'offre qu'un bouton : « Continuer avec Veridian » (le rebond sans `auto`).
+   Ainsi l'obligation d'une organisation n'a qu'une porte à tenir, le rebond, où le Hub la lit.
+
+Un compte non relié (client d'avant le Hub) garde sa porte locale jusqu'à son rattachement ; il n'en existe plus de
+nouveau, puisque le Hub crée seul les comptes.
+
+**Mesure** : batterie, cas 61 (`e2e/systeme-sso/61-connexion-par-le-hub.spec.ts`) : A, l'adresse de l'app tapée avec une
+session Hub ouverte arrive sans écran (captures `61-<app>.png`) ; B, chaque porte locale d'un compte relié répond 403
+`connexion_par_le_hub`. Prospection sert de témoin. Chaque app ajoute à sa CI le test du point 2 (vu échouer avant).
 
 #### 6bis.8.1 Quand la couche 4 se déclenche
 
