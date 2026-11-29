@@ -2306,6 +2306,27 @@ l'abonnement ouvert dans cet espace) ; le connecteur, lui, ne la fait pas répon
   voit le cadre qui répond ; un affichage forcé sans moteur (sabotage du test) doit faire échouer le cas. Côté Hub :
   `__tests__/api/ia/etat.test.ts`, `__tests__/lib/ia/etat-fenetre.test.ts`.
 
+#### 5.24.2 « Connecter Claude » : le seul point d'entrée IA d'une app (Robert, 29/11, VER-278)
+
+Robert, 29/11 (vérifié par la parente) : « quand y'a des features ia il faut dire connecter claude. par contre anthropic est claire je peux utilise claude dans mon saas avec l'abo de mes user si je touche pas au harnais et si c'est le user qui est a l'initiative et pas l'app »
+
+1. **Un seul bouton par app**, libellé exact **« Connecter Claude »**, portant `data-veridian-ia="connecter-claude"` (marque
+   fixe, lue par la batterie ; elle ne déclenche rien au Hub). Quand un moteur répond déjà, le bouton peut redevenir « Mon IA ».
+   Les marques existantes de l'app (ex. `data-mon-ia` de Prospection) restent.
+2. **Il ouvre le parcours du Hub**, jamais un parcours local :
+   `<hub>/dashboard/ia?connecter=claude&app=<app>&retour=<url encodée>`. `app` ∈ apps déclarées (`crm`, `prospection`,
+   `academy`, `analytics`, `notifuse`). `retour` n'est suivi que vers l'origine d'une app déclarée (même règle que `next` du
+   rebond), sinon ignoré. Le Hub y crée l'atelier du tenant **au clic de l'utilisateur sur la page** (jamais au simple
+   chargement), puis enchaîne sur la connexion de son abonnement (page d'Anthropic, code collé). L'app ne crée jamais d'atelier.
+3. **La clé d'API, en option repliée** : un lien dans un `<details>` replié, libellé « Utiliser une clé d'API à la place »,
+   vers `<hub>/dashboard/ia?cle=1&app=<app>&retour=<url encodée>`. Aucun champ de clé ni mot « clé » dans l'app hors de ce
+   lien (règle de Robert du 25/11).
+4. **Initiative de l'utilisateur** : chaque appel au moteur abonnement naît d'une action de l'utilisateur. L'app le déclare
+   dans son assertion d'identité signée (champ `initiative` : `"utilisateur"` pour un chat, un bouton IA ou un workflow lancé à
+   la main ; `"automatique"` pour un déclencheur sur fiche, un planning ou un webhook). Avec le moteur abonnement, le Hub refuse
+   `"automatique"` ET un champ absent : `403 initiative_utilisateur_requise`, « Cette action automatique demande une clé
+   d'API. ». Avec une clé d'API, les deux passent. L'assertion est à usage unique (jti) et vit 60 s.
+
 ### 5.25 Activité Mail par lots vers le CRM (Mail → Hub → CRM, Robert 26/11 ; validé par Mail le 26/11)
 
 Chaque fiche CRM reçoit un dossier « Mail » : une ligne par message (envoyé, remis, ouvert, cliqué, rejeté, désinscrit, reçu), **jamais le corps**.
