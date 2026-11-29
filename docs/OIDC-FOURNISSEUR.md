@@ -9,6 +9,18 @@ Deux voies pour une app, pas plus : l'OIDC du Hub (la cible), ou le rebond HMAC 
 passent une par une, chacune prouvée par la batterie avant qu'on coupe son rebond. Premier client : Analytics (better-auth
 `genericOAuth`). Le côté client du Hub (`lib/federation`, le Hub qui se fédère aux fournisseurs des organisations) ne change pas.
 
+## L'écran : un seul bouton, le domaine choisit la porte
+
+Robert, 29/11 (vérifié par la parente dans la transcription) : « on devrait juste avoir, comme tous les autres, une option de connexion, se connecter avec SSO. Comme ça, si un client qui a une organisation décide de configurer autrement son SSO, il n'y aurait pas de 4e bouton […] Si c'est Veridian qui gère le SSO, on passe par Veridian. Si c'est un autre fournisseur tiers, dans ce cas-là, l'organisation fonctionne avec ce fournisseur tiers. »
+
+- **Chez une app** : un seul bouton, libellé **« Se connecter »**, qui ouvre l'OIDC du Hub. Rien d'autre : ni mot de passe,
+  ni Google, ni code local (sous réserve de la porte locale d'un compte non prouvé, §6bis.8.0.1 point 2). Une organisation
+  qui change de fournisseur ne change aucun écran d'app.
+- **Au Hub** : l'écran demande d'abord l'adresse. Le domaine choisit la porte (`POST /api/auth/methode`, lu sur le seul
+  domaine, aucun compte lu) : le fournisseur de l'organisation s'il en a un (OIDC ou SAML, `lib/federation`), sinon la
+  connexion Veridian (mot de passe, code, Google ou Microsoft pour les particuliers, One Tap).
+- **Session ouverte** : `prompt=none`, aucun écran, ni au Hub ni chez l'app.
+
 ## Architecture
 
 ```

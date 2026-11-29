@@ -4739,6 +4739,9 @@ chaque app retry indéfiniment avec backoff plafond 1h.
   La règle de v1.8 « pas d'OIDC » est **levée** : le Hub devient fournisseur OpenID Connect (VER-275, `oidc-provider`),
   avec discovery, code + PKCE, `prompt=none`, déconnexion back-channel et `sub` = `hub_user_id`. Deux possibilités pour
   une app : l'OIDC du Hub, ou le rebond (§6bis.8) jusqu'à son passage. Détail : `SAAS-STANDARDS.md` §1.2.
+- **Écran (Robert, 29/11)** : « on devrait juste avoir, comme tous les autres, une option de connexion, se connecter avec SSO. Comme ça, si un client qui a une organisation décide de configurer autrement son SSO, il n'y aurait pas de 4e bouton […] Si c'est Veridian qui gère le SSO, on passe par Veridian. Si c'est un autre fournisseur tiers, dans ce cas-là, l'organisation fonctionne avec ce fournisseur tiers. » Chez chaque app, un seul bouton « Se connecter » qui ouvre l'OIDC du Hub ; au Hub,
+  l'adresse d'abord, le domaine choisit la porte (`/api/auth/methode` : fournisseur de l'organisation, sinon connexion
+  Veridian) ; session ouverte : `prompt=none`, aucun écran. Détail : `docs/OIDC-FOURNISSEUR.md`.
 - **§6bis.8.0.1** : le rebond silencieux maison (point 1) est **annulé**, la connexion silencieuse viendra par
   `prompt=none`. Le point 2 (porte locale dite par le Hub, `POST /api/apps/porte-locale`) reste valable.
 
