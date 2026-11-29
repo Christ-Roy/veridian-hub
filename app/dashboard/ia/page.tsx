@@ -1,5 +1,7 @@
-// /dashboard/ia : relier un assistant IA (Claude, ChatGPT, Cursor…) à toutes les apps Veridian par la
-// porte MCP du Hub, et voir ou couper les connexions actives. Adresse stable : Atlas y renvoie.
+// /dashboard/ia : « Connecter Claude » d'abord (VER-278, la seule entrée IA : l'abonnement de l'utilisateur fait répondre
+// l'assistant de ses apps), la clé d'API en option repliée ; puis relier un assistant externe (Claude, ChatGPT, Cursor…) à
+// toutes les apps par la porte MCP. Adresse stable, parcours des apps fixé au contrat (CONTRAT-HUB §5.24.2) :
+// `?connecter=claude&app=<app>&retour=<url>` (rien ne part avant le clic), `?cle=1` (clé d'API dépliée).
 import { redirect } from 'next/navigation';
 
 import { BotIcon } from 'lucide-react';
@@ -7,7 +9,9 @@ import { BotIcon } from 'lucide-react';
 import { auth } from '@/auth';
 import { Card } from '@/components/ui/card';
 import { DashboardPageHeader } from '@/components/dashboard/PageHeader';
-import { atelierConfigure, FOURNISSEUR_ABONNEMENT, tenantOuvertDuCompte } from '@/lib/ia/atelier';
+import { parseNext } from '@/lib/auth/bounce-next';
+import { adresseAtelierDuTenant, FOURNISSEUR_ABONNEMENT, premierEspaceOuvert } from '@/lib/ia/atelier';
+import { etatAtelier } from '@/lib/ia/atelier-dispatch';
 import { branchementsDe } from '@/lib/ia/branchements';
 import { appsDe, espacesDe } from '@/lib/mcp/catalogue';
 import { connexionsActives } from '@/lib/mcp/connexions';
@@ -18,12 +22,18 @@ import { prisma } from '@/lib/prisma';
 
 import { ConnecterAssistant } from './ConnecterAssistant';
 import { ConnexionsIa } from './ConnexionsIa';
-import { MonAbonnement } from './MonAbonnement';
+import { ConnecterClaude, type EtatClaude } from './ConnecterClaude';
 import { MonIa } from './MonIa';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AssistantsIaPage() {
+const NOMS_APPS: Record<string, string> = { crm: 'Le CRM', twenty: 'Le CRM', academy: 'Academy', notifuse: 'Mail', prospection: 'Atlas', analytics: 'Analytics' };
+
+type Params = { connecter?: string | string[]; app?: string | string[]; retour?: string | string[]; cle?: string | string[] };
+const un = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
+export default async function AssistantsIaPage(props: { searchParams?: Promise<Params> } = {}) {
+  const params = (await props.searchParams) ?? {};
   const session = await auth();
   if (!session?.user?.id) redirect('/login?callbackUrl=/dashboard/ia');
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { supabaseUserId: true } });
@@ -52,11 +62,16 @@ export default async function AssistantsIaPage() {
   if (ouvertes.has('academy')) espacesParApp.academy = espaces.map((e) => e.id);
   if (ouvertes.has('twenty') && avecCrm.length) espacesParApp.crm = avecCrm;
   const apps = Object.keys(espacesParApp);
-  // L'abonnement Claude : ouvert par tenant (hub ia atelier ouvrir), fermé par défaut (docs/MON-IA.md).
-  // Carte affichée seulement si l'atelier de cet espace tourne (un atelier par tenant, décision A).
-  const tenantAbonnement = hubUserId ? await tenantOuvertDuCompte(prisma as never, hubUserId) : null;
-  const abonnement = atelierConfigure(tenantAbonnement);
+  // « Connecter Claude » : l'atelier de l'espace (un par tenant) naît du clic de l'utilisateur, plus de liste à la main.
+  const ids = espaces.map((e) => e.id);
+  const tenantClaude = ids.length ? ((await premierEspaceOuvert(prisma as never, ids)) ?? ids[0]) : null;
   const abonnementBranche = branchements.some((b) => b.fournisseur === FOURNISSEUR_ABONNEMENT);
+  const atelier = tenantClaude ? await etatAtelier(prisma as never, tenantClaude, (id) => adresseAtelierDuTenant(id)) : 'rien';
+  const etatClaude: EtatClaude = atelier === 'coupe' ? 'coupe' : atelier === 'ne' ? (abonnementBranche ? 'connecte' : 'a_connecter') : atelier;
+  // Le retour vers l'app ne suit que l'origine d'une app déclarée (même règle que `next` du rebond).
+  const retour = parseNext(un(params.retour) ?? null, process.env.DEPLOY_ENV)?.url ?? null;
+  const appDemandeuse = un(params.connecter) === 'claude' ? (un(params.app)?.match(/^[a-z0-9-]{1,32}$/)?.[0] ?? 'Votre app') : null;
+  const cleDepliee = un(params.cle) === '1';
   const cles = branchements.filter((b) => b.fournisseur !== FOURNISSEUR_ABONNEMENT);
   const espacesVus = espaces.map((e) => ({ id: e.id, nom: e.nom }));
 
@@ -67,8 +82,14 @@ export default async function AssistantsIaPage() {
         description="Une seule connexion donne à votre assistant l'accès à toutes vos apps Veridian, en votre nom."
         icon={BotIcon}
       />
+      {tenantClaude && (
+        <Card className="p-6 space-y-4">
+          <h2 className="text-lg font-medium">Connecter Claude</h2>
+          <ConnecterClaude tenantId={tenantClaude} etat={etatClaude} demandeePar={appDemandeuse ? NOMS_APPS[appDemandeuse] ?? appDemandeuse : null} retour={retour} />
+        </Card>
+      )}
       <Card className="p-6 space-y-4">
-        <h2 className="text-lg font-medium">Connecter votre IA</h2>
+        <h2 className="text-lg font-medium">Utiliser Veridian depuis votre assistant</h2>
         <p className="text-sm text-muted-foreground">
           Un seul branchement, sans clé : connectez-vous, autorisez, et votre IA travaille dans toutes vos apps. Rien d&apos;autre à régler.
         </p>
@@ -87,12 +108,6 @@ export default async function AssistantsIaPage() {
         <h2 className="text-lg font-medium">Assistants connectés</h2>
         <ConnexionsIa connexions={connexions} />
       </Card>
-      {abonnement && (
-        <Card className="p-6 space-y-4">
-          <h2 className="text-lg font-medium">Mon abonnement Claude</h2>
-          <MonAbonnement branche={abonnementBranche} />
-        </Card>
-      )}
       {/* L'assistant DANS l'app (CRM, Academy) ne passe pas par le connecteur : lui seul peut avoir besoin d'une clé. */}
       {apps.length > 0 && (cles.length > 0 || abonnementBranche) ? (
         <Card className="p-6 space-y-4">
@@ -100,11 +115,11 @@ export default async function AssistantsIaPage() {
           <MonIa branchements={cles} espaces={espacesVus} activations={activations} apps={apps} espacesParApp={espacesParApp} />
         </Card>
       ) : espacesParApp.crm || cles.length > 0 ? (
-        <details className="rounded-lg border border-border p-4">
-          <summary className="cursor-pointer text-sm text-muted-foreground">Avancé : l&apos;assistant intégré au CRM</summary>
+        <details className="rounded-lg border border-border p-4" open={cleDepliee}>
+          <summary className="cursor-pointer text-sm text-muted-foreground">Utiliser une clé d&apos;API à la place</summary>
           <div className="space-y-4 pt-4">
             <p className="text-sm text-muted-foreground">
-              Facultatif. Votre IA connectée travaille déjà dans le CRM ; ceci ne sert qu&apos;à la fenêtre de discussion du CRM lui-même.
+              Facultatif. « Connecter Claude » suffit ; une clé d&apos;API ne sert qu&apos;à qui préfère payer l&apos;usage chez son fournisseur.
             </p>
             <MonIa branchements={cles} espaces={espacesVus} activations={activations} apps={apps} espacesParApp={espacesParApp} />
           </div>

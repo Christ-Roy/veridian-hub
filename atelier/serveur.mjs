@@ -1,16 +1,30 @@
 // Atelier « Mon IA » (docs/MON-IA.md) : fait tourner le binaire officiel Claude Code pour chaque client, connecté
-// avec son propre abonnement. Groupe `atelier` du job Nomad du Hub, même image, autre point d'entrée.
+// avec son propre abonnement. Un atelier par tenant, né du clic « Connecter Claude » de l'utilisateur (dispatch du job
+// paramétré `hub-atelier`, méta `tenant`), même image que le Hub, autre point d'entrée.
 //
-// Seul le Hub lui parle (signature HMAC, ATELIER_SECRET). Il n'a aucun secret de la flotte. Le binaire :
+// ═══ LE CADRE DE ROBERT (29/11/2026), gravé ici et éprouvé par les tests ═══
+// « anthropic est claire je peux utilise claude dans mon saas avec l'abo de mes user si je touche pas au harnais et si
+//   c'est le user qui est a l'initiative et pas l'app »
+//   (a) Binaire officiel NON MODIFIÉ : au démarrage, l'atelier vérifie le paquet, la version et l'empreinte SHA-256 du
+//       binaire `claude` installé par l'image (BINAIRE_ATTENDU, regles.mjs) ; un écart et il ne sert rien (503).
+//   (b) Connexion par l'UTILISATEUR SEUL : aucun jeton d'abonnement fourni par nous ; seul `claude auth login`, dont il
+//       ouvre lui-même la page chez Anthropic et recolle le code. Nous ne lisons jamais son jeton.
+//   (c) Chaque message vient d'une ACTION DE L'UTILISATEUR : `/tour` exige un jeton d'intention signé par le Hub (60 s,
+//       jti à usage unique, lié à l'utilisateur, à l'espace et à la session), émis seulement dans une requête d'utilisateur.
+//   (d) JAMAIS de tâche de fond ni d'automatisme de l'app sur l'abonnement : aucun minuteur, cron ni appel `/tour` hors
+//       d'une requête d'utilisateur. Le test de contrat `__tests__/contrat/atelier-initiative.test.ts` liste les seuls
+//       points d'appel de `/tour` au Hub et l'absence de minuteur ici ; il échoue si un nouveau apparaît.
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// Seul le Hub lui parle (signature HMAC, ATELIER_SECRET, anti-rejeu). Il n'a aucun secret de la flotte. Le binaire :
 //   - n'a aucun outil intégré (`tools: []`) : ni shell, ni fichiers, ni web ;
 //   - ne lit aucun réglage sur le disque, ni les connecteurs claude.ai du client ;
 //   - n'a que nos trois outils, définis ici et relayés au Hub, qui impose l'espace de la conversation ;
 //   - ne joue une écriture qu'après « Autoriser » dans la fenêtre du client.
-// La connexion du client est faite par lui, chez Anthropic : nous lançons `claude auth login`, il ouvre l'adresse
-// dans son navigateur et recolle le code affiché, tapé tel quel dans le binaire. Nous ne lisons jamais son jeton.
+// L'atelier prend fin par `POST /fermer` (signé) : le Hub n'a pas le droit d'arrêter un job, l'atelier sort en 0.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 
@@ -21,7 +35,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { networkInterfaces } from 'node:os';
 
-import { adresseDeConnexion, clientAdmis, codeValide, dossierClient, environnementBinaire, optionsBinaire, signatureValide, signer, surReseauAtelier, cheminBinaire, TAILLE_DOSSIER_MAX, TOURS_SIMULTANES } from './regles.mjs';
+import { adresseDeConnexion, clientAdmis, codeValide, controleur, dossierClient, environnementBinaire, optionsBinaire, repondre, signer, surReseauAtelier, cheminBinaire, tenantDeLAtelier, verifierBinaire, espacePlein, mesureurDossier, quotaAtelierMo, TOURS_SIMULTANES } from './regles.mjs';
 
 const PORT = Number(process.env.ATELIER_PORT || 3100);
 const RACINE = process.env.ATELIER_DONNEES || '/donnees';
@@ -43,7 +57,13 @@ const reseau = PROXY ? { HTTPS_PROXY: PROXY, HTTP_PROXY: PROXY } : {};
 let toursEnCours = 0;
 // Le binaire officiel embarqué par le SDK, résolu comme le SDK le fait (jamais par le PATH, où il n'est pas).
 const BINAIRE = process.env.ATELIER_BINAIRE || cheminBinaire(createRequire(import.meta.url).resolve, existsSync) || undefined;
+// Cadre (a) : vérifié une fois au démarrage, avant d'écouter. Non conforme : l'atelier répond 503 à tout, santé comprise.
+const CONFORMITE = await verifierBinaire(BINAIRE);
 const ATTENTE_APPROBATION_MS = 5 * 60_000;
+// Quota du dossier, fixé au dispatch (Meta quota_mo → ATELIER_QUOTA_MO, 200 Mio par défaut), mesuré sur le disque toutes
+// les 60 s au plus. Le filet dur de l'infra (allocation tuée au-delà de 2 × quota) n'est jamais atteint avant ce refus.
+const QUOTA_MO = quotaAtelierMo();
+const mesureDossier = mesureurDossier();
 
 if (SECRET.length < 32) {
   console.error('[atelier] ATELIER_SECRET absent ou trop court : arrêt');
@@ -51,6 +71,7 @@ if (SECRET.length < 32) {
 }
 
 const connexions = new Map(); // hubUserId → { proc, sortie, fin }
+const toursActifs = new Set(); // AbortController des tours en cours (interrompus par /fermer)
 const approbations = new Map(); // id → { hubUserId, resolve(bool) }
 
 const journal = (o) => console.log(JSON.stringify({ tag: '[atelier]', ts: new Date().toISOString(), ...o }));
@@ -118,22 +139,6 @@ function serveurOutils(ctx) {
 
 // ── Routes ──
 
-async function lireCorps(req) {
-  const morceaux = [];
-  let taille = 0;
-  for await (const m of req) {
-    taille += m.length;
-    if (taille > 400_000) throw new Error('trop_gros');
-    morceaux.push(m);
-  }
-  return Buffer.concat(morceaux).toString('utf8');
-}
-
-const repondre = (res, statut, corps) => {
-  res.writeHead(statut, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify(corps));
-};
-
 async function debutConnexion(res, { hubUserId }) {
   const dossier = await preparer(hubUserId);
   connexions.get(hubUserId)?.proc.kill();
@@ -190,21 +195,26 @@ async function finConnexion(res, { hubUserId }) {
   return repondre(res, 200, { deconnecte: true });
 }
 
-async function taille(dossier) {
-  let total = 0;
-  for (const e of await readdir(dossier, { withFileTypes: true, recursive: true }).catch(() => [])) {
-    if (e.isFile()) total += (await stat(path.join(e.parentPath ?? e.path, e.name)).catch(() => ({ size: 0 }))).size;
-  }
-  return total;
-}
-
 async function tour(res, { hubUserId, tenantId, sessionId, nouvelle, message }) {
   if (typeof message !== 'string' || !message.trim()) return repondre(res, 400, { error: 'message_vide' });
   if (toursEnCours >= TOURS_SIMULTANES) return repondre(res, 429, { error: 'atelier_occupe' });
   const dossier = await preparer(hubUserId);
-  if ((await taille(dossier)) > TAILLE_DOSSIER_MAX) return repondre(res, 507, { error: 'dossier_plein' });
+  const utilise = await mesureDossier(RACINE);
+  if (espacePlein(utilise, QUOTA_MO)) {
+    // Refus propre, jamais muet : le relais le traduit (taille, limite de l'offre, quoi faire).
+    journal({ evt: 'tour.espace_plein', utilise_mo: Math.round(utilise / 1048576), quota_mo: QUOTA_MO });
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    res.write(`${JSON.stringify({ type: 'erreur', code: 'espace_plein', utilise_mo: Math.round(utilise / 1048576), quota_mo: QUOTA_MO })}\n`);
+    res.end(`${JSON.stringify({ type: 'fin', etat: 'espace_plein', jetons: 0 })}\n`);
+    return;
+  }
   toursEnCours += 1;
-  res.on('close', () => (toursEnCours -= 1));
+  const arret = new AbortController();
+  toursActifs.add(arret);
+  res.on('close', () => {
+    toursEnCours -= 1;
+    toursActifs.delete(arret);
+  });
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
   const ecrire = (o) => res.write(`${JSON.stringify(o)}\n`);
   const ctx = { hubUserId, tenantId, sessionId };
@@ -213,6 +223,7 @@ async function tour(res, { hubUserId, tenantId, sessionId, nouvelle, message }) 
     env: environnementBinaire(dossier, reseau),
     ...(BINAIRE ? { pathToClaudeCodeExecutable: BINAIRE } : {}),
     includePartialMessages: true,
+    abortController: arret,
     // Une écriture attend l'humain ; la lecture seule se décide au Hub, d'après la déclaration de l'outil.
     canUseTool: async (nom, input) => {
       if (nom !== 'mcp__veridian__executer_outil') return { behavior: 'deny', message: 'outil non autorisé' };
@@ -275,12 +286,30 @@ async function tour(res, { hubUserId, tenantId, sessionId, nouvelle, message }) 
   res.end();
 }
 
+/**
+ * Fin de l'atelier (contrat infra, 29/11) : le Hub n'a pas le droit d'arrêter un job ; il demande, signé, et l'atelier sort
+ * proprement en 0 (le job paramétré passe à « dead », un nouveau clic « Connecter Claude » en fait naître un autre). Les
+ * connexions en cours et les tours sont interrompus ; le volume (la connexion de l'utilisateur) reste.
+ */
+async function fermer(res) {
+  journal({ evt: 'fermeture', connexions: connexions.size, tours: toursActifs.size });
+  for (const c of connexions.values()) c.proc.kill();
+  for (const t of toursActifs) t.abort();
+  res.once('finish', () => {
+    serveur.close();
+    serveur.closeAllConnections?.();
+    process.exit(0);
+  });
+  return repondre(res, 200, { ferme: true });
+}
+
 const ROUTES = {
   '/connexion/debut': debutConnexion,
   '/connexion/code': codeConnexion,
   '/connexion/statut': statutConnexion,
   '/connexion/fin': finConnexion,
   '/tour': tour,
+  '/fermer': fermer,
   // Une approbation ne vaut que pour le client à qui elle a été demandée.
   '/approbation': async (res, { hubUserId, id, ok }) => {
     const a = approbations.get(id);
@@ -290,40 +319,24 @@ const ROUTES = {
   },
 };
 
-http
-  .createServer(async (req, res) => {
-    try {
-      // Hors du réseau atelier, le pare-feu de sortie ne s'applique pas : fermé, et la santé échoue (Nomad ne
-      // valide pas le déploiement, auto_revert). Relu à chaque requête : une interface peut changer.
-      const protege = surReseauAtelier(networkInterfaces());
-      // Sans binaire, l'atelier ne sert à rien : la santé le dit, le déploiement ne passe pas.
-      if (req.method === 'GET' && req.url === '/sante') {
-        const etat = !protege ? 'hors_reseau_atelier' : !BINAIRE ? 'binaire_introuvable' : 'ok';
-        return repondre(res, etat === 'ok' ? 200 : 503, { status: etat });
-      }
-      if (!protege) {
-        journal({ evt: 'refus.hors_reseau' });
-        return repondre(res, 503, { error: 'hors_reseau_atelier' });
-      }
-      const route = ROUTES[req.url ?? ''];
-      if (req.method !== 'POST' || !route) return repondre(res, 404, { error: 'inconnu' });
-      const brut = await lireCorps(req);
-      if (!signatureValide(SECRET, req.headers['x-veridian-timestamp'], req.headers['x-veridian-atelier-signature'], brut)) {
-        return repondre(res, 401, { error: 'signature' });
-      }
-      const corps = JSON.parse(brut);
-      const dossier = dossierClient(RACINE, corps.hubUserId); // refuse un hub_user_id mal formé avant tout
-      // Le Hub autorise (ouverture par tenant) ; ici, le fusible de capacité (un client par atelier par défaut).
+// Le gardien (regles.mjs, testé en vrai HTTP) : réseau protégé, binaire conforme, signature et anti-rejeu, tenant de
+// l'atelier, intention de l'utilisateur pour /tour, fusible de capacité. Hors du réseau atelier, le pare-feu de sortie ne
+// s'applique pas : fermé, et la santé échoue (relu à chaque requête : une interface peut changer).
+const serveur = http.createServer(
+  controleur({
+    secret: SECRET,
+    conformite: CONFORMITE,
+    protege: () => surReseauAtelier(networkInterfaces()),
+    routes: ROUTES,
+    tenant: tenantDeLAtelier(),
+    journal,
+    // Le Hub autorise ; ici, le fusible de capacité (un client par atelier par défaut). dossierClient refuse un
+    // hub_user_id mal formé avant tout.
+    admis: async (corps) => {
+      const dossier = dossierClient(RACINE, corps.hubUserId);
       const presents = await readdir(RACINE).catch(() => []);
-      if (!clientAdmis(presents, path.basename(dossier), process.env.ATELIER_CLIENTS_MAX)) {
-        journal({ evt: 'refus.capacite' });
-        return repondre(res, 403, { error: 'capacite_atteinte' });
-      }
-      return await route(res, corps);
-    } catch (err) {
-      journal({ evt: 'requete.erreur', erreur: err instanceof Error ? err.name : 'erreur' });
-      if (!res.headersSent) repondre(res, 400, { error: 'requete_invalide' });
-      else res.end();
-    }
-  })
-  .listen(PORT, () => journal({ evt: 'pret', port: PORT, binaire: Boolean(BINAIRE) }));
+      return clientAdmis(presents, path.basename(dossier), process.env.ATELIER_CLIENTS_MAX);
+    },
+  }),
+);
+serveur.listen(PORT, () => journal({ evt: 'pret', port: PORT, binaire: Boolean(BINAIRE), conforme: CONFORMITE.ok, raison: CONFORMITE.ok ? null : CONFORMITE.raison, tenant: tenantDeLAtelier() }));

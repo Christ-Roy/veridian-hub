@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Décision A : chaque tenant ouvert a son atelier ; le Hub n'envoie jamais un tenant vers l'atelier d'un autre,
  * et il n'y a plus d'atelier commun (D2, 23/11) : un tenant sans atelier propre n'en a aucun.
@@ -25,25 +26,25 @@ describe('routage vers l\'atelier du tenant', () => {
     expect(suffixeAtelier('8FA7E09D-e620-422c-bbc4-76fd66cf46e8')).toBe('8fa7e09d');
   });
 
-  it('chaque tenant ouvert va à SON atelier', () => {
-    expect(adresseAtelierDuTenant(TEST, env)).toBe('http://100.96.29.49:24001');
-    expect(adresseAtelierDuTenant(ROBERT, env)).toBe('http://100.96.29.49:24002');
+  it('chaque tenant ouvert va à SON atelier (fichier rendu, repli des ateliers statiques)', async () => {
+    expect(await adresseAtelierDuTenant(TEST, env)).toBe('http://100.96.29.49:24001');
+    expect(await adresseAtelierDuTenant(ROBERT, env)).toBe('http://100.96.29.49:24002');
   });
 
-  it('un tenant sans atelier propre : aucun atelier, jamais celui d\'un autre ni un atelier commun', () => {
-    expect(adresseAtelierDuTenant(AUTRE, { ...env, ATELIER_URL: 'http://commun:1' } as NodeJS.ProcessEnv)).toBeUndefined();
-    expect(atelierConfigure(AUTRE, env)).toBe(false);
+  it('un tenant sans atelier propre : aucun atelier, jamais celui d\'un autre ni un atelier commun', async () => {
+    expect(await adresseAtelierDuTenant(AUTRE, { ...env, ATELIER_URL: 'http://commun:1' } as NodeJS.ProcessEnv)).toBeUndefined();
+    expect(await atelierConfigure(AUTRE, env)).toBe(false);
   });
 
-  it('fichier des ateliers absent ou pas encore rendu : aucun atelier', () => {
-    expect(adresseAtelierDuTenant(TEST, { ATELIER_SECRET: SECRET } as NodeJS.ProcessEnv)).toBeUndefined();
-    expect(adresseAtelierDuTenant(TEST, { ...env, ATELIER_PAR_TENANT_FICHIER: path.join(dir, 'absent') } as NodeJS.ProcessEnv)).toBeUndefined();
+  it('fichier des ateliers absent ou pas encore rendu : aucun atelier', async () => {
+    expect(await adresseAtelierDuTenant(TEST, { ATELIER_SECRET: SECRET } as NodeJS.ProcessEnv)).toBeUndefined();
+    expect(await adresseAtelierDuTenant(TEST, { ...env, ATELIER_PAR_TENANT_FICHIER: path.join(dir, 'absent') } as NodeJS.ProcessEnv)).toBeUndefined();
   });
 
-  it('configuré : seulement pour un tenant qui a son atelier, et jamais sans tenant', () => {
-    expect(atelierConfigure(TEST, env)).toBe(true);
-    expect(atelierConfigure(null, env)).toBe(false);
-    expect(atelierConfigure(TEST, { ...env, ATELIER_SECRET: 'court' } as NodeJS.ProcessEnv)).toBe(false);
+  it('configuré : seulement pour un tenant qui a son atelier, et jamais sans tenant', async () => {
+    expect(await atelierConfigure(TEST, env)).toBe(true);
+    expect(await atelierConfigure(null, env)).toBe(false);
+    expect(await atelierConfigure(TEST, { ...env, ATELIER_SECRET: 'court' } as NodeJS.ProcessEnv)).toBe(false);
   });
 });
 
@@ -62,5 +63,37 @@ describe('signature des appels de l\'atelier', () => {
     expect(vientDeLAtelier(signer('{}'), '{"x":1}', e, NOW)).toBe(false);
     expect(vientDeLAtelier(signer('{}', SECRET, String(NOW - 6 * 60_000)), '{}', e, NOW)).toBe(false);
     expect(vientDeLAtelier(signer('{}'), '{}', {} as NodeJS.ProcessEnv, NOW)).toBe(false);
+  });
+});
+
+describe('cadre (c) : le tour part avec l\'intention du Hub, jusqu\'à l\'atelier', () => {
+  it('appelerAtelier(\'/tour\') joint une intention valide pour CE tour ; l\'espace voyage dans chaque appel', async () => {
+    const http = await import('node:http');
+    // @ts-expect-error module .mjs sans déclaration de types
+    const { verifierIntention } = await import('../../../atelier/regles.mjs');
+    const recus: Record<string, unknown>[] = [];
+    const s = http.createServer((req, res) => {
+      let b = '';
+      req.on('data', (d) => (b += d));
+      req.on('end', () => {
+        recus.push(JSON.parse(b));
+        res.end('{}');
+      });
+    });
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+    try {
+      const f = path.join(dir, 'ateliers-local');
+      writeFileSync(f, `hub-atelier-359b76d5 http://127.0.0.1:${(s.address() as { port: number }).port}\n`);
+      const e = { ATELIER_PAR_TENANT_FICHIER: f, ATELIER_SECRET: SECRET } as NodeJS.ProcessEnv;
+      const { appelerAtelier } = await import('@/lib/ia/atelier');
+      const tour = { hubUserId: '53245ae1-6bf8-4ec6-870f-32d75b7c0281', tenantId: ROBERT, sessionId: 's-1', nouvelle: true, message: 'q' };
+      await appelerAtelier('/tour', tour, { env: e, tenantId: ROBERT });
+      expect(verifierIntention(SECRET, recus[0].intention, recus[0]).ok).toBe(true);
+      await appelerAtelier('/connexion/statut', { hubUserId: tour.hubUserId }, { env: e, tenantId: ROBERT });
+      expect(recus[1]).toEqual({ hubUserId: tour.hubUserId, tenantId: ROBERT });
+      await expect(appelerAtelier('/tour', { ...tour, tenantId: TEST }, { env: e, tenantId: ROBERT })).rejects.toThrow('atelier_tenant_incoherent');
+    } finally {
+      s.close();
+    }
   });
 });

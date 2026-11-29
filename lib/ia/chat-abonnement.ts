@@ -9,6 +9,7 @@ import { writeAuditLog } from '@/lib/admin/audit-log';
 import { prisma } from '@/lib/prisma';
 
 import { appelerAtelier } from './atelier';
+import { messageEspacePlein } from './atelier-plafond';
 import { ecrireFil } from './fils';
 
 type Evenement =
@@ -16,7 +17,7 @@ type Evenement =
   | { type: 'outil'; nom: string }
   | { type: 'approbation'; id: string; outil: string; arguments: unknown }
   | { type: 'fin'; etat?: string; jetons?: number }
-  | { type: 'erreur'; code: string };
+  | { type: 'erreur'; code: string; utilise_mo?: number; quota_mo?: number };
 
 export async function* lireEvenements(corps: ReadableStream<Uint8Array>): AsyncGenerator<Evenement> {
   const lecteur = corps.getReader();
@@ -80,7 +81,8 @@ export function tourAbonnement(o: {
         } else if (e.type === 'approbation') {
           writer.write({ type: 'data-approbation', id: e.id, data: { id: e.id, outil: e.outil, arguments: e.arguments } });
         } else if (e.type === 'erreur') {
-          writer.write({ type: 'error', errorText: e.code });
+          // L'espace plein se dit en clair (taille, limite de l'offre, quoi faire), jamais une erreur muette.
+          writer.write({ type: 'error', errorText: e.code === 'espace_plein' ? messageEspacePlein(e.utilise_mo, e.quota_mo) : e.code });
         } else if (e.type === 'fin') {
           jetons = e.jetons ?? null;
         }

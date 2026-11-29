@@ -179,6 +179,15 @@ describe('moteurs', () => {
     });
   });
 
+  it('atelier : espace_plein dit en clair, sans bascule vers la clé', async () => {
+    m.moteur.mockResolvedValue('claude-code-abonnement');
+    const evts = [{ type: 'erreur', code: 'espace_plein', utilise_mo: 210, quota_mo: 200 }, { type: 'fin', etat: 'espace_plein' }];
+    m.atelier.mockResolvedValue(new Response(evts.map((e) => JSON.stringify(e)).join('\n') + '\n'));
+    const t = await (await POST(req())).text();
+    expect(t).toContain('210 Mo sur');
+    expect(m.fournisseur).not.toHaveBeenCalled();
+  });
+
   describe('modèle demandé (BYO key)', () => {
     it('modèle du bon fournisseur : relayé tel quel', async () => {
       await (await POST(req({ model: 'claude-opus-4-5', stream: true, messages: [{ role: 'user', content: 'x' }] }))).text();

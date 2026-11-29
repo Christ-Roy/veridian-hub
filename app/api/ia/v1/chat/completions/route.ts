@@ -5,6 +5,7 @@
  */
 import { writeAuditLog } from '@/lib/admin/audit-log';
 import { signalerAtelierInjoignable } from '@/lib/ia/alerte-atelier';
+import { messageEspacePlein } from '@/lib/ia/atelier-plafond';
 import { appelerAtelier, atelierOuvertPourTenant } from '@/lib/ia/atelier';
 import { cleEnClair, estActive, moteurActif, sessionDerivee } from '@/lib/ia/branchements';
 import { lireEvenements } from '@/lib/ia/chat-abonnement';
@@ -169,7 +170,10 @@ export async function POST(req: Request) {
         // Pas de fenêtre de confirmation dans le chat natif : toute écriture est refusée (lecture seule).
         stats.refusees += 1;
         await appelerAtelier('/approbation', { hubUserId, id: e.id, ok: false }, { tenantId }).catch(() => null);
-      } else if (e.type === 'erreur') yield `\n(l'assistant s'est interrompu : ${e.code})`;
+      } else if (e.type === 'erreur') {
+        // Espace plein (VER-278) : dit en clair, jamais muet, jamais une bascule silencieuse vers la clé.
+        yield e.code === 'espace_plein' ? messageEspacePlein(e.utilise_mo, e.quota_mo) : `\n(l'assistant s'est interrompu : ${e.code})`;
+      }
       else if (e.type === 'fin') stats.jetons = e.jetons ?? null;
     }
     if (stats.refusees > 0) yield "\n\nCe chat est en lecture seule : aucune modification n'a été faite dans le CRM.";
