@@ -170,6 +170,7 @@ async function demanderPorte(email: string) {
   const corps = JSON.stringify({ email });
   const ts = String(Date.now());
   const nonce = randomBytes(18).toString('base64url');
+  // vers-le-hub : le Hub vérifie lui-même la signature de l'app (verifierAppel : HMAC du secret d'Analytics sur ts.nonce.corps, nonce unique).
   const sig = createHmac('sha256', secretDe('ANALYTICS_HUB_API_SECRET')).update(`${ts}.${nonce}.${corps}`).digest('hex');
   const r = await fetch(`${HUB_URL}/api/apps/porte-locale`, {
     method: 'POST',
