@@ -32,6 +32,23 @@ function fetchOk(statut = 200) {
 beforeEach(() => softDeleteTenant.mockClear());
 
 describe('deprovisionnerCompte', () => {
+  it('atelier Claude vivant : la connexion du compte est effacée, puis il se ferme ; sans atelier, aucun appel', async () => {
+    const appels: string[] = [];
+    const atelier = {
+      adresse: async (id: string) => (id === 't1' ? 'http://10.0.0.1:8080' : undefined),
+      finConnexion: async (id: string, h: string) => (appels.push(`fin:${id}:${h}`), true),
+      fermer: async (id: string) => (appels.push(`fermer:${id}`), true),
+    };
+    const t2 = { ...tenant, id: 't2', notifuseWorkspaceSlug: null, prospectionProvisionedAt: null, metadata: {} };
+    const issues = await deprovisionnerCompte({ email: 'client@exemple.fr', hubUserId: 'h1', tenants: [tenant, t2] }, { env, fetchImpl: fetchOk(), maintenant: () => MAINTENANT, noter: async () => 1, atelier });
+    expect(appels).toEqual(['fin:t1:h1', 'fermer:t1']);
+    expect(issues.filter((i) => i.app === 'atelier')).toEqual([{ app: 'atelier', cible: 't1', ok: true, detail: 'connexion effacée, fermé' }]);
+  });
+  it('atelier qui ne confirme pas la fermeture : issue en échec, nommée (reconcile la voit)', async () => {
+    const atelier = { adresse: async () => 'http://10.0.0.1:8080', finConnexion: async () => true, fermer: async () => false };
+    const issues = await deprovisionnerCompte({ email: 'client@exemple.fr', hubUserId: 'h1', tenants: [tenant] }, { env, fetchImpl: fetchOk(), maintenant: () => MAINTENANT, noter: async () => 1, atelier });
+    expect(issues.find((i) => i.app === 'atelier')).toMatchObject({ ok: false, detail: 'connexion effacée, NON fermé' });
+  });
   it('Academy : son espace est retiré avec son propre secret, à côté du CRM', async () => {
     const f = fetchOk();
     const t = { ...tenant, notifuseWorkspaceSlug: null, prospectionProvisionedAt: null, metadata: { crm: { workspace_id: 'w' }, academy: { workspace_id: 'a' } } };

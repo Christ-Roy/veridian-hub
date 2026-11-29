@@ -72,7 +72,7 @@ export async function DELETE(request: NextRequest) {
       select: { id: true, notifuseWorkspaceSlug: true, prospectionProvisionedAt: true, metadata: true },
     });
     idsTenants = tenants.map((t) => t.id);
-    apps = await deprovisionnerCompte({ email, tenants });
+    apps = await deprovisionnerCompte({ email, hubUserId: userUuid, tenants });
     for (const a of apps) actions.push(`${a.ok ? '✓' : '⚠️'} ${a.app} ${a.cible} : ${a.detail}`);
 
     if (tenants.length === 0) {
