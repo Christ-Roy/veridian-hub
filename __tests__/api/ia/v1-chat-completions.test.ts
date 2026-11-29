@@ -28,7 +28,11 @@ vi.mock('@/lib/ia/fournisseur', async (orig) => ({
   appelerFournisseur: (...a: unknown[]) => m.fournisseur(...a),
 }));
 vi.mock('@/lib/ia/alerte-atelier', () => ({ signalerAtelierInjoignable: (...a: unknown[]) => m.alerte(...a) }));
-vi.mock('@/lib/ia/modeles', () => ({ resoudreModele: (...a: unknown[]) => m.modeles(...a) }));
+// La règle de l'abonnement reste la vraie (elle est éprouvée ici) ; seule la résolution vers le fournisseur est simulée.
+vi.mock('@/lib/ia/modeles', async (importOriginal) => ({
+  modeleAccepteParAbonnement: (await importOriginal<typeof import('@/lib/ia/modeles')>()).modeleAccepteParAbonnement,
+  resoudreModele: (...a: unknown[]) => m.modeles(...a),
+}));
 vi.mock('@/lib/ia/contexte', () => ({ espaceDe: (...a: unknown[]) => m.espace(...a), parMinute: m.minute, parJour: m.jour }));
 vi.mock('@/lib/ia/branchements', () => ({
   estActive: (...a: unknown[]) => m.active(...a),
@@ -140,6 +144,24 @@ describe('moteurs', () => {
     expect(j.choices[0].message).toEqual({ role: 'assistant', content: 'Vous avez 12 sociétés.' });
     expect(j.choices[0].finish_reason).toBe('stop');
     expect(j.usage.completion_tokens).toBe(9);
+  });
+
+  it("abonnement : un modèle non Claude (gpt) est refusé en 400, jamais servi par Claude en silence", async () => {
+    m.moteur.mockResolvedValue('claude-code-abonnement');
+    const r = await POST(req({ model: 'gpt', stream: false, messages: [{ role: 'user', content: 'combien de sociétés ?' }] }));
+    expect(r.status).toBe(400);
+    expect((await r.json()).error.code).toBe('modele_hors_branchement');
+    expect(m.atelier).not.toHaveBeenCalled();
+  });
+
+  it("abonnement : un alias Claude (claude-sonnet) passe à l'atelier", async () => {
+    m.moteur.mockResolvedValue('claude-code-abonnement');
+    m.atelier.mockImplementation(async (chemin: string) =>
+      chemin === '/tour' ? new Response(JSON.stringify({ type: 'texte', delta: 'ok' }) + '\n' + JSON.stringify({ type: 'fin', jetons: 1 }) + '\n') : new Response('{}'),
+    );
+    const r = await POST(req({ model: 'claude-sonnet', stream: false, messages: [{ role: 'user', content: 'combien de sociétés ?' }] }));
+    expect(r.status).toBe(200);
+    expect((await r.json()).choices[0].message.content).toBe('ok');
   });
 
   describe('atelier injoignable : jamais de panne sèche', () => {

@@ -25,7 +25,7 @@ import {
   verifierAppel,
   type Identite,
 } from '@/lib/ia/fournisseur';
-import { resoudreModele } from '@/lib/ia/modeles';
+import { modeleAccepteParAbonnement, resoudreModele } from '@/lib/ia/modeles';
 import { prisma } from '@/lib/prisma';
 
 export const runtime = 'nodejs';
@@ -102,6 +102,7 @@ export async function POST(req: Request) {
       return refuser(qui, choix.refus === 'modele_hors_branchement' ? 400 : 503, choix.refus, choix.message);
     }
     const b = { ...branche, modele: choix.modele };
+    console.log(JSON.stringify({ tag: '[ia][modele]', moteur: 'cle-api', demande: typeof modeleDemande === 'string' ? modeleDemande.slice(0, 80) : null, servi: b.modele }));
     const r = await appelerFournisseur(b, corps);
     if ('refus' in r) {
       const statut = r.refus === 'fournisseur_plafond' ? 429 : 502;
@@ -138,6 +139,11 @@ export async function POST(req: Request) {
   // ── Abonnement : la boucle de l'atelier, lecture seule, texte seulement ──
   const question = derniereQuestionOpenAI(corps.messages);
   if (!question) return erreurOpenAI(400, 'question_vide', 'Aucune question.');
+  // L'abonnement ne sert que Claude : un autre modèle demandé est refusé, jamais servi par Claude en silence (CRM, 29/11).
+  if (!modeleAccepteParAbonnement(corps.model)) {
+    return refuser(qui, 400, 'modele_hors_branchement', "Votre IA branchée est votre abonnement Claude : ce modèle n'y est pas. Choisissez « veridian-auto » ou un modèle Claude.");
+  }
+  console.log(JSON.stringify({ tag: '[ia][modele]', moteur: 'claude-code-abonnement', demande: typeof corps.model === 'string' ? corps.model.slice(0, 80) : null, servi: 'claude (abonnement)' }));
   // L'atelier d'abord : s'il est injoignable, jamais de panne sèche (clé branchée → relais clé ; sinon message d'action).
   let cause: string | null = null;
   const r = await appelerAtelier('/tour', { hubUserId: qui.hubUserId, tenantId: espace.id, sessionId: session.id, nouvelle: session.creee, message: question }, { tenantId: espace.id }).catch((e: unknown) => {

@@ -102,3 +102,16 @@ export async function resoudreModele(
   if (r) return { modele: r };
   return { refus: 'modele_hors_branchement', message: `Votre IA branchée est ${nom}, ce modèle n'y est pas (${m.slice(0, 80)}). Choisissez un modèle de ${nom} ou « ${MODELE_VERIDIAN} ».` };
 }
+
+/**
+ * Le moteur abonnement (atelier) ne sert que Claude : il accepte `veridian-auto` (ou rien), les alias claude-* et un identifiant
+ * Claude exact ; tout autre modèle (gpt, mistral…) est refusé, jamais servi par Claude en silence (CRM, 29/11 : « gpt » répondait
+ * avec Claude, l'utilisateur croyait parler à GPT).
+ */
+export function modeleAccepteParAbonnement(demande: unknown): boolean {
+  if (demande === undefined || demande === null || demande === '' || demande === MODELE_VERIDIAN) return true;
+  if (typeof demande !== 'string') return false;
+  const m = demande.trim().toLowerCase();
+  return m === 'claude-opus' || m === 'claude-sonnet' || m === 'claude-haiku' || /^claude[-.][a-z0-9.-]+$/.test(m);
+}
+
