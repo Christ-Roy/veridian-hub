@@ -74,7 +74,9 @@ export async function POST(req: Request) {
     if (!(await lim.enforce(qui.hubUserId)).ok) return refuser(qui, 429, `plafond_${nom}`, 'Trop de questions en peu de temps.');
   }
   const moteur = await moteurActif(prisma, qui.hubUserId);
-  if (!moteur) return refuser(qui, 409, 'pas_de_branchement', "Aucune IA n'est branchée à ce compte Veridian.");
+  // Refus définitifs en 403/400, jamais 409 : le SDK d'IA de Twenty rejoue 408, 409, 429 et 5xx (3 essais), un refus définitif
+  // triplait la charge sur nos plafonds (CRM, 29/11).
+  if (!moteur) return refuser(qui, 403, 'pas_de_branchement', "Aucune IA n'est branchée à ce compte Veridian.");
   if (moteur === 'claude-code-abonnement' && !(await atelierOuvertPourTenant(prisma as never, espace.id))) {
     return refuser(qui, 403, 'abonnement_ferme', "L'abonnement n'est pas ouvert pour cet espace.");
   }
@@ -94,7 +96,7 @@ export async function POST(req: Request) {
   const relaisCle = async (branche: { fournisseur: Fournisseur; modele: string; cle: string }, modeleDemande: unknown, bascule?: string) => {
     const choix = bascule ? { modele: branche.modele } : await resoudreModele(modeleDemande, branche);
     if ('refus' in choix) {
-      return refuser(qui, choix.refus === 'modele_hors_branchement' ? 409 : 503, choix.refus, choix.message);
+      return refuser(qui, choix.refus === 'modele_hors_branchement' ? 400 : 503, choix.refus, choix.message);
     }
     const b = { ...branche, modele: choix.modele };
     const r = await appelerFournisseur(b, corps);
@@ -126,7 +128,7 @@ export async function POST(req: Request) {
   if (moteur === 'cle-api') {
     const { branche, erreur } = await brancheOuErreur();
     if (erreur) return erreur;
-    if (!branche) return refuser(qui, 409, 'pas_de_branchement', "Aucune IA n'est branchée à ce compte Veridian.");
+    if (!branche) return refuser(qui, 403, 'pas_de_branchement', "Aucune IA n'est branchée à ce compte Veridian.");
     return relaisCle(branche, corps.model);
   }
 

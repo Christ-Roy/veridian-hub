@@ -90,6 +90,10 @@ describe('gardes, dans l\'ordre, avant tout moteur', () => {
     m.minute.enforce.mockReturnValue({ ok: false } as never);
     await refuse(429, 'plafond_minute');
   });
+  it('aucune IA branchée : 403, jamais 409 que le SDK de Twenty rejoue trois fois', async () => {
+    m.moteur.mockResolvedValue(null);
+    await refuse(403, 'pas_de_branchement');
+  });
   it('abonnement dans un espace non ouvert : 403', async () => {
     m.moteur.mockResolvedValue('claude-code-abonnement');
     m.ouvert.mockResolvedValue(false);
@@ -169,10 +173,10 @@ describe('moteurs', () => {
       await (await POST(req())).text();
       expect(m.fournisseur.mock.calls[0][0]).toMatchObject({ modele: 'claude-sonnet-5-5' });
     });
-    it("modèle d'un autre fournisseur : 409 modele_hors_branchement, aucun appel", async () => {
+    it("modèle d'un autre fournisseur : 400 modele_hors_branchement, aucun appel", async () => {
       m.modeles.mockResolvedValue({ refus: 'modele_hors_branchement', message: "Votre IA branchée est Anthropic, ce modèle n'y est pas." });
       const r = await POST(req({ model: 'gpt-5.1', messages: [{ role: 'user', content: 'x' }] }));
-      expect(r.status).toBe(409);
+      expect(r.status).toBe(400);
       expect((await r.json()).error.code).toBe('modele_hors_branchement');
       expect(m.fournisseur).not.toHaveBeenCalled();
     });
