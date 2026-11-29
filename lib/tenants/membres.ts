@@ -15,6 +15,7 @@ import { configuredSyncApps, discoverAppForEmail } from '@/lib/sync/discovery';
 import { suivreOrganisation } from '@/lib/organisations/emission';
 import { couperIntegrations } from '@/lib/delegation/interrupteur';
 import { revoquerPoignees } from '@/lib/delegation/poignee';
+import { deconnecterOidc } from '@/lib/oidc/deconnexion';
 import type { SyncApp, TenantSnapshot } from '@/lib/sync/types';
 import { fusionnerMetadata, retirerDeMetadata } from '@/lib/tenants/metadata-fusion';
 
@@ -392,6 +393,8 @@ export async function basculerSuspension(db: DbMembres, d: { tenantId: string; s
   // La reprise vise ce que la suspension a noté : la note de metadata ET celle du journal (que rien ne réécrit, 26/11).
   const notees = d.suspendre ? ciblesNotees(t) : await ciblesDeReprise(db, t);
   const res = await Promise.all(liste.map((app) => basculerChez(app, t, proprietaire, gens, d.suspendre, notees[app] ?? [], deps)));
+  // Suspendue : les sessions OIDC de ses gens tombent (back-channel vers chaque app). Best effort, compté au journal.
+  const oidc = d.suspendre ? await Promise.all(gens.map((g) => deconnecterOidc(g.hubUserId, 'suspension', { fetchImpl: deps.fetchImpl, env: deps.env }))) : [];
   const cibles = { ...notees };
   res.forEach((r, i) => { if (r.cibles.length) cibles[liste[i]] = r.cibles; else delete cibles[liste[i]]; });
   // Fusion par la base, jamais le JSON entier relu au début : un événement d'app traité entre-temps n'efface plus la note (26/11).
@@ -401,7 +404,7 @@ export async function basculerSuspension(db: DbMembres, d: { tenantId: string; s
   // Ce qu'une app suspendue a refusé d'appliquer (423, la version n'avance pas chez elle) repart à la reprise.
   if (!d.suspendre) await suivreOrganisation(db as unknown as PrismaClient, t.id, deps);
   const complet = apps.every((a) => a.etat === 'suspendu' || a.etat === 'repris' || a.etat === 'absent');
-  await writeAuditLog(db as PrismaClient, { action: d.suspendre ? 'tenant.suspendu' : 'tenant.repris', actor: d.acteur, targetType: 'tenant', targetId: t.id, payload: { deja, complet, apps, motif: d.motif ?? null, cibles } });
+  await writeAuditLog(db as PrismaClient, { action: d.suspendre ? 'tenant.suspendu' : 'tenant.repris', actor: d.acteur, targetType: 'tenant', targetId: t.id, payload: { deja, complet, apps, motif: d.motif ?? null, cibles, ...(oidc.length ? { oidc_en_echec: oidc.filter((x) => x === 'echec').length } : {}) } });
   return { deja, apps, complet, avis: nonCoupees(apps) };
 }
 

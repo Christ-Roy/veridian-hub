@@ -11,6 +11,7 @@ import { normaliserEmail } from '@/lib/auth/email-normalize';
 import { poserExemption } from '@/lib/federation/connexion';
 import { fermees, type DbObligation } from '@/lib/federation/obligation';
 import { pushUserToApps } from '@/lib/identity/push-user';
+import { deconnecterOidc } from '@/lib/oidc/deconnexion';
 import { suivreOrganisation } from '@/lib/organisations/emission';
 
 import { RefusMembre, rejoindre, type DbMembres } from './membres';
@@ -69,7 +70,7 @@ export async function consommerPreinscriptions(db: Db, hubUserId: string, deps: 
     }
     if (p.exemptee) await poserExemption(db, { tenantId: p.tenantId, hubUserId, nature: 'rattachement', acteur: p.creePar });
     // Ses sessions d'app suivent la personne : dans une organisation obligatoire, elles se rouvrent en passant par le Hub.
-    else if ((await fermees(db, hubUserId, { par: 'personne' })).some((f) => f.tenantId === p.tenantId)) await pushUserToApps({ hubUserId, revokeSessions: true }, { fetchImpl: deps.fetchImpl }).catch((err) => console.error('[preinscription] sessions', err instanceof Error ? err.message.slice(0, 160) : 'erreur'));
+    else if ((await fermees(db, hubUserId, { par: 'personne' })).some((f) => f.tenantId === p.tenantId)) await Promise.all([pushUserToApps({ hubUserId, revokeSessions: true }, { fetchImpl: deps.fetchImpl }).catch((err) => console.error('[preinscription] sessions', err instanceof Error ? err.message.slice(0, 160) : 'erreur')), deconnecterOidc(hubUserId, 'connexion_obligatoire', { fetchImpl: deps.fetchImpl })]);
     await suivreOrganisation(db, p.tenantId, deps);
     await pousserRole(db, { tenantId: p.tenantId, hubUserId }, deps).catch(() => undefined);
     await db.tenantPreinscription.updateMany({ where: { id: p.id, consommeeLe: null }, data: { consommeeLe: now, hubUserId } });

@@ -145,6 +145,12 @@ RUN apk add --no-cache coreutils && \
     cp /usr/local/bin/node /opt/programme/prison/node && \
     for l in $(ldd /usr/local/bin/node | grep -o '/[^ ]*' | sort -u); do mkdir -p "/opt/programme/prison$(dirname "$l")" && cp -L "$l" "/opt/programme/prison$l"; done && \
     rm -rf /root/.npm && chmod -R a+rX,a-w /opt/programme
+# Fournisseur OpenID Connect du Hub (oidc/, docs/OIDC-FOURNISSEUR.md) : même image, autre point d'entrée (tâche hub-oidc du
+# groupe stack). Dépendances figées par oidc/package-lock.json (npm ci, aucun script d'installation), préfixe isolé comme
+# /opt/programme ; ses sources arrivent plus bas, avec le code qui change souvent.
+COPY oidc/package.json oidc/package-lock.json /opt/oidc/
+RUN cd /opt/oidc && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && rm -rf /root/.npm && \
+    node --input-type=module -e "await import('oidc-provider'); await import('pg')"
 
 # Copy built application from builder
 COPY --chown=nextjs:nodejs --from=builder /app/public ./public
@@ -182,6 +188,9 @@ COPY --chmod=0444 programme/superviseur.mjs programme/passerelle.mjs /opt/progra
 # La prison démarre pour de vrai, sous un uid réservé, environnement vide.
 RUN printf '%s\n' '{"t":"programme","code":"return 6*7","reprise":null}' | (cat; sleep 5) | \
       env -i /opt/programme/chroot --userspec=20001:20001 --groups= /opt/programme/prison /node /app/executeur.mjs | grep -q '"valeur":42'
+# hub-oidc : les sources seules (pas les tests), puis chargement réel de tous ses modules (oidc-provider compris).
+COPY oidc/*.mjs /opt/oidc/
+RUN chmod -R a+rX,a-w /opt/oidc && node --input-type=module -e "await import('/opt/oidc/serveur.mjs')"
 
 # npm et corepack ne servent qu'à fabriquer les deux ensembles de dépendances
 # ci-dessus. Le runtime lance directement node et le CLI Prisma. Les retirer de

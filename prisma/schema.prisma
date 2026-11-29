@@ -1415,3 +1415,44 @@ model IntegrationPause {
   @@map("integration_pauses")
   @@schema("hub_app")
 }
+
+/// Stockage d'oidc-provider (tâche `hub-oidc`, docs/OIDC-FOURNISSEUR.md « Stockage », figé) : un modèle par `type`. Purgé par la tâche elle-même.
+model OidcPayload {
+  id         String
+  type       String
+  payload    Json
+  grantId    String?   @map("grant_id")
+  userCode   String?   @map("user_code")
+  uid        String?
+  accountId  String?   @map("account_id")
+  expiresAt  DateTime? @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([type, id])
+  @@index([grantId])
+  @@index([uid])
+  @@index([userCode])
+  @@index([accountId])
+  @@index([expiresAt])
+  @@map("oidc_payloads")
+  @@schema("hub_app")
+}
+
+/// Client OIDC du Hub, inscrit par l'admin seul (`hub oidc-client`). Secret chiffré au repos (lib/oidc/secrets-clients.ts), jamais relu en clair.
+model OidcClient {
+  clientId               String    @id @map("client_id")
+  secretChiffre          String    @map("secret_chiffre")
+  app                    String
+  redirectUris           String[]  @map("redirect_uris")
+  postLogoutRedirectUris String[]  @default([]) @map("post_logout_redirect_uris")
+  backchannelLogoutUri   String?   @map("backchannel_logout_uri")
+  actif                  Boolean   @default(true)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  secretTourneLe         DateTime? @map("secret_tourne_le") @db.Timestamptz(3)
+
+  @@index([app])
+  @@map("oidc_clients")
+  @@schema("hub_app")
+}

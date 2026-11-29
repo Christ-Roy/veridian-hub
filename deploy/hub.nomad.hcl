@@ -125,6 +125,43 @@ job "hub" {
         to           = 3000
         host_network = "tailscale"
       }
+      # Fournisseur OIDC (tâche hub-oidc, docs/OIDC-FOURNISSEUR.md) : même réseau que http, joint par Traefik sous /oidc/.
+      port "oidc" {
+        to           = 3300
+        host_network = "tailscale"
+      }
+    }
+
+    # ---- hub-oidc : le Hub fournisseur OpenID Connect (VER-275), émetteur https://app.veridian.site/oidc ----
+    # Routeur à part, plus prioritaire que hubprod : seul /oidc/* va à hub-oidc, tout le reste reste à Next. `/oidc/` avec la
+    # barre finale : `/oidc-interne/…` (appel du Hub, réseau du groupe seulement) ne sort jamais par Traefik.
+    service {
+      name     = "hub-oidc"
+      provider = "nomad"
+      port     = "oidc"
+      tags = [
+        "traefik.enable=true",
+        "traefik.http.routers.huboidc.rule=Host(`app.veridian.site`) && PathPrefix(`/oidc/`)",
+        "traefik.http.routers.huboidc.priority=100",
+        "traefik.http.routers.huboidc.entrypoints=websecure",
+        "traefik.http.routers.huboidc.tls=true",
+        "traefik.http.routers.huboidc.tls.certresolver=letsencrypt",
+        "traefik.http.routers.huboidc.middlewares=hub-retry@nomad",
+        "traefik.http.services.hub-oidc.loadbalancer.healthcheck.path=/oidc/.well-known/openid-configuration",
+        "traefik.http.services.hub-oidc.loadbalancer.healthcheck.interval=2s",
+        "traefik.http.services.hub-oidc.loadbalancer.healthcheck.timeout=1s",
+      ]
+      check {
+        type     = "http"
+        path     = "/oidc/.well-known/openid-configuration"
+        interval = "15s"
+        timeout  = "5s"
+        task     = "hub-oidc"
+        check_restart {
+          limit = 4
+          grace = "60s"
+        }
+      }
     }
 
     service {
@@ -309,6 +346,8 @@ HMAC_V2_APPS=notifuse,academy,analytics,prospection,crm
 CSP_MODE=appliquer
 # Adresses à qui le Hub n'écrit jamais (lib/email/send.ts) : la boîte perso de Robert pour le compte « Préprod CRM » (24/11).
 MAILS_BLOQUES_SHA256=ff9b9ff3e94543f4
+# Tâche hub-oidc sur le réseau du groupe (POST /oidc-interne/deconnecter, signé) : jamais par Traefik.
+OIDC_INTERNE_URL=http://127.0.0.1:3300
 {{ with nomadVar "nomad/jobs/hub" }}
 # Base du Hub : pg-saas (grappe Patroni, entree 172.26.64.1:15432, base hub, role hub). Migration du 09/11/2026 (plan §21).
 # DATABASE_URL composee depuis HUB_DATABASE_* (defauts = pg-saas) : une bascule change une cle, pas ce fichier.
@@ -392,6 +431,68 @@ EOH
         # Avant : 7000 Mio de plafond, une fuite du Hub pouvait avaler ovh-prod et tout ce qui y tourne.
         memory     = 320
         memory_max = 768
+      }
+    }
+
+    # ---- hub-oidc (oidc-provider, port 3300) : même image, autre point d'entrée. Les règles d'identité restent au Hub, qu'elle
+    # interroge sur http://127.0.0.1:3000 (réseau du groupe). Ni clé ni Variable nouvelle : tout dérive d'AUTH_SECRET et de
+    # MCP_SIGNING_JWK. Stockage : pg-saas, hub_app.oidc_payloads et oidc_clients, rendu exactement comme pour la tâche hub.
+    task "hub-oidc" {
+      driver         = "docker"
+      user           = "nextjs"
+      shutdown_delay = "30s"
+      kill_timeout   = "15s"
+      config {
+        image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag}"
+        init            = true
+        ports           = ["oidc"]
+        command         = "node"
+        args            = ["/opt/oidc/serveur.mjs"]
+        security_opt    = ["no-new-privileges:true"]
+        readonly_rootfs = true
+        cap_drop        = ["ALL"]
+        labels = {
+          "site.veridian.job"   = "${NOMAD_JOB_NAME}"
+          "site.veridian.group" = "${NOMAD_GROUP_NAME}"
+          "site.veridian.task"  = "${NOMAD_TASK_NAME}"
+          "site.veridian.node"  = "${node.unique.name}"
+          "site.veridian.tier"  = "saas-prod"
+          "site.veridian.app"   = "hub-oidc"
+        }
+      }
+      template {
+        destination = "secrets/oidc.env"
+        perms       = "600"
+        env         = true
+        data        = <<EOH
+NODE_ENV=production
+OIDC_PORT=3300
+OIDC_EMETTEUR=https://app.veridian.site/oidc
+OIDC_HUB_URL=http://127.0.0.1:3000
+OIDC_HUB_PUBLIC=https://app.veridian.site
+{{ with nomadVar "nomad/jobs/hub" }}
+{{ $dbMode := or .HUB_DATABASE_MODE.Value "pg-saas" }}
+{{ $dbUser := or .HUB_DATABASE_USER.Value "hub" }}
+{{ $dbHost := or .HUB_DATABASE_HOST.Value "172.26.64.1" }}
+{{ $dbPort := or .HUB_DATABASE_PORT.Value "15432" }}
+{{ $dbName := or .HUB_DATABASE_NAME.Value "hub" }}
+{{ $dbSchema := or .HUB_DATABASE_SCHEMA.Value "hub_app" }}
+HUB_DATABASE_MODE={{ $dbMode }}
+HUB_DATABASE_USER={{ $dbUser }}
+HUB_DATABASE_HOST={{ $dbHost }}
+HUB_DATABASE_PORT={{ $dbPort }}
+HUB_DATABASE_NAME={{ $dbName }}
+HUB_DATABASE_SCHEMA={{ $dbSchema }}
+DATABASE_URL=postgresql://{{ $dbUser }}:{{ .PG_SAAS_PASSWORD }}@{{ $dbHost }}:{{ $dbPort }}/{{ $dbName }}?schema={{ $dbSchema }}
+AUTH_SECRET={{ .HUB_AUTH_SECRET }}
+MCP_SIGNING_JWK={{ .MCP_SIGNING_JWK }}
+{{ end }}
+EOH
+      }
+      resources {
+        cpu        = 100
+        memory     = 96
+        memory_max = 256
       }
     }
   }
