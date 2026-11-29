@@ -96,17 +96,20 @@ export function assembler(l: Lectures, opts: { adresses?: boolean } = {}): Compt
 
 export type PlanMigration = {
   a_migrer: string[];
-  sautes: Array<{ hub_user_id: string; raison: 'stripe_en_cours' | 'deja_provisionne' | 'plan_offert_autre' }>;
+  sautes: Array<{ hub_user_id: string; raison: 'exclu' | 'stripe_en_cours' | 'deja_provisionne' | 'plan_offert_autre' }>;
 };
 
 /**
  * Pur : quels comptes la migration passerait en `provisionne_max`. Tout abonnement Stripe en cours est sauté, sans exception
  * (`--sauf-stripe` est obligatoire). Un autre plan offert (`internal`, `lifetime_*`) n'est jamais écrasé : il se tranche à part.
+ * `exclure` : comptes qu'on ne touche pas, quoi qu'il arrive (une organisation hors chantier, comme ASD le 29/11), passé avant tout.
  */
-export function planDeMigration(comptes: CompteProvisionne[]): PlanMigration {
+export function planDeMigration(comptes: CompteProvisionne[], opts: { exclure?: readonly string[] } = {}): PlanMigration {
   const plan: PlanMigration = { a_migrer: [], sautes: [] };
+  const exclus = new Set(opts.exclure ?? []);
   for (const c of comptes) {
-    if (c.stripe.en_cours) plan.sautes.push({ hub_user_id: c.hub_user_id, raison: 'stripe_en_cours' });
+    if (exclus.has(c.hub_user_id)) plan.sautes.push({ hub_user_id: c.hub_user_id, raison: 'exclu' });
+    else if (c.stripe.en_cours) plan.sautes.push({ hub_user_id: c.hub_user_id, raison: 'stripe_en_cours' });
     else if (c.plan_offert === PLAN_PROVISIONNE_MAX) plan.sautes.push({ hub_user_id: c.hub_user_id, raison: 'deja_provisionne' });
     else if (c.plan_offert) plan.sautes.push({ hub_user_id: c.hub_user_id, raison: 'plan_offert_autre' });
     else plan.a_migrer.push(c.hub_user_id);

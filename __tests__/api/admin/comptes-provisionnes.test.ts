@@ -71,6 +71,20 @@ describe('POST : migration', () => {
     expect(JSON.stringify(json)).not.toMatch(/@exemple/);
     expect(m.provisionner).not.toHaveBeenCalled();
   });
+  it('exclure : le compte exclu n\'est jamais provisionné, même sans abonnement (organisation hors chantier)', async () => {
+    m.comptes.push(compte('h-asd'));
+    const { POST } = await import('@/app/api/admin/comptes-provisionnes/route');
+    const json = await (await POST(req('POST', undefined, { migrer: true, sauf_stripe: true, appliquer: true, exclure: ['h-asd'] }))).json();
+    expect(m.provisionner.mock.calls.map((c) => (c[1] as { hubUserId: string }).hubUserId)).toEqual(['h-libre']);
+    expect(json.sautes).toContainEqual({ hub_user_id: 'h-asd', raison: 'exclu' });
+  });
+  it('exclure un compte absent du relevé : 400, rien n\'est migré (une faute de frappe ne laisse rien passer)', async () => {
+    const { POST } = await import('@/app/api/admin/comptes-provisionnes/route');
+    const r = await POST(req('POST', undefined, { migrer: true, sauf_stripe: true, appliquer: true, exclure: ['h-libre', 'h-faute'] }));
+    expect(r.status).toBe(400);
+    expect(await r.json()).toMatchObject({ error: 'exclusion_inconnue', inconnus: ['h-faute'] });
+    expect(m.provisionner).not.toHaveBeenCalled();
+  });
   it('appliquer : seul le compte sans abonnement est provisionné ; l\'abonné Stripe jamais', async () => {
     const { POST } = await import('@/app/api/admin/comptes-provisionnes/route');
     const json = await (await POST(req('POST', undefined, { migrer: true, sauf_stripe: true, appliquer: true }))).json();

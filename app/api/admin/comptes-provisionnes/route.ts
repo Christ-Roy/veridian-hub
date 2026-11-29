@@ -39,6 +39,9 @@ const Corps = z.object({
   migrer: z.literal(true),
   sauf_stripe: z.literal(true),
   appliquer: z.boolean().default(false),
+  // Comptes jamais touchés (une organisation hors chantier). Une valeur hors du relevé est refusée : une faute de frappe ne doit pas
+  // laisser passer le compte qu'on voulait protéger.
+  exclure: z.array(z.string().min(1).max(64)).max(500).default([]),
 });
 
 export async function POST(req: NextRequest) {
@@ -52,7 +55,14 @@ export async function POST(req: NextRequest) {
     );
   }
   const comptes = await lireComptesProvisionnes(prisma, { adresses: true });
-  const plan = planDeMigration(comptes);
+  const inconnus = parsed.data.exclure.filter((id) => !comptes.some((c) => c.hub_user_id === id));
+  if (inconnus.length > 0) {
+    return NextResponse.json(
+      { error: 'exclusion_inconnue', message: 'Un compte à exclure n\'est pas dans le relevé : rien n\'est migré.', inconnus },
+      { status: 400 },
+    );
+  }
+  const plan = planDeMigration(comptes, { exclure: parsed.data.exclure });
   if (!parsed.data.appliquer) {
     return NextResponse.json({ simulation: true, a_migrer: plan.a_migrer, sautes: plan.sautes, total: comptes.length });
   }

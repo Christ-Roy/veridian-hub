@@ -75,6 +75,11 @@ describe('planDeMigration : --sauf-stripe', () => {
     ]);
   });
 
+  it('exclure passe avant tout : le compte libre exclu est sauté, raison exclu', () => {
+    const plan = planDeMigration(assembler(lectures()), { exclure: ['h-admin'] });
+    expect(plan.a_migrer).toEqual([]);
+    expect(plan.sautes).toContainEqual({ hub_user_id: 'h-admin', raison: 'exclu' });
+  });
   it('trialing, past_due, unpaid comptent comme en cours ; incomplete_expired non', () => {
     for (const status of ['trialing', 'past_due', 'unpaid']) {
       const l = lectures();
