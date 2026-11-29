@@ -18,6 +18,8 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
   sur `authAt`. Jamais sur `iat` : Auth.js le réécrit à chaque lecture, middleware compris (faille
   mesurée en prod le 07/11).
 - **Preuve récente** : `lib/auth/recent-auth.ts` (24 h compte et admin, 7 j facturation).
+- **Fournisseur OIDC** (Robert 29/11, VER-275 : « utiliser des choses standards […] du silent login ») : `oidc-provider`, `sub` =
+  hub_user_id ; deux voies par app, l'OIDC (cible) ou le rebond jusqu'au passage. Porte locale : `api/apps/porte-locale` (§6bis.8.0.1).
 - **Rebond** : `api/auth/bounce/prepare` et `complete`. Anti-boucle par app, sur 30 s, jamais remis à
   zéro sur `complete`. Aucun lien hors d'une adresse prouvée.
 - **Batterie** : `bash scripts/batterie-lourd.sh <filtre>` (calcul sur node02, le bastion lit), sur ce qui est servi. Après une
@@ -38,8 +40,7 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
   `TRIAL_MACHINE_ENABLED` (`lib/trial/flag.ts`) rendu par le template depuis `nomad/jobs/hub` : absent = 1, seul `0` coupe.
   **Couper** : clé à 0 (écriture du bloc : voir `AUTH_SECRET` plus bas), puis `nomad-v run hub`.
 - **Academy** (22/11, Robert seul) : espace comme le CRM (`lib/apps/espace-app.ts`, tenant créé s'il manque).
-  Sans `hub app-access <email> --app academy --enabled true` : ni tuile, ni rebond, ni MCP. Grille propre,
-  plans à la main, hors Stripe et essai. Secret : `ACADEMY_HUB_API_SECRET` de `nomad/jobs/hub`.
+  Sans `hub app-access <email> --app academy --enabled true` : ni tuile, ni rebond, ni MCP. Plans à la main, hors Stripe et essai. Secret : `ACADEMY_HUB_API_SECRET` de `nomad/jobs/hub`.
 - **Plans d'Analytics et du CRM** : posés par `hub plan --app analytics|crm` et Stripe (`lib/plans/app-plan.ts`),
   avec le statut d'essai. Les apps stockent, rien n'est limité. **Aucun plan par défaut** (22/11) : créer un espace
   ou activer une app ne pose rien (`plan_unset` dans reconcile) ; offert = `grant_manual` hors `free`
@@ -49,8 +50,7 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
   `tenant_id` signé seulement si l'IA choisit un espace ; espace non relié → `hub relier --app <app>`. Liens d'ajout : `GET /api/mcp/liens-installation` (public).
 - **Mode programme** (24/11, VER-241) : le code d'un client tourne dans le groupe `programme` (rise), sans réseau ni secret ;
   anciens clients par `hub.executer_programme`. Fermé par défaut : seule `app/api/mcp` l'offre. Preuve : `scripts/epreuve-programme.sh
-  hub`, cas 18 à 20. Une app qui coupe ses réponses lit `X-Veridian-MCP-Appel`.
-  Trace : début et fin au journal, `hub raw GET programmes` ; cas 20 jamais pendant un programme client.
+  hub`, cas 18 à 20. Une app qui coupe ses réponses lit `X-Veridian-MCP-Appel`. Cas 20 jamais pendant un programme client.
 - **Mon IA** (`docs/MON-IA.md`) : le connecteur d'abord, jamais de clé proposée ; clé = chat natif du CRM (`/api/ia/v1`).
   Fenêtre affichée seulement si elle répond (`POST /api/ia/etat`, §5.24.1, cas 55). `hub ia brancher <email> --fournisseur <f> --depuis <VARIABLE>`.
 - **Appartenance, rôle, délégation** (VER-245, contrat §5.19.3 à §5.19.5) : `lib/tenants/membres.ts` seul écrivain de
@@ -83,14 +83,12 @@ Outil admin : `hub` (`hub doctor` d'abord : santé, secret, auth admin). Aucune 
 - **Couper un compte en urgence** : `hub app-access <email> --app twenty|analytics|cms --enabled false`, `hub unlink <email> --app <app>`
   ou `hub delete-tenant <email> --confirm` (irréversible, propage aux apps). Membre : `hub membre retirer` ; organisation :
   `hub suspension poser` (0 coupé et relu, 1 une app n'a pas suivi ; §5.19.3). Sessions : le client les coupe.
-- **Cookie volé suspecté** : le client « se déconnecte partout » (coupe Hub et apps, la réponse nomme les apps en échec) ;
-  changer son mot de passe fait pareil. Un cookie simplement déconnecté reste valable jusqu'à expiration.
+- **Cookie volé suspecté** : le client « se déconnecte partout » (Hub et apps, apps en échec nommées) ; changer son mot de passe aussi.
 - **`AUTH_SECRET` à changer** : coupe TOUTES les sessions du Hub et les rebonds en cours ; ne coupe pas les sessions
   déjà ouvertes dans les apps. Secret dans la Nomad Variable `nomad/jobs/hub` (une écriture remplace le bloc entier). Y toucher en
   prod par `nomad-v raw` (jeton de management) est SUSPENDU (24/11) sans l'accord de Robert. Puis `nomad-v run hub`.
 - **Restes de test** : `hub reconcile` (`testResidue.total`) et, par app, `scripts/orphelins-e2e.sh` (skill hub-admin).
-  `delete-tenant` déprovisionne les espaces des apps (`lib/apps/deprovision.ts`) et laisse une trace d'audit.
-  Le cron alerte au-dessus de `RESIDUE_SEUIL`. La batterie les retire elle-même et échoue s'il en reste.
+  `delete-tenant` déprovisionne les apps (`lib/apps/deprovision.ts`). Cron : alerte au-dessus de `RESIDUE_SEUIL`.
 - **Batterie rouge** : `e2e/systeme-sso/.run/resultat.txt`. ÉCHOUE = vrai défaut ; NON ABOUTI = pas mesuré (Hub en déploiement, jeton
   Nomad, compte non créé). Un filtre : `bash scripts/test-systeme-sso.sh 08-`.
 - **Jeton Nomad 403** : `nomad-v` relit `~/credentials/nomad-bastion.env` ; `nomad-v acl status`. Jamais le jeton management.

@@ -14,6 +14,7 @@
  * lien) ouvrent une connexion locale. Chaque app passe au vert en appliquant le contrat ; elle se déclare corrigée dans `lib/cibles.ts`.
  * Épreuve : `SSO_SABOTAGE=hub-seul-sans-session` ouvre le témoin SANS session Hub : il doit échouer (la mesure distingue arrivé et pas arrivé).
  */
+import { createHmac, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -21,7 +22,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 
 import { APP_URL, HUB_URL, type AppKey } from './lib/cibles';
 import { cas, NonAbouti } from './lib/etat';
-import { adminOk } from './lib/hub-admin';
+import { adminOk, secretDe } from './lib/hub-admin';
 import { assurerRybbit, compte, contexteDe } from './lib/monde';
 import { RUN_DIR } from './lib/versions';
 
@@ -58,6 +59,15 @@ const ENTREES: Entree[] = [
       return r?.status() === 200 ? 'session reconnue par Academy' : null;
     } },
 ];
+
+/**
+ * La page de connexion elle-même, tapée directement : elle doit rebondir aussi (§6bis.8.0.1 point 1). C'est là que le constat du 29/11 (session
+ * ODH) a vu l'écran de connexion réaffiché, alors qu'une page protégée rebondit déjà.
+ */
+for (const e of [...ENTREES]) {
+  const page = { prospection: '/login', mail: '/console/signin', analytics: '/login', academy: '/login' }[e.nom];
+  if (page) ENTREES.push({ ...e, nom: `${e.nom}-connexion`, url: new URL(page, e.url).toString() });
+}
 
 /** Seuls les cookies du Hub : une session d'app restée d'un cas précédent ferait passer le cas sans rebond. */
 async function contexteHubSeul(browser: Browser, ctxHub: BrowserContext) {
@@ -148,5 +158,52 @@ for (const p of PORTES) {
     const ferme = r.status === 403 && /connexion_par_le_hub/.test(texte);
     if (!ferme) throw new Error(`${p.nom} : la connexion locale reste ouverte pour un compte relié au Hub (HTTP ${r.status} ${texte.replace(/\s+/g, ' ').slice(0, 140)})`);
     return `HTTP 403 connexion_par_le_hub`;
+  }, { timeout: 120_000 });
+}
+
+// ── B bis. La règle tient au Hub, et l'app la suit (parente 29/11) ─────────────────────────────────────────────────────────────────────
+// Adresse prouvée → fermée ; non prouvée hors organisation obligatoire → OUVERTE (relié sans preuve, le client serait enfermé dehors).
+// L'organisation obligatoire (non prouvé mais membre → fermée) est tenue par __tests__/lib/apps/porte-locale.test.ts.
+
+/** Appel signé comme le fait une app (`ts.nonce.corps`, secret de l'app, nonce unique) : ce qu'Analytics demandera avant chaque connexion locale. */
+async function demanderPorte(email: string) {
+  const corps = JSON.stringify({ email });
+  const ts = String(Date.now());
+  const nonce = randomBytes(18).toString('base64url');
+  const sig = createHmac('sha256', secretDe('ANALYTICS_HUB_API_SECRET')).update(`${ts}.${nonce}.${corps}`).digest('hex');
+  const r = await fetch(`${HUB_URL}/api/apps/porte-locale`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-veridian-app': 'analytics', 'x-veridian-timestamp': ts, 'x-veridian-nonce': nonce, 'x-veridian-hub-signature': sig },
+    body: corps,
+  });
+  return { statut: r.status, corps: await r.json().catch(() => null) };
+}
+
+cas(null, 'le Hub dit la porte locale : adresse prouvée fermée, non prouvée hors organisation obligatoire ouverte', async ({ browser }) => {
+  const A = await compte(browser, 'A');
+  const NP = await compte(browser, 'NP');
+  const a = await demanderPorte(A.email);
+  const np = await demanderPorte(NP.email);
+  const vu = `prouvée → HTTP ${a.statut} ${JSON.stringify(a.corps)} ; non prouvée → HTTP ${np.statut} ${JSON.stringify(np.corps)}`;
+  if (a.statut === 404 || np.statut === 404) throw new Error(`route du Hub absente (${vu})`);
+  if (!(a.statut === 200 && a.corps?.fermee === true && a.corps?.raison === 'adresse_prouvee')) throw new Error(`adresse prouvée non fermée (${vu})`);
+  if (!(np.statut === 200 && np.corps?.fermee === false && np.corps?.raison === 'adresse_non_prouvee')) throw new Error(`adresse non prouvée fermée à tort (${vu})`);
+  return vu;
+}, { timeout: 120_000 });
+
+for (const p of PORTES.filter((x) => x.nom !== 'Analytics, mot de passe')) {
+  cas(p.app, `${p.nom} : un compte NON prouvé hors organisation obligatoire garde sa porte locale`, async ({ browser }) => {
+    const NP = await compte(browser, 'NP');
+    const base = APP_URL[p.app];
+    const r = await fetch(`${base}${p.chemin}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: new URL(base).origin },
+      body: JSON.stringify(p.corps(NP.email)),
+      redirect: 'manual',
+    });
+    const texte = (await r.text().catch(() => '')).slice(0, 300);
+    if (r.status >= 500) throw new NonAbouti(`${p.nom} : HTTP ${r.status}, l'app ne répond pas, rien à juger`);
+    if (r.status === 403 && /connexion_par_le_hub/.test(texte)) throw new Error(`${p.nom} : porte locale fermée à un compte non prouvé, qui serait enfermé dehors`);
+    return `porte locale laissée ouverte (HTTP ${r.status})`;
   }, { timeout: 120_000 });
 }

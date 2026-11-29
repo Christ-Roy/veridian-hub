@@ -2945,25 +2945,34 @@ et Academy réaffichent leur page de connexion à une personne déjà connectée
 mail, lien magique, Google, GitHub, Microsoft) comme Mail (code par mail) ouvrent une connexion locale qui ne lit pas la
 connexion obligatoire d'une organisation (§5.19.6). Deux obligations, pour chaque app où un humain se connecte :
 
-1. **Rebond silencieux.** Toute page protégée, ET la page de connexion elle-même, appliquent §6bis.8.0 point 1 : sans
+1. **Rebond silencieux** (**ANNULÉ le 29/11**, v1.10 : il viendra par `prompt=none` de l'OIDC du Hub). Toute page protégée, ET la page de connexion elle-même, appliquent §6bis.8.0 point 1 : sans
    session locale, `GET <hub>/api/auth/bounce/prepare?next=<url demandée encodée>&auto=1`, avec ses exceptions (points 2 à
    4 : déconnexion explicite, essai unique de 5 min, jamais en iframe, POST ou API). Le CRM et Prospection le font déjà.
-2. **Porte locale fermée pour un compte relié.** Un compte qui porte un `hub_user_id` n'ouvre aucune connexion locale :
-   la demande (code, lien, mot de passe, fournisseur social) répond `403 {"error":"connexion_par_le_hub"}` **avant** de lire
-   ou de vérifier le secret, et n'envoie aucun mail. Un fournisseur social qui revient sur un compte relié est refusé au
-   retour, sans session. La page de connexion n'offre qu'un bouton : « Continuer avec Veridian » (le rebond sans `auto`).
-   Ainsi l'obligation d'une organisation n'a qu'une porte à tenir, le rebond, où le Hub la lit.
+2. **Porte locale : le Hub dit si elle est fermée** (parente, 29/11). Avant d'ouvrir une connexion locale (code, lien, mot
+   de passe), l'app appelle `POST <hub>/api/apps/porte-locale {"email"}`, signé comme ses événements (en-têtes
+   `x-veridian-app`, `-timestamp`, `-nonce`, `-hub-signature` = HMAC-SHA256 de son secret sur `ts.nonce.corps`, nonce à usage
+   unique). Réponse `{fermee, raison}` :
+   - `adresse_prouvee` ou `connexion_obligatoire` → **fermée** : l'app répond `403 {"error":"connexion_par_le_hub"}` sans lire
+     ni vérifier le secret, n'envoie aucun mail, et sa page propose le seul bouton « Continuer avec Veridian » (rebond sans `auto`) ;
+   - `adresse_non_prouvee` (hors de toute organisation obligatoire) ou `inconnue` → **ouverte** : rien ne change ;
+   - tout autre statut que 200 (Hub injoignable, 401, 429, 503) → **fermée** par défaut.
+   Un fournisseur social qui revient sur un compte relié à adresse prouvée est refusé au retour, sans session. Ainsi
+   l'obligation d'une organisation n'a qu'une porte à tenir, le rebond, où le Hub la lit, et un client non prouvé n'est
+   jamais enfermé dehors : il garde sa porte jusqu'à sa première entrée par le Hub, qui prouve son adresse.
 
 Un compte non relié (client d'avant le Hub) garde sa porte locale jusqu'à son rattachement ; il n'en existe plus de
 nouveau, puisque le Hub crée seul les comptes. **Ordre obligatoire pour un compte existant** : l'adresse est d'abord prouvée
 au Hub (`email_verified`), puis le compte est relié, puis sa porte locale se ferme. Relié sans adresse prouvée, il serait
 enfermé dehors : le rebond ne délivre aucun lien à une adresse non prouvée (§6bis.8.0), et sa porte locale serait fermée.
-Mesuré le 29/11 : trois clients réels d'Analytics ont un compte Hub sans adresse prouvée. Prouver l'adresse d'un client
-demande un mail à ce client : décision de Robert.
+Mesuré le 29/11 : trois clients réels d'Analytics ont un compte Hub sans adresse prouvée. Tranché par la parente le 29/11 :
+aucun mail aux clients ; leur rattachement se fait à leur première entrée par le Hub (le lien qu'ils demandent prouve leur
+adresse), et la route ci-dessus leur répond « ouverte » d'ici là, puis « fermée » d'elle-même.
 
 **Mesure** : batterie, cas 61 (`e2e/systeme-sso/61-connexion-par-le-hub.spec.ts`) : A, l'adresse de l'app tapée avec une
-session Hub ouverte arrive sans écran (captures `61-<app>.png`) ; B, chaque porte locale d'un compte relié répond 403
-`connexion_par_le_hub`. Prospection sert de témoin. Chaque app ajoute à sa CI le test du point 2 (vu échouer avant).
+session Hub ouverte arrive sans écran, page protégée comme page de connexion (captures `61-<app>.png`) ; B, chaque porte
+locale d'un compte prouvé répond 403 `connexion_par_le_hub`, celle d'un compte non prouvé reste ouverte ; la route du Hub
+répond juste aux deux. Prospection sert de témoin. Règle seule : `__tests__/lib/apps/porte-locale.test.ts` (dont
+l'organisation obligatoire). Chaque app ajoute à sa CI le test du point 2 (vu échouer avant).
 
 #### 6bis.8.1 Quand la couche 4 se déclenche
 
@@ -4724,6 +4733,15 @@ chaque app retry indéfiniment avec backoff plafond 1h.
 
 ## 16. Changements
 
+### v1.10 — 2026-11-29 (le Hub fournisseur OIDC)
+
+- **Décision de Robert du 29/11** (vérifiée par la parente dans la transcription de la session ODH) : « on veut tout de suite être dans les clous et utiliser des choses standards […] Il y a même du silent login […] c'est exactement ce que nous voulons. Et ça nous évite d'avoir quelque chose de non standard qui plus tard pourrait nous embêter. J'ai l'impression que ça ressemble à de la dette technique. » et « je veux que 2 possibilités ».
+  La règle de v1.8 « pas d'OIDC » est **levée** : le Hub devient fournisseur OpenID Connect (VER-275, `oidc-provider`),
+  avec discovery, code + PKCE, `prompt=none`, déconnexion back-channel et `sub` = `hub_user_id`. Deux possibilités pour
+  une app : l'OIDC du Hub, ou le rebond (§6bis.8) jusqu'à son passage. Détail : `SAAS-STANDARDS.md` §1.2.
+- **§6bis.8.0.1** : le rebond silencieux maison (point 1) est **annulé**, la connexion silencieuse viendra par
+  `prompt=none`. Le point 2 (porte locale dite par le Hub, `POST /api/apps/porte-locale`) reste valable.
+
 ### v1.9 — 2026-11-07 (parcours d'identité tenu et mesuré)
 
 - **§6bis.8.0 réécrit** : `authAt` sur toute session fabriquée (Auth.js, One Tap, MFA, impersonation), révocation
@@ -4738,7 +4756,7 @@ chaque app retry indéfiniment avec backoff plafond 1h.
 
 ### v1.8 — 2026-11-06 (identité sans base commune)
 
-- **Décision gravée** : une base par app, identité portée par le Hub, pas d'OIDC.
+- **Décision gravée** : une base par app, identité portée par le Hub, pas d'OIDC (**levée le 29/11 par Robert, v1.10**).
   Détail dans `SAAS-STANDARDS.md` §1.1 et §1.2.
 - **§3.8 nouveau** : le Hub est la seule source de vérité des utilisateurs, et aucun
   lien vers une app sans adresse prouvée. Mesuré le 06/11 avant correctif : un compte
