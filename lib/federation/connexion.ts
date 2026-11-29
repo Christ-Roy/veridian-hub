@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import { writeAuditLog } from '@/lib/admin/audit-log';
 import { pushUserToApps } from '@/lib/identity/push-user';
+import { deconnecterOidc } from '@/lib/oidc/deconnexion';
 
 import { DOMAINES_PUBLICS, DOMAINES_VERIDIAN } from './idp';
 import { fermees, type DbObligation } from './obligation';
@@ -65,6 +66,7 @@ async function couperFermes(db: Db, tenantId: string, gens: string[]): Promise<s
   for (const g of gens) {
     if (!(await fermees(db, g, { par: 'personne' })).some((f) => f.tenantId === tenantId)) continue;
     await pushUserToApps({ hubUserId: g, revokeSessions: true }).catch((err) => console.error('[connexion] sessions', err instanceof Error ? err.message.slice(0, 160) : 'erreur'));
+    await deconnecterOidc(g, 'connexion_obligatoire');
     coupes.push(g);
   }
   return coupes;

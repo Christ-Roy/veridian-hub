@@ -5,6 +5,7 @@ import { retourConnecteur } from '@/lib/connecteurs/porte';
 import { oublierCompte } from '@/lib/tenants/membres';
 import { deprovisionnerCompte } from '@/lib/apps/deprovision';
 import { pushUserToApps } from '@/lib/identity/push-user';
+import { deconnecterOidc } from '@/lib/oidc/deconnexion';
 
 import { resolveActor, writeAuditLog } from '@/lib/admin/audit-log';
 import { authenticateAdmin } from '@/lib/admin/authenticate';
@@ -123,7 +124,11 @@ export async function DELETE(request: NextRequest) {
     await prisma.user.delete({ where: { id: user.id } });
     actions.push('Deleted auth user');
     if (user.supabaseUserId) {
-      const propage = await pushUserToApps({ hubUserId: user.supabaseUserId, deleted: true });
+      const [propage, oidc] = await Promise.all([
+        pushUserToApps({ hubUserId: user.supabaseUserId, deleted: true }),
+        deconnecterOidc(user.supabaseUserId, 'compte_supprime'),
+      ]);
+      if (oidc === 'echec') actions.push('⚠️ OIDC : sessions non coupées chez hub-oidc (le compte supprimé ne rafraîchit plus aucun jeton : /compte rend connecte false)');
       if (propage.crm === 'held') actions.push('⚠️ CRM : retrait en attente (espace vivant ou illisible), sessions coupées ; à rejouer par `hub crm-retraits` après le correctif du CRM');
     }
   } catch (err) {

@@ -9,6 +9,7 @@
 import type { PrismaClient } from '@prisma/client';
 
 import { revoquerPoignees } from '@/lib/delegation/poignee';
+import { deconnecterOidc } from '@/lib/oidc/deconnexion';
 
 type Jeton = { uid?: unknown; authAt?: unknown; impersonated?: unknown };
 
@@ -57,9 +58,14 @@ export async function revokeAllSessions(
   // Un échec se dit comme celui d'une app, il n'empêche pas de couper les sessions.
   const delegation = await revoquerPoignees(prisma, { hubUserId: user.supabaseUserId }).then(() => null, (err) => (console.error('[session-revocation] poignées', err), 'delegation'));
   const { pushUserToApps } = await import('@/lib/identity/push-user');
-  const resultat = await pushUserToApps({ hubUserId: user.supabaseUserId, revokeSessions: true });
+  // Les sessions OIDC (tâche hub-oidc) tombent avec : sinon un jeton rafraîchi survivrait 30 jours. Son échec se dit comme une app.
+  const [resultat, oidc] = await Promise.all([
+    pushUserToApps({ hubUserId: user.supabaseUserId, revokeSessions: true }),
+    deconnecterOidc(user.supabaseUserId, 'sessions_revoquees'),
+  ]);
   const appsEnEchec = Object.entries(resultat)
     .filter(([, issue]) => issue === 'failed' || issue === 'endpoint_missing')
     .map(([app]) => app);
+  if (oidc === 'echec') appsEnEchec.push('oidc');
   return { appsEnEchec: delegation ? [...appsEnEchec, delegation] : appsEnEchec };
 }
