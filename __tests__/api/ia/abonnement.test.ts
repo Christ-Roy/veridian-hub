@@ -64,6 +64,19 @@ describe('POST /api/ia/abonnement', () => {
     expect(m.atelier).toHaveBeenCalledWith('/connexion/debut', { hubUserId: ROBERT }, { tenantId: ESPACE });
   });
 
+  it('atelier injoignable : 502 nommé, et le journal dit la cause et l\'atelier (jamais un échec muet)', async () => {
+    m.contexte.mockResolvedValue(contexte(ROBERT));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    m.atelier.mockRejectedValueOnce(Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } }));
+    const r = await POST(req({ action: 'debut', tenant_id: ESPACE }));
+    expect(r.status).toBe(502);
+    expect(await r.json()).toEqual({ error: 'atelier_injoignable' });
+    const ligne = err.mock.calls.map((c) => String(c[0])).find((l) => l.includes('[ia][atelier] injoignable'));
+    expect(ligne).toBeTruthy();
+    expect(JSON.parse(ligne!)).toMatchObject({ action: 'debut', cause: 'ECONNREFUSED', t8: ESPACE.slice(0, 8) });
+    err.mockRestore();
+  });
+
   it('coupé par un admin : refusé, atelier vivant ou non', async () => {
     t.tenants = [{ id: ESPACE, userId: ROBERT, metadata: { ia_atelier: { coupe: true } } }];
     m.contexte.mockResolvedValue(contexte(ROBERT));

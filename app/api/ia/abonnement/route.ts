@@ -36,7 +36,13 @@ export async function POST(req: NextRequest) {
   if (action === 'code') charge.code = corps?.code;
   if (action === 'approbation') Object.assign(charge, { id: corps?.id, ok: corps?.ok === true });
 
-  const r = await appelerAtelier(ACTIONS[action], charge, { tenantId }).catch(() => null);
+  // Un échec réseau vers l'atelier se dit : quelle copie du Hub, quel atelier, quelle cause (30/11 : 1 naissance sur 3 sans
+  // aucune connexion reçue par l'atelier, et rien au journal du Hub pour dire pourquoi).
+  const r = await appelerAtelier(ACTIONS[action], charge, { tenantId }).catch((e: unknown) => {
+    const cause = e instanceof Error ? ((e.cause as { code?: string } | undefined)?.code ?? e.message) : 'erreur';
+    console.error(JSON.stringify({ tag: '[ia][atelier] injoignable', action, t8: tenantId.slice(0, 8), cause: String(cause).slice(0, 120), alloc: (process.env.NOMAD_ALLOC_ID ?? '').slice(0, 8) || null }));
+    return null;
+  });
   if (!r) return NextResponse.json({ error: 'atelier_injoignable' }, { status: 502 });
   const j = (await r.json().catch(() => ({}))) as { connecte?: boolean; email?: string | null; abonnement?: string | null; url?: string; error?: string };
 

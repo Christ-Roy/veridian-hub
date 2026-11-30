@@ -60,7 +60,9 @@ cas(null, 'Connecter Claude : le clic fait naître l\'atelier de l\'espace, sans
     const vu = await lien.waitFor({ state: 'visible', timeout: 300_000 }).then(() => true, () => false);
     if (!vu) {
       await page.screenshot({ path: '.run/captures/atelier-2-sans-lien.png', fullPage: true });
-      const message = (await page.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200);
+      const texte = (await page.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
+      // Le message d'échec de l'écran porte son code « (code : …) » : c'est lui qui dit pourquoi, pas le début de la page.
+      const message = (texte.match(/[^.]*\(code : [^)]+\)/)?.[0] ?? texte.slice(-200)).trim();
       throw new Error(`l'atelier n'a pas fini de naître en 300 s (POST : ${r.status()} ${corps} ; état : ${JSON.stringify(await etat())} ; écran : « ${message} »)`);
     }
     const naissanceS = Math.round((Date.now() - debut) / 1000);
