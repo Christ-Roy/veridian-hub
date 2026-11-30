@@ -102,12 +102,26 @@ describe('POST /api/ia/abonnement', () => {
     expect(m.atelier).not.toHaveBeenCalled();
   });
 
-  it('espace sans atelier né : 403 abonnement_ferme, l\'atelier d\'un autre n\'est jamais appelé', async () => {
+  it('espace sans atelier né (ou fermé à l\'instant), sans coupure : 409 atelier_a_renaitre, l\'écran le fait naître ; l\'atelier d\'un autre n\'est jamais appelé', async () => {
     t.tenants = [{ id: 'aaaaaaaa-0000-4000-8000-000000000000', userId: ROBERT, metadata: {} }];
     m.contexte.mockResolvedValue(contexte(ROBERT));
     const r = await POST(req({ action: 'debut' }));
-    expect(r.status).toBe(403);
-    expect((await r.json()).error).toBe('abonnement_ferme');
+    expect([r.status, (await r.json()).error]).toEqual([409, 'atelier_a_renaitre']);
     expect(m.atelier).not.toHaveBeenCalled();
+  });
+
+  it('espace sans atelier, pour un code : 403 abonnement_ferme (jamais un code envoyé ailleurs)', async () => {
+    t.tenants = [{ id: 'aaaaaaaa-0000-4000-8000-000000000000', userId: ROBERT, metadata: {} }];
+    m.contexte.mockResolvedValue(contexte(ROBERT));
+    const r = await POST(req({ action: 'code', code: 'x' }));
+    expect([r.status, (await r.json()).error]).toEqual([403, 'abonnement_ferme']);
+    expect(m.atelier).not.toHaveBeenCalled();
+  });
+
+  it('coupé par un admin, au début de la connexion : 403 abonnement_ferme, jamais « à faire renaître »', async () => {
+    t.tenants = [{ id: 'aaaaaaaa-0000-4000-8000-000000000000', userId: ROBERT, metadata: { ia_atelier: { coupe: true } } }];
+    m.contexte.mockResolvedValue(contexte(ROBERT));
+    const r = await POST(req({ action: 'debut' }));
+    expect([r.status, (await r.json()).error]).toEqual([403, 'abonnement_ferme']);
   });
 });

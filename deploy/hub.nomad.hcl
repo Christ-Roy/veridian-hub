@@ -631,12 +631,13 @@ EOH
   {{ with nomadVar "nomad/jobs/hub" }}{{ with .ATELIER_SECRET }}ATELIER_SECRET={{ printf "%s:%s" .Value "${group.value}" | sha256Hex }}{{ end }}{{ end }}
   EOH
         }
-        # Adresse interne du Hub, relue à chaque appel : un déploiement du Hub ne relance pas l'atelier. Pendant un
-        # bleu-vert, deux instances : une par ligne, l'atelier prend la première qui répond.
+        # Adresses du Hub, relues à chaque appel : l'adresse publique d'abord, puis les copies internes (une par ligne, la première
+        # qui répond sert). Depuis le filtre de sortie de la nuit du 29 au 30/11, les adresses internes ne répondaient plus et
+        # chaque outil de « Mon IA » rendait « hub injoignable » (Robert, Analytics, 30/11 ; dernier outil reçu la veille à 21:16).
         template {
           destination = "local/hub-url"
           change_mode = "noop"
-          data        = "{{ range nomadService \"hub\" }}http://{{ .Address }}:{{ .Port }}\n{{ end }}"
+          data        = "https://app.veridian.site\n{{ range nomadService \"hub\" }}http://{{ .Address }}:{{ .Port }}\n{{ end }}"
         }
         resources {
           cpu        = 300
@@ -833,7 +834,7 @@ EOH
       template {
         destination = "local/hub-url"
         change_mode = "noop"
-        data        = "{{ range nomadService \"hub\" }}http://{{ .Address }}:{{ .Port }}\n{{ end }}"
+        data        = "https://app.veridian.site\n{{ range nomadService \"hub\" }}http://{{ .Address }}:{{ .Port }}\n{{ end }}"
       }
       resources {
         cpu    = 50

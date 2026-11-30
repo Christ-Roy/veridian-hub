@@ -10,7 +10,7 @@ import { writeAuditLog } from '@/lib/admin/audit-log';
 import { appelerAtelier, atelierOuvertPourTenant, FOURNISSEUR_ABONNEMENT, MOTEUR_ABONNEMENT } from '@/lib/ia/atelier';
 import { espaceAtelier } from '@/lib/ia/atelier-espace';
 import { avecPatience, codeDe, NON_RECUE } from '@/lib/ia/atelier-patience';
-import { oublierCacheAteliers, suffixeAtelier } from '@/lib/ia/atelier-dispatch';
+import { coupeDans, oublierCacheAteliers, suffixeAtelier } from '@/lib/ia/atelier-dispatch';
 import { contexteUtilisateur } from '@/lib/ia/contexte';
 import { refusSiCroisee } from '@/lib/ia/requete';
 import { prisma } from '@/lib/prisma';
@@ -33,9 +33,15 @@ export async function POST(req: NextRequest) {
   const espace = await espaceAtelier(c, corps?.tenant_id);
   if (espace instanceof NextResponse) return espace;
   const tenantId = espace.tenantId;
-  if (!(await atelierOuvertPourTenant(prisma as never, tenantId))) return NextResponse.json({ error: 'abonnement_ferme' }, { status: 403 });
   const action = corps?.action as keyof typeof ACTIONS | undefined;
   if (!action || !(action in ACTIONS)) return NextResponse.json({ error: 'requete_invalide' }, { status: 400 });
+  if (!(await atelierOuvertPourTenant(prisma as never, tenantId))) {
+    // Pas (ou plus) d'atelier né pour l'espace, sans coupure d'un admin : « Débrancher et fermer » puis « Connecter Claude » aussitôt
+    // (Robert, 30/11). L'écran le fait renaître (409 atelier_a_renaitre) ; une coupure reste un refus définitif.
+    const meta = (await prisma.tenant.findUnique({ where: { id: tenantId }, select: { metadata: true } }).catch(() => null))?.metadata;
+    if ((action === 'debut' || action === 'statut') && !coupeDans(meta)) return NextResponse.json({ error: 'atelier_a_renaitre' }, { status: 409 });
+    return NextResponse.json({ error: 'abonnement_ferme' }, { status: 403 });
+  }
 
   const charge: Record<string, unknown> = { hubUserId: c.hubUserId };
   if (action === 'code') charge.code = corps?.code;
