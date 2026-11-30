@@ -397,8 +397,11 @@ jobs:
 
   e2e-prod-smoke:
     needs: deploy-prod
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-24.04  # 07/11 : ubuntu-latest = 26.04, Playwright refuse d y installer chromium
+    # Jamais le code d'une PR de fork sur le parc (dépôt public, runbooks/GITHUB-ACTIONS-RUNNERS.md) : ce job ne tourne que sur main.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    # Nos runners : leurs 401 voulus (sondes de refus) ne font plus bannir l'IP par CrowdSec (30/11 : runner GitHub banni à
+    # 03:06:59Z par http-generic-401-bf, sonde suivante en 403) ; l'IP de sortie de rise est en liste blanche (infra).
+    runs-on: [self-hosted, veridian-jit]
     steps:
       - uses: actions/checkout@v6
         with:
