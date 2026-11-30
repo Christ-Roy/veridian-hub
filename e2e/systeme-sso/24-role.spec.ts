@@ -81,7 +81,20 @@ cas(null, 'rôle : le Hub promeut, le CRM laisse installer ; il rétrograde, le 
       expect([promu.status, promu.json.apps], JSON.stringify(promu.json).slice(0, 300)).toEqual([200, attendu]);
     }
     // Liaisons doit être DÉJÀ posée (app de base de chaque espace) : sinon le premier appel l'installerait pour de vrai.
-    if (!staging && !new RegExp(`${LIAISONS}[^{}]*"installedVersion":\\s*"`).test(await listees(T.slug))) throw new NonAbouti('Liaisons pas encore posée dans l\'espace : le premier appel l\'installerait');
+    // L'espace neuf la reçoit peut-être après sa naissance : on attend jusqu'à 90 s, et un refus montre ce que le CRM liste vraiment.
+    if (!staging) {
+      let vu = '';
+      const fin = Date.now() + 90_000;
+      for (;;) {
+        vu = await listees(T.slug);
+        if (new RegExp(`${LIAISONS}[^{}]*"installedVersion":\\s*"`).test(vu)) break;
+        if (Date.now() > fin) {
+          const i = vu.indexOf(LIAISONS);
+          throw new NonAbouti(`Liaisons pas encore posée dans l'espace : le premier appel l'installerait. CRM : ${i < 0 ? `absente de la liste (${vu.slice(0, 200)})` : vu.slice(Math.max(0, i - 80), i + 220)}`);
+        }
+        await new Promise((r) => setTimeout(r, 10_000));
+      }
+    }
     const t0 = Date.now();
     await accepte('promu');
     const effet = Date.now() - t0;

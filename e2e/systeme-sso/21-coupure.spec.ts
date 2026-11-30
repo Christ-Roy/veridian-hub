@@ -99,12 +99,14 @@ cas(null, 'coupure : membre retiré et organisation suspendue refusés par la po
   // M a un compte chez Analytics, qui n'a pas de route de retrait (VER-260) : le retrait doit le DIRE, jamais « absent ». P n'en a pas : témoin.
   if (academy && process.env.SSO_SABOTAGE !== 'coupure-analytics') {
     noterRybbit(M.email);
-    // Depuis VER-279 (30/11), l'organisation Analytics naît à l'activation : le compte de M peut déjà exister chez Rybbit.
-    // C'est ce que ce cas veut (M a un compte chez Analytics) ; seule une autre erreur est un vrai échec.
+    // Depuis VER-279 (30/11), le compte de M naît RELIÉ au Hub à l'activation : le retrait le lit et dit « absent », à juste titre.
+    // Ce cas veut un compte SANS lien (celui que le Hub ne peut pas fermer) : le compte né relié est retiré, puis recréé sans lien.
     try {
       rybbitCompte('creer', M.email);
     } catch (e) {
       if (!/already exists/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      rybbitCompte('supprimer', M.email);
+      rybbitCompte('creer', M.email);
     }
   }
 
