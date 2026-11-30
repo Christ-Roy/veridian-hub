@@ -23,6 +23,9 @@ import { quotaDuTenantMo } from './atelier-plafond';
 /** Le suffixe d'atelier d'un tenant : 8 premiers caractères hexadécimaux de son identifiant (service hub-atelier-<t8>). */
 export const suffixeAtelier = (tenantId: string): string => tenantId.toLowerCase().replace(/[^0-9a-f]/g, '').slice(0, 8);
 
+/** Les UUID qui commencent par ces 8 chiffres hexadécimaux : un intervalle, la seule forme qu'une colonne UUID accepte. */
+export const intervalleDuSuffixe = (t8: string) => ({ gte: `${t8}-0000-0000-0000-000000000000`, lte: `${t8}-ffff-ffff-ffff-ffffffffffff` });
+
 export const jobAtelier = (env: NodeJS.ProcessEnv = process.env) => env.ATELIER_JOB || 'hub-atelier';
 export const namespaceAtelier = (env: NodeJS.ProcessEnv = process.env) => env.ATELIER_NAMESPACE || 'ateliers';
 /** Le socket de la Task API de Nomad, s'il existe dans cette tâche. */
@@ -159,7 +162,9 @@ export async function connecterAtelier(
   if (!t || t.deletedAt) return { ok: false, statut: 404, code: 'tenant_inconnu' };
   if (coupeDans(t.metadata)) return { ok: false, statut: 403, code: 'atelier_coupe' };
   // Deux tenants vivants au même suffixe partageraient un atelier : jamais (2^32, mais on le mesure au lieu de le parier).
-  if ((await db.tenant.count({ where: { id: { startsWith: t8 }, deletedAt: null } } as never)) > 1) {
+  // La colonne est un UUID : Prisma n'y offre pas `startsWith` (500 en prod le 30/11, PrismaClientValidationError) ; les UUID
+  // d'un même préfixe forment un intervalle.
+  if ((await db.tenant.count({ where: { id: intervalleDuSuffixe(t8), deletedAt: null } } as never)) > 1) {
     console.error(JSON.stringify({ tag: '[ia][atelier] suffixe_partage', t8 }));
     return { ok: false, statut: 409, code: 'suffixe_partage' };
   }

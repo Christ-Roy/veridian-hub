@@ -98,12 +98,9 @@ export async function DELETE(request: NextRequest) {
     if (subResult.count) actions.push(`Deleted ${subResult.count} subscription(s)`);
 
     // Delete profile if any
-    try {
-      await prisma.profile.delete({ where: { id: userUuid } });
-      actions.push('Deleted profile');
-    } catch {
-      /* profile not found — ignore */
-    }
+    // deleteMany : un profil absent n'est pas une erreur (delete levait, et Prisma journalisait une erreur à chaque suppression).
+    const profils = await prisma.profile.deleteMany({ where: { id: userUuid } }).catch(() => ({ count: 0 }));
+    if (profils.count) actions.push('Deleted profile');
   } else {
     actions.push('User has no supabaseUserId bridge — skipped tenant/sub/profile cleanup');
   }

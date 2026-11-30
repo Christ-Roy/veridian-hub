@@ -186,3 +186,22 @@ describe('l\'adresse d\'un atelier né', () => {
     expect(dispatchs()).toEqual([]);
   });
 });
+
+describe('le comptage des tenants d\'un même suffixe (500 en prod le 30/11 : `startsWith` refusé sur une colonne UUID)', () => {
+  it('le filtre sur id n\'emploie que des opérateurs qu\'une colonne UUID accepte, avec des UUID valides', async () => {
+    const { connecterAtelier, intervalleDuSuffixe } = await import('@/lib/ia/atelier-dispatch');
+    let vu: { where?: { id?: Record<string, unknown> } } = {};
+    const base = { tenant: { findUnique: async () => ({ id: T, deletedAt: null, metadata: {}, notifusePlan: 'free', prospectionPlan: null }), count: async (a: never) => ((vu = a), 1) } };
+    await connecterAtelier(base as never, T, async () => 'http://10.0.0.1:1', { env: {} as NodeJS.ProcessEnv });
+    const filtre = vu.where?.id ?? {};
+    const OPERATEURS_UUID = ['equals', 'in', 'notIn', 'lt', 'lte', 'gt', 'gte', 'not'];
+    expect(Object.keys(filtre).filter((k) => !OPERATEURS_UUID.includes(k))).toEqual([]);
+    for (const v of Object.values(filtre)) expect(String(v)).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    const { gte, lte } = intervalleDuSuffixe('359b76d5');
+    const dedans = (u: string) => u >= gte && u <= lte;
+    expect(dedans('359b76d5-bab7-4773-a889-cf4cf0248869')).toBe(true);
+    expect(dedans('359b76d6-0000-4000-8000-000000000000')).toBe(false);
+    expect(dedans('359b76d4-ffff-4fff-bfff-ffffffffffff')).toBe(false);
+  });
+});
+

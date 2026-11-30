@@ -64,7 +64,7 @@ vi.mock('@/lib/prisma', () => ({
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
     profile: {
-      delete: vi.fn(async () => { throw new Error('not found'); }),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
     },
     auditLog: { create: auditCreateMock },
   },
