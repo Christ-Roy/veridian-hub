@@ -56,7 +56,11 @@ cas(null, 'rôle : le Hub promeut, le CRM laisse installer ; il rétrograde, le 
     };
     const refuse = async (quand: string, ou = T.slug) => expect(await installer(ou), quand).toBe('droit');
     const accepte = async (quand: string, ou = T.slug) => {
-      expect(await installer(ou), quand).toBe(staging ? 'installee' : 'deja_installee');
+      // Prod : Liaisons est déjà posée (garde plus bas) ; la porte MCP rend « installée » ou « déjà installée » selon la version du
+      // CRM, les deux disent que le droit d'installer est accordé (30/11). Seul le refus de droit compte pour le rétrogradé.
+      const r = await installer(ou);
+      if (staging) expect(r, quand).toBe('installee');
+      else expect(['installee', 'deja_installee'], `${quand} : ${r}`).toContain(r);
       // « Installée » veut dire version non nulle : le message de retour ne suffit pas (CRM, 24/11).
       if (staging) await expect.poll(async () => new RegExp(`${APP}[^{}]*"installedVersion":\\s*"`).test(await listees(ou)), { timeout: 60_000, message: `${quand} : version installée` }).toBe(true);
     };
