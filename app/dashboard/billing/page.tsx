@@ -189,7 +189,8 @@ export default async function BillingPage() {
         {/* Factures recentes (rend null si liste vide) */}
         <RecentInvoicesCard invoices={invoices} />
 
-        {/* Note de réassurance */}
+        {/* Note de réassurance : rien à payer pour un compte offert, donc rien sur Stripe. */}
+        {!offert && (
         <Card className="bg-muted/50 border-muted">
           <CardContent className="p-4">
             <p className="text-sm text-muted-foreground">
@@ -199,6 +200,7 @@ export default async function BillingPage() {
             </p>
           </CardContent>
         </Card>
+        )}
       </div>
     </div>
   );

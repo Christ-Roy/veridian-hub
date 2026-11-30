@@ -30,6 +30,7 @@ describe('Facturation d\'un compte provisionné', () => {
     expect(screen.getByText('Veridian Max, offert')).toBeTruthy();
     expect(screen.queryByTestId('grille-prix')).toBeNull();
     expect(screen.queryByText(/pas encore d.abonnement/)).toBeNull();
+    expect(screen.queryByText(/moyen de paiement/)).toBeNull();
   });
   it('curieux sans abonnement : la grille et « pas encore d\'abonnement », rien d\'offert affiché', async () => {
     render(await BillingPage());
