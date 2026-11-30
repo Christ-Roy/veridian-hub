@@ -69,6 +69,7 @@ export function ConnecterClaude(props: {
   /** L'atelier naît : l'écran relit l'état (sans rien créer) jusqu'à ce qu'il réponde, puis ouvre le parcours de code. */
   async function attendreNaissance() {
     const debut = Date.now();
+    let relances = 3;
     while (actif.current && Date.now() - debut < ATTENTE_MAX_MS) {
       await new Promise((r) => setTimeout(r, PAS_MS));
       const r = await fetch(`/api/ia/atelier/connecter?tenant_id=${encodeURIComponent(props.tenantId)}`).catch(() => null);
@@ -76,6 +77,17 @@ export function ConnecterClaude(props: {
       if (j.etat === 'ne') {
         setEtat('a_connecter');
         return debutCode();
+      }
+      // « rien » : l'atelier attendu était celui qui se fermait (« Débrancher et fermer » puis « Connecter Claude » aussitôt,
+      // cas 63 rouge le 30/11) ; il est sorti sans renaître. On redemande la naissance (idempotente), trois fois au plus.
+      if (j.etat === 'rien' && relances > 0) {
+        relances -= 1;
+        const n = await poster('/api/ia/atelier/connecter', { tenant_id: props.tenantId });
+        if (n.ok && n.j.etat === 'ne') {
+          setEtat('a_connecter');
+          return debutCode();
+        }
+        continue;
       }
       if (r && !r.ok && r.status !== 429) return echec(j.error, 'atelier');
     }

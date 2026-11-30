@@ -1,9 +1,11 @@
 "use client";
 
 // Adapté de vercel/ai-elements (Apache-2.0, packages/elements/src/message.tsx, branche main au 14/10/2026) :
-// rendu texte seul (pas de Streamdown : pas de dépendance nouvelle), couleurs par jetons du Hub.
+// réponse rendue en Markdown par Streamdown (vercel/streamdown 2.7.1, Apache-2.0 : HTML nettoyé par rehype-sanitize, liens
+// durcis par rehype-harden, Markdown incomplet du flux toléré), couleurs par jetons du Hub.
 import { cn } from "@/lib/utils";
 import type { ComponentProps } from "react";
+import { Streamdown } from "streamdown";
 
 export type MessageProps = ComponentProps<"div"> & { from: "user" | "assistant" };
 
@@ -24,6 +26,11 @@ export function MessageContent({ from, className, ...props }: ComponentProps<"di
   );
 }
 
-export function Response({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("whitespace-pre-wrap break-words", className)} {...props} />;
+/** Le texte d'une réponse, en Markdown (titres, listes, gras, tableaux, code). Robert, 30/11 : les « ** » s'affichaient tels quels. */
+export function Response({ className, children }: { className?: string; children: string }) {
+  return (
+    <Streamdown className={cn("break-words text-sm [&_pre]:overflow-x-auto [&_table]:block [&_table]:overflow-x-auto", className)} parseIncompleteMarkdown>
+      {children}
+    </Streamdown>
+  );
 }
