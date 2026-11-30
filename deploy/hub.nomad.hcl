@@ -421,8 +421,8 @@ NEXT_PUBLIC_GTM_ID={{ .GTM_ID_APP_VERIDIAN }}
 {{ with nomadVar "veridian/ia-identite" }}IA_IDENTITE_SECRET={{ .secret }}
 IA_FOURNISSEUR_CLE={{ .cle_instance }}{{ end }}
 {{/* Même fournisseur, pour Veridian Builder (émetteur veridian-builder) : clés optionnelles de nomad/jobs/hub, absentes = refusé. */}}
-{{ with .IA_FOURNISSEUR_CLE_BUILDER }}IA_FOURNISSEUR_CLE_BUILDER={{ .Value }}{{ end }}
-{{ with .IA_IDENTITE_SECRET_BUILDER }}IA_IDENTITE_SECRET_BUILDER={{ .Value }}{{ end }}
+{{ with nomadVar "nomad/jobs/hub" }}{{ with .IA_FOURNISSEUR_CLE_BUILDER }}IA_FOURNISSEUR_CLE_BUILDER={{ .Value }}{{ end }}
+{{ with .IA_IDENTITE_SECRET_BUILDER }}IA_IDENTITE_SECRET_BUILDER={{ .Value }}{{ end }}{{ end }}
 EOH
       }
       # Ateliers par tenant (décision A) : « hub-atelier-<t8> http://adresse:port » par ligne, relu à chaque appel
