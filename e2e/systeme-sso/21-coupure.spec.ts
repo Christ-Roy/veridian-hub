@@ -147,7 +147,9 @@ cas(null, 'coupure : membre retiré et organisation suspendue refusés par la po
   }
   const coupeSusp = Date.now() - t1;
   expect(coupeSusp).toBeLessThan(120_000);
-  if (academy) expect((susp.apps as { app: string; etat: string }[]).find((a) => a.app === 'analytics')?.etat ?? 'absent', 'témoin : sans compte, Analytics est absent').toBe('absent');
+  // Depuis VER-279 (30/11), l'organisation Analytics de P naît à l'activation : elle est suspendue pour de vrai (puis reprise, plus bas),
+  // jamais dite « non fermée » ni « absente ». Le 25/11, P n'y avait pas de compte et le témoin attendait « absent ».
+  if (academy) expect((susp.apps as { app: string; etat: string }[]).find((a) => a.app === 'analytics')?.etat ?? 'absent', `Analytics suspend l'organisation née à l'activation : ${apps(susp)}`).toBe('suspendu');
   expect((await vue(jetonP)).espaces_suspendus?.map((e) => e.slug), 'mon_compte le dit').toEqual([slugP]);
   expect((await dansEspace(jetonM, slugM)).texte, 'un autre tenant n\'est pas touché').not.toContain('suspendu');
 
