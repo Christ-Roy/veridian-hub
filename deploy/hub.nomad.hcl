@@ -349,7 +349,7 @@ DELEGATION_EVENEMENTS="notifuse>crm@359b76d5-bab7-4773-a889-cf4cf0248869,notifus
 # les apps listées, v1 ailleurs. N'ajouter une app qu'une fois sa vérification v2 servie et MESURÉE en prod (outil : v2 2xx, rejeu 401, autre
 # route 401, v1 2xx). Mail (bd3e66dc) et Academy (1e707d7) mesurés le 26/11. Analytics : v2 refusée en prod le 26/11, pas encore. Retour
 # arrière : retirer l'app, puis déployer.
-HMAC_V2_APPS=notifuse,academy,analytics,prospection,crm
+HMAC_V2_APPS=notifuse,academy,analytics,prospection,crm,builder
 # CSP (VER-265) : rapport = Report-Only (violations dans les journaux, [csp_violation]) ; appliquer = bloquante, après un parcours relu.
 CSP_MODE=appliquer
 # Adresses à qui le Hub n'écrit jamais (lib/email/send.ts) : la boîte perso de Robert pour le compte « Préprod CRM » (24/11).
