@@ -134,17 +134,16 @@ describe('echanger', () => {
     expect(await demander(o, app)).toMatchObject({ statut: 403, error });
     expect(db.auditLog.lignes.filter((x) => x.action === 'delegation.jeton')).toEqual([]);
   });
-  it('app « tenant_app » coupée pour l\'utilisateur : 403, la délégation ne l\'y fait pas entrer ; ouverte par défaut sinon (29/11)', async () => {
+  it('app réservée que l\'utilisateur n\'a pas : 403, la délégation ne l\'y fait pas entrer', async () => {
     db.mcpApp.lignes[0].acces = 'tenant_app';
-    expect('jeton' in (await demander()), 'sans ligne : ouverte (VER-279)').toBe(true);
+    expect(await demander()).toEqual({ statut: 403, error: 'app_not_open' });
     db.tenantApp.lignes.push({ userId: 'u', appKey: 'twenty', enabled: false });
     expect(await demander()).toEqual({ statut: 403, error: 'app_not_open' });
     db.tenantApp.lignes[0].enabled = true;
     expect('jeton' in (await demander())).toBe(true);
   });
-  it('app coupée pour lui, ouverte par CETTE organisation (option A) : la délégation y entre ; par une autre seulement : non', async () => {
+  it('app réservée ouverte par CETTE organisation (option A) : la délégation y entre ; par une autre seulement : non', async () => {
     db.mcpApp.lignes[0].acces = 'tenant_app';
-    db.tenantApp.lignes.push({ userId: 'u', appKey: 'twenty', enabled: false });
     const t = db.delegationGrant.lignes[0].tenantId;
     const d = db as any;
     d.organisation = { findUnique: async () => null, findMany: async ({ where }: any) => (where.tenantId.in.includes(t) ? [{ modules: ['crm'] }] : []) };

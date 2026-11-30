@@ -407,13 +407,13 @@ jobs:
         with:
           submodules: recursive  # shared/ submodule veridian-infra
           token: ${{ secrets.CR_PAT }}  # PAT cross-repo (veridian-infra privé)
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10
+      # Nos runners n'ont pas Node préinstallé : setup-node AVANT pnpm/action-setup (spawn npm ENOENT au premier run, 30/11).
       - uses: actions/setup-node@v6
         with:
           node-version: 20
-          cache: 'pnpm'
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
       - run: pnpm install --frozen-lockfile || pnpm install --no-frozen-lockfile
       - name: Install Playwright chromium
         # Sans --with-deps (VER-159) : l image du runner embarque deja les dependances systeme, et --with-deps exige sudo.
