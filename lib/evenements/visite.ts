@@ -20,6 +20,8 @@ import { estDeTest } from '@/lib/tenants/marque-test';
 import { ecrireVisites, PORTEE_CRM_VISITE, type LignesMail, causeEchecCrm } from './crm';
 import { liberer, reserver, terminer, type CleEvenement } from './dedoublonnage';
 
+import { hote, siteDeLOrganisation, sitesPropres } from './sites-propres';
+
 export const VISITES_MAX_LOT = 200;
 export const VISITES_MAX_OCTETS = 1_000_000;
 /** Un lot par minute et par organisation au plus : au-delà, 429 (Analytics rejoue avec `Retry-After`). */
@@ -43,10 +45,12 @@ const Visite = z.object({
   duree_s: z.number().int().min(0).max(86_400),
   pages_vues: z.number().int().min(1).max(10_000),
   chemins: z.array(z.string().max(2048)).min(1).max(CHEMINS_MAX),
+  /** Nom d'hôte du site visité (30/11) : sans lui, la visite n'est pas relayée (`site_absent`). */
+  site: z.string().max(253).optional(),
 }).strict();
 
 /** Une session retenue : chemins sans requête ni fragment (ils portent parfois des jetons), chacun borné. Refusée : la raison, jamais la valeur. */
-export function trierVisite(brut: unknown, now: number): { ok: Record<string, unknown> } | { raison: string } {
+export function trierVisite(brut: unknown, now: number, propres: readonly string[] = []): { ok: Record<string, unknown> } | { raison: string } {
   const p = Visite.safeParse(brut);
   if (!p.success) return { raison: 'invalide' };
   const v = p.data;
@@ -58,6 +62,11 @@ export function trierVisite(brut: unknown, now: number): { ok: Record<string, un
   const contact = v.contact_email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) return { raison: 'email_invalide' };
   if (v.chemins.some((c) => !c.startsWith('/'))) return { raison: 'chemin_invalide' };
+  // Données personnelles (parente, 30/11) : seuls les sites de l'organisation elle-même passent ; un site géré pour un client, jamais.
+  const site = hote(v.site);
+  if (v.site === undefined) return { raison: 'site_absent' };
+  if (!site) return { raison: 'site_invalide' };
+  if (!siteDeLOrganisation(site, propres)) return { raison: 'site_client' };
   const chemins = v.chemins.map((c) => c.split(/[?#]/)[0].slice(0, CHEMIN_MAX));
   return { ok: { session_id: v.session_id, contact_email: contact, debut: new Date(debut).toISOString(), fin: new Date(fin).toISOString(), duree_s: v.duree_s, pages_vues: v.pages_vues, chemins } };
 }
@@ -93,12 +102,13 @@ export async function recevoirVisites(db: Db, h: Headers, brut: string, env: Nod
   // Organisation ancienne sans consentement : `etatDe` la dit éteinte (rien n'est dit consenti par défaut). Neuve : allumée d'office.
   if (!porteesAccordees(p, PORTEE_CRM_VISITE) || !(await liaisonActive(db, p, tenantId))) return vide('paire_eteinte');
 
+  const propres = sitesPropres(t.metadata);
   const ignores: { index: number; raison: string }[] = [];
   const vus = new Set<string>();
   let doublons = 0;
   const retenues: Record<string, unknown>[] = [];
   lot.visites.forEach((brutV, index) => {
-    const x = trierVisite(brutV, now);
+    const x = trierVisite(brutV, now, propres);
     if (!('ok' in x)) {
       ignores.push({ index, raison: x.raison });
       return;
@@ -148,7 +158,9 @@ export async function recevoirVisites(db: Db, h: Headers, brut: string, env: Nod
     return refus(503, erreur, 60);
   }
   // Le CRM a répondu : plus rien ci-dessous ne rend un 5xx (Analytics rejouerait un lot déjà rangé).
-  await Promise.all(reservees.map((k) => terminer(db, k, 'fait', undefined, now).catch(() => undefined)));
+  // Une visite ignorée faute de contact connu n'est pas « faite » : libérée, un renvoi après correctif la relaie sans doublon (CRM, 30/11).
+  const aLiberer = new Set(relais.aLiberer.map((sid) => cleDeVisite(tenantId, sid).evenementId));
+  await Promise.all(reservees.map((k) => (aLiberer.has(k.evenementId) ? liberer(db, k) : terminer(db, k, 'fait', undefined, now)).catch(() => undefined)));
   await noterPassage(db, p, tenantId, new Date(now)).catch(() => undefined);
   const parRaison = ignores.reduce<Record<string, number>>((acc, x) => ({ ...acc, [x.raison]: (acc[x.raison] ?? 0) + 1 }), {});
   // Comptes seulement : ni contact, ni chemin, ni session.

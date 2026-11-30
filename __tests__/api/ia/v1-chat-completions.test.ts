@@ -261,14 +261,24 @@ describe('Veridian Builder : même relais, sous son émetteur', () => {
     expect(m.fournisseur).toHaveBeenCalledTimes(1);
   });
 
-  it('abonnement Claude : 400 abonnement_hors_builder nommé, ni atelier ni fournisseur, jamais un 409', async () => {
+  it('abonnement Claude, à l\'initiative de l\'utilisateur (Robert, 30/11 : « laisse moi utiliser mon abonnement claude ») : servi par l\'atelier, sous l\'app builder ; tools, tool_choice et système d\'Onlook ignorés, jamais refusés', async () => {
+    m.qui.mockResolvedValue({ app: 'builder', workspaceId: WS, hubUserId: 'robert', fil: 'f1', initiative: 'utilisateur' });
+    m.moteur.mockResolvedValue('claude-code-abonnement');
+    m.atelier.mockResolvedValue(new Response('data: {"type":"fin"}\n'));
+    const corps = { model: 'veridian-auto', stream: true, tools: [{ type: 'function', function: { name: 'write_file', parameters: {} } }], tool_choice: 'auto', messages: [{ role: 'system', content: 'x'.repeat(20_000) }, { role: 'user', content: 'Bonjour' }] };
+    const r = await POST(req(corps));
+    expect(r.status).toBe(200);
+    expect(m.espace).toHaveBeenCalledWith('robert', null, expect.anything(), { app: 'builder', workspaceId: WS });
+    expect(m.atelier).toHaveBeenCalledWith('/tour', expect.objectContaining({ message: 'Bonjour' }), expect.anything());
+    expect(m.fournisseur).not.toHaveBeenCalled();
+  });
+
+  it('abonnement Claude depuis Builder sans initiative de l\'utilisateur : 403 initiative_utilisateur_requise, jamais en automatique', async () => {
     builder();
     m.moteur.mockResolvedValue('claude-code-abonnement');
     const r = await POST(req());
-    expect(r.status).toBe(400);
-    expect((await r.json()).error.code).toBe('abonnement_hors_builder');
+    expect([r.status, (await r.json()).error.code]).toEqual([403, 'initiative_utilisateur_requise']);
     expect(m.atelier).not.toHaveBeenCalled();
-    expect(m.fournisseur).not.toHaveBeenCalled();
   });
 
   it('CRM inchangé : son abonnement reste servi par l\'atelier, sous l\'app crm', async () => {

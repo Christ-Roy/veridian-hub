@@ -64,12 +64,12 @@ describe('POST /api/ia/abonnement', () => {
     expect(m.atelier).toHaveBeenCalledWith('/connexion/debut', { hubUserId: ROBERT }, { tenantId: ESPACE });
   });
 
-  it('atelier injoignable (la requête a pu arriver) : 502 nommé, et le journal dit la cause et l\'atelier (jamais un échec muet)', async () => {
+  it('atelier injoignable (la requête a pu arriver) : 503 nommé (jamais 502 : Cloudflare le remplace), et le journal dit la cause et l\'atelier (jamais un échec muet)', async () => {
     m.contexte.mockResolvedValue(contexte(ROBERT));
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     m.atelier.mockRejectedValueOnce(Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNRESET' } }));
     const r = await POST(req({ action: 'debut', tenant_id: ESPACE }));
-    expect(r.status).toBe(502);
+    expect(r.status).toBe(503);
     expect(await r.json()).toEqual({ error: 'atelier_injoignable' });
     expect(m.atelier).toHaveBeenCalledTimes(1);
     const ligne = err.mock.calls.map((c) => String(c[0])).find((l) => l.includes('[ia][atelier] injoignable'));

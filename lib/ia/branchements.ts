@@ -24,7 +24,7 @@ export const estAppChat = (v: unknown): v is (typeof APPS_CHAT)[number] =>
  * fournisseur « Veridian » (/api/ia/v1), et le plugin Assistant 0.2.0 a retiré sa page iframe (23/11). Son
  * interrupteur (APPS_CHAT) reste : le chat natif le lit.
  */
-// Builder n'a pas de fenêtre au Hub : son chat est celui d'Onlook, et son abonnement Claude n'y est pas servi (400 abonnement_hors_builder).
+// Builder n'a pas de fenêtre au Hub : son chat est celui d'Onlook ; son abonnement Claude y est servi par l'atelier, texte seul, à l'initiative de l'utilisateur (30/11).
 export const estAppFenetre = (v: unknown): v is Exclude<(typeof APPS_CHAT)[number], 'crm' | 'builder'> => estAppChat(v) && v !== 'crm' && v !== 'builder';
 
 type Db = Pick<PrismaClient, 'iaBranchement' | 'iaActivation' | 'iaSession'>;

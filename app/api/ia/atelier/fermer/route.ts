@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
   }
   const ferme = await fermerAtelier(espace.tenantId);
   await writeAuditLog(prisma, { action: 'ia.atelier.fermer', actor: c.email, targetType: 'tenant', targetId: espace.tenantId, payload: { ferme, debranche } });
-  if (!debranche && !ferme) return NextResponse.json({ error: 'atelier_injoignable', ferme, debranche }, { status: 502 });
+  // 503, jamais 502 : Cloudflare remplace un 502 de l'origine par sa propre page (le code n'arriverait pas à l'écran).
+  if (!debranche && !ferme) return NextResponse.json({ error: 'atelier_injoignable', ferme, debranche }, { status: 503 });
   return NextResponse.json({ ferme, debranche, tenant_id: espace.tenantId });
 }

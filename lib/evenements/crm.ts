@@ -79,12 +79,12 @@ export const PORTEE_CRM_VISITE = 'crm:visite.ecrire';
  * Les visites d'un lot (§5.26) vers l'outil CRM `app_evenements_visite`, même jeton d'intégration, portée `crm:visite.ecrire` (qui n'ouvre rien
  * d'autre). `kind: 'visite'` : le CRM range une ligne par session chez la personne dont l'adresse est `contact_email`, jamais ne crée.
  */
-export async function ecrireVisites(db: Pick<PrismaClient, 'mcpApp'>, d: { tenantId: string; lotId: string; visites: Record<string, unknown>[] }, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): Promise<{ jti: string; lignes: LignesMail }> {
+export async function ecrireVisites(db: Pick<PrismaClient, 'mcpApp'>, d: { tenantId: string; lotId: string; visites: Record<string, unknown>[] }, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): Promise<{ jti: string; lignes: LignesMail; aLiberer: string[] }> {
   return appelerCrmLignes(db, { tenantId: d.tenantId, app: 'analytics', portee: PORTEE_CRM_VISITE, outil: OUTIL_CRM_VISITE, lotId: d.lotId, args: { kind: 'visite', visites: d.visites } }, env, fetchImpl);
 }
 
 /** Un appel d'outil CRM par lot, signé pour l'intégration de l'organisation ; le CRM doit répondre `ok: true` pour un succès. */
-async function appelerCrmLignes(db: Pick<PrismaClient, 'mcpApp'>, d: { tenantId: string; app: string; portee: string; outil: string; lotId: string; args: Record<string, unknown> }, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch): Promise<{ jti: string; lignes: LignesMail }> {
+async function appelerCrmLignes(db: Pick<PrismaClient, 'mcpApp'>, d: { tenantId: string; app: string; portee: string; outil: string; lotId: string; args: Record<string, unknown> }, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch): Promise<{ jti: string; lignes: LignesMail; aLiberer: string[] }> {
   const cible = await db.mcpApp.findUnique({ where: { appKey: CLE_MCP.crm }, select: { mcpUrl: true, enabled: true } });
   if (!cible?.enabled) throw new Error('target_not_registered');
   const url = adresseAction('crm', cible.mcpUrl);
@@ -100,7 +100,13 @@ async function appelerCrmLignes(db: Pick<PrismaClient, 'mcpApp'>, d: { tenantId:
     const r = String((x as { raison?: unknown } | null)?.raison ?? 'inconnue').replace(/[^\w-]/g, '').slice(0, 40) || 'inconnue';
     return { ...acc, [r]: (acc[r] ?? 0) + 1 };
   }, {});
-  return { jti, lignes: { creees: n(l.creees), avancees: n(l.avancees), ignorees: n(l.ignorees), ...(Object.keys(raisons).length ? { raisons_ignorees: raisons } : {}) } };
+  // Seule `contact_inconnu` peut changer d'issue (une personne ajoutée, un correctif) : ces sessions ne sont pas « faites », un renvoi
+  // les relaie (CRM, 30/11). Les refus de forme sont définitifs, la corbeille est un choix humain ; `session_id` nul : rien.
+  const aLiberer = (Array.isArray(o.ignorees) ? o.ignorees : [])
+    .filter((x) => (x as { raison?: unknown } | null)?.raison === 'contact_inconnu')
+    .map((x) => (x as { session_id?: unknown }).session_id)
+    .filter((x): x is string => typeof x === 'string' && x.length > 0);
+  return { jti, aLiberer, lignes: { creees: n(l.creees), avancees: n(l.avancees), ignorees: n(l.ignorees), ...(Object.keys(raisons).length ? { raisons_ignorees: raisons } : {}) } };
 }
 
 

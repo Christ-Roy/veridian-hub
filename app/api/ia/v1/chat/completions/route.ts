@@ -83,11 +83,8 @@ export async function POST(req: Request) {
   // Refus définitifs en 403/400, jamais 409 : le SDK d'IA de Twenty rejoue 408, 409, 429 et 5xx (3 essais), un refus définitif
   // triplait la charge sur nos plafonds (CRM, 29/11).
   if (!moteur) return refuser(qui, 403, 'pas_de_branchement', "Aucune IA n'est branchée à ce compte Veridian.");
-  // Builder ne sait pas exécuter les outils de son navigateur par l'atelier : son abonnement est refusé, nommé, jamais un 409.
-  if (moteur === 'claude-code-abonnement' && app === 'builder') {
-    return refuser(qui, 400, 'abonnement_hors_builder', "Veridian Builder ne se branche pas sur votre abonnement Claude : ses outils s'exécutent dans votre navigateur. Branchez une clé d'API (OpenAI, Anthropic, Mistral ou OpenRouter) dans Veridian.");
-  }
-  // Abonnement Claude de l'utilisateur : seulement s'il est à l'initiative (cadre de Robert, 29/11). Un appel automatique ou
+  // Abonnement Claude de l'utilisateur, toutes apps (Builder compris depuis le 30/11, Robert : « laisse moi utiliser mon abonnement
+  // claude » ; « par le harnais […] a l'initiative de l'user et jamais en automation ») : seulement s'il est à l'initiative (29/11). Un appel automatique ou
   // sans initiative déclarée passe par une clé d'API, jamais par son abonnement. 403 définitif, jamais 409 (le SDK rejoue).
   if (moteur === 'claude-code-abonnement' && qui.initiative !== 'utilisateur') {
     return refuser(qui, 403, 'initiative_utilisateur_requise', 'Cette action automatique demande une clé d\'API.');

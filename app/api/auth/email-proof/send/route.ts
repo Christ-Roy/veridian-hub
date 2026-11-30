@@ -26,6 +26,6 @@ export async function POST() {
     return NextResponse.json({ ok: true, sent });
   } catch (err) {
     console.error('[email-proof] envoi du lien impossible', err);
-    return NextResponse.json({ error: 'send_failed' }, { status: 502 });
+    return NextResponse.json({ error: 'send_failed' }, { status: 503 });
   }
 }

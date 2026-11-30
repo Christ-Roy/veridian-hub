@@ -69,7 +69,8 @@ export async function POST(req: NextRequest) {
       return null;
     });
   if (!r && aRenaitre) return NextResponse.json({ error: 'atelier_a_renaitre' }, { status: 409 });
-  if (!r) return NextResponse.json({ error: 'atelier_injoignable' }, { status: 502 });
+  // 503, jamais 502 : Cloudflare remplace un 502 de l'origine par sa propre page, et l'écran perdait le code (Robert, 30/11).
+  if (!r) return NextResponse.json({ error: 'atelier_injoignable' }, { status: 503 });
   const j = (await r.json().catch(() => ({}))) as { connecte?: boolean; email?: string | null; abonnement?: string | null; url?: string; error?: string };
 
   // Le branchement n'existe au Hub que si le binaire dit le client connecté ; jamais de jeton ici.
