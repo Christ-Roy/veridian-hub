@@ -6,7 +6,7 @@
  * 3. `prompt=none` avec session : un code, sans écran ;
  * 4. `prompt=none` sans session : `login_required` rendu à l'app, jamais une page de connexion ;
  * 5. `prompt=none` d'un compte non prouvé : `interaction_required` (aucun lien vers une app sans adresse prouvée).
- * La redirection vers l'app est interceptée par le navigateur du cas : l'adresse de retour n'a pas besoin d'exister.
+ * La redirection vers l'app se lit dans les requêtes du navigateur : l'adresse de retour n'a pas besoin d'exister.
  * Épreuve : `SSO_SABOTAGE=oidc-sub` attend un `sub` différent du hub_user_id : le cas doit échouer.
  */
 import { createHash, randomBytes } from 'node:crypto';
@@ -39,17 +39,20 @@ async function autoriser(ctx: BrowserContext, clientId: string, extra: Record<st
     code_challenge_method: 'S256',
     ...extra,
   });
+  // L'interception (`route`) ne voit pas les sauts de redirection : le 303 de /oidc/auth vers l'adresse de retour se lit dans les
+  // événements de requête, qui les voient (30/11 : le cas croyait n'avoir rien reçu alors que la session OIDC était ouverte).
   let recu: URL | null = null;
-  await ctx.route(`${new URL(RETOUR).origin}/**`, (route) => {
-    recu = new URL(route.request().url());
-    return route.fulfill({ status: 200, contentType: 'text/plain', body: 'retour reçu' });
-  });
+  const surRequete = (r: { url: () => string }) => {
+    if (r.url().startsWith(RETOUR)) recu = new URL(r.url());
+  };
+  ctx.on('request', surRequete);
   const page = await ctx.newPage();
   await page.goto(`${ISSUER}/auth?${q}`, { waitUntil: 'domcontentloaded' }).catch(() => undefined);
   await page.waitForURL((u) => u.origin === new URL(RETOUR).origin || /\/login|\/auth\/bounce\/error/.test(u.pathname), { timeout: 30_000 }).catch(() => undefined);
+  for (let i = 0; i < 20 && !recu; i++) await page.waitForTimeout(250);
   const fin = new URL(page.url());
   await page.close();
-  await ctx.unroute(`${new URL(RETOUR).origin}/**`);
+  ctx.off('request', surRequete);
   const r = recu as URL | null;
   if (r && r.searchParams.get('state') !== etat) throw new Error('state rendu différent de celui envoyé');
   return { params: r?.searchParams ?? null, fin, verifieur };
