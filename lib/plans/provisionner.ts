@@ -45,7 +45,7 @@ export type DepsProvision = {
   maintenant?: () => Date;
 };
 
-const APPS_A_ESPACE: readonly PlanApp[] = ['analytics', 'crm', 'academy'];
+const APPS_A_ESPACE: readonly PlanApp[] = ['analytics', 'crm', 'academy', 'builder'];
 
 export async function provisionnerCompteMax(
   db: Db,

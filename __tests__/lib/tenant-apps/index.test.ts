@@ -31,8 +31,8 @@ describe('isGatedAppKey', () => {
     expect(isGatedAppKey('')).toBe(false);
   });
 
-  it('GATED_APP_KEYS contient exactement twenty/analytics/cms/academy', () => {
-    expect([...GATED_APP_KEYS].sort()).toEqual(['academy', 'analytics', 'cms', 'twenty']);
+  it('GATED_APP_KEYS contient exactement twenty/analytics/cms/academy/builder', () => {
+    expect([...GATED_APP_KEYS].sort()).toEqual(['academy', 'analytics', 'builder', 'cms', 'twenty']);
   });
 });
 
@@ -42,26 +42,26 @@ describe('getEnabledGatedApps : ouvert par défaut sauf coupure explicite (29/11
   it('aucune ligne : CRM, Analytics et Academy ouverts ; le CMS (qui s\'éteint) non', async () => {
     const prisma = avec([]);
     const result = await getEnabledGatedApps(prisma, 'uuid-1');
-    expect(Array.from(result).sort()).toEqual(['academy', 'analytics', 'twenty']);
+    expect(Array.from(result).sort()).toEqual(['academy', 'analytics', 'builder', 'twenty']);
     // la requête lit toutes les lignes du compte, coupures comprises
     expect((prisma as any).tenantApp.findMany).toHaveBeenCalledWith({ where: { userId: 'uuid-1' }, select: { appKey: true, enabled: true } });
   });
 
   it('une coupure explicite tient ; le CMS ne s\'ouvre que par une ligne enabled=true', async () => {
     const result = await getEnabledGatedApps(avec([{ appKey: 'academy', enabled: false }, { appKey: 'cms', enabled: true }]), 'uuid-1');
-    expect(Array.from(result).sort()).toEqual(['analytics', 'cms', 'twenty']);
+    expect(Array.from(result).sort()).toEqual(['analytics', 'builder', 'cms', 'twenty']);
   });
 
   it('ajoute ce que son organisation a coché ; une organisation illisible n\'ajoute rien et n\'enlève rien', async () => {
     const p = (organisation: unknown) => ({ tenantApp: { findMany: async () => [{ appKey: 'twenty', enabled: false }, { appKey: 'academy', enabled: false }] }, tenantMember: { findMany: async () => [{ tenantId: 'T' }] }, tenant: { findMany: async () => [{ id: 'T' }] }, organisation }) as never;
-    expect(Array.from(await getEnabledGatedApps(p({ findMany: async () => [{ modules: ['crm'] }] }), 'u')).sort()).toEqual(['analytics', 'twenty']);
-    expect(Array.from(await getEnabledGatedApps(p({ findMany: async () => { throw new Error('x'); } }), 'u'))).toEqual(['analytics']);
+    expect(Array.from(await getEnabledGatedApps(p({ findMany: async () => [{ modules: ['crm'] }] }), 'u')).sort()).toEqual(['analytics', 'builder', 'twenty']);
+    expect(Array.from(await getEnabledGatedApps(p({ findMany: async () => { throw new Error('x'); } }), 'u'))).toEqual(['analytics', 'builder']);
   });
 
   it('ignore les clés inconnues retournées par la DB', async () => {
     const result = await getEnabledGatedApps(avec([{ appKey: 'legacy-garbage', enabled: true }]), 'uuid-1');
     expect(result.has('legacy-garbage' as never)).toBe(false);
-    expect(result.size).toBe(3);
+    expect(result.size).toBe(4);
   });
 
   it('fail-safe : Set vide sur erreur DB (jamais de fuite d\'app)', async () => {

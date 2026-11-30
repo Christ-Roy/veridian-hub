@@ -61,6 +61,9 @@ export default async function DashboardPage({
   // Academy est réservée : sa tuile n'existe que pour un compte activé (Robert seul, 22/11).
   const academyUrl = process.env.ACADEMY_API_URL;
   const isAcademyEnabled = etatReserve.academy;
+  // Builder : sa tuile n'existe que branché (BUILDER_API_URL et secret posés) et ouvert au compte.
+  const builderUrl = process.env.BUILDER_API_URL;
+  const isBuilderEnabled = etatReserve.builder;
 
   // Un salarié, sans espace à lui : les apps de son organisation, aucun essai à démarrer.
   const organisations = await organisationsSeules(prisma, userUuid(user)).catch(() => []);
@@ -267,6 +270,20 @@ export default async function DashboardPage({
                 'Leçons courtes et pratiques',
                 'Suivi de votre progression',
                 'Accès MCP pour votre assistant IA',
+              ]}
+            />
+          )}
+          {isBuilderEnabled && builderUrl && (
+            <ServiceCard
+              name="Veridian Builder"
+              description="Vos sites et applications, construits avec votre assistant IA."
+              url={builderUrl}
+              icon="LayoutDashboard"
+              appKey="builder"
+              badge="BETA"
+              features={[
+                'Édition visuelle de votre site',
+                'Assistant IA branché à vos outils',
               ]}
             />
           )}

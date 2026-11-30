@@ -384,6 +384,8 @@ VAULT_ENC_KEY={{ .VAULT_ENC_KEY }}
 # la TÂCHE hub : ni les ateliers ni le moteur des programmes ne peuvent la lire.
 {{ with nomadVar "nomad/jobs/hub/stack/hub" }}HUB_INVITATION_SECRET_NOTIFUSE={{ .HUB_INVITATION_SECRET_NOTIFUSE }}{{ end }}
 {{ with .ACADEMY_HUB_API_SECRET }}ACADEMY_HUB_API_SECRET={{ .Value }}{{ end }}
+{{ with .BUILDER_API_URL }}BUILDER_API_URL={{ .Value }}{{ end }}
+{{ with .BUILDER_HUB_API_SECRET }}BUILDER_HUB_API_SECRET={{ .Value }}{{ end }}
 {{ with .ATELIER_SECRET }}ATELIER_SECRET={{ .Value }}{{ end }}
 SESSION_HINT_SECRET={{ .SESSION_HINT_SECRET }}
 GOOGLE_OAUTH_CLIENT_ID={{ .GOOGLE_OAUTH_CLIENT_ID }}
@@ -418,6 +420,9 @@ NEXT_PUBLIC_GTM_ID={{ .GTM_ID_APP_VERIDIAN }}
 {{/* Fournisseur « Veridian » du chat natif de Twenty : Variable partagée avec le CRM (infra, ACL lecture hub/crm). */}}
 {{ with nomadVar "veridian/ia-identite" }}IA_IDENTITE_SECRET={{ .secret }}
 IA_FOURNISSEUR_CLE={{ .cle_instance }}{{ end }}
+{{/* Même fournisseur, pour Veridian Builder (émetteur veridian-builder) : clés optionnelles de nomad/jobs/hub, absentes = refusé. */}}
+{{ with .IA_FOURNISSEUR_CLE_BUILDER }}IA_FOURNISSEUR_CLE_BUILDER={{ .Value }}{{ end }}
+{{ with .IA_IDENTITE_SECRET_BUILDER }}IA_IDENTITE_SECRET_BUILDER={{ .Value }}{{ end }}
 EOH
       }
       # Ateliers par tenant (décision A) : « hub-atelier-<t8> http://adresse:port » par ligne, relu à chaque appel

@@ -21,8 +21,8 @@ describe('provisionnerCompteMax', () => {
     expect(t.userId).toBe(COMPTE.hubUserId);
     expect(t.metadata).toMatchObject({ plan_offert: 'provisionne_max', provisionne: { origine: 'cli', par: 'token:ADMIN_SECRET', le: '2026-11-29T10:00:00.000Z' }, notifuse_plan_source: 'provisionne_max' });
     expect([t.notifusePlan, t.prospectionPlan]).toEqual(['enterprise', 'enterprise']);
-    expect(db.lignes.filter((l) => l.enabled).map((l) => l.appKey).sort()).toEqual(['academy', 'analytics', 'twenty']);
-    expect(r.plans).toEqual({ notifuse: 'a_la_creation', prospection: 'a_la_creation', analytics: 'a_la_creation', crm: 'a_la_creation', academy: 'a_la_creation' });
+    expect(db.lignes.filter((l) => l.enabled).map((l) => l.appKey).sort()).toEqual(['academy', 'analytics', 'builder', 'twenty']);
+    expect(r.plans).toEqual({ notifuse: 'a_la_creation', prospection: 'a_la_creation', analytics: 'a_la_creation', crm: 'a_la_creation', academy: 'a_la_creation', builder: 'a_la_creation' });
     // L'espace qui naîtra ensuite prend le plan offert :
     const { choisirPlanInitial } = await import('@/lib/plans/app-plan');
     expect(choisirPlanInitial(t.metadata, 'academy')).toEqual({ plan: 'entreprise', planSource: 'grant_manual' });
@@ -44,7 +44,7 @@ describe('provisionnerCompteMax', () => {
       'crm:enterprise:grant_manual',
       'academy:entreprise:grant_manual',
     ]);
-    expect(r.apps).toEqual({ twenty: 'deja', analytics: 'coupee', academy: 'pose' });
+    expect(r.apps).toEqual({ twenty: 'deja', analytics: 'coupee', academy: 'pose', builder: 'pose' });
     expect(db.lignes.find((l) => l.appKey === 'analytics')?.enabled).toBe(false);
     expect(r.plans.analytics).toBe('a_la_creation');
   });

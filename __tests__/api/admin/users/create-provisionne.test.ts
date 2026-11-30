@@ -37,10 +37,10 @@ describe('POST /api/admin/users/create : compte provisionné', () => {
     const res = await poster({ email: 'client@exemple.fr', name: 'Client' });
     expect(res.status).toBe(200);
     const json = await res.json();
-    expect(json.provisionne).toMatchObject({ plan: 'provisionne_max', origine: 'cli', apps: { twenty: 'pose', analytics: 'pose', academy: 'pose' } });
+    expect(json.provisionne).toMatchObject({ plan: 'provisionne_max', origine: 'cli', apps: { twenty: 'pose', analytics: 'pose', academy: 'pose', builder: 'pose' } });
     const db = m.db as ReturnType<typeof fausseBase>;
     expect(db.tenants[0].metadata).toMatchObject({ plan_offert: 'provisionne_max', provisionne: { origine: 'cli' } });
-    expect(db.lignes.filter((l) => l.enabled).map((l) => l.appKey).sort()).toEqual(['academy', 'analytics', 'twenty']);
+    expect(db.lignes.filter((l) => l.enabled).map((l) => l.appKey).sort()).toEqual(['academy', 'analytics', 'builder', 'twenty']);
     expect(m.audit.mock.calls[0][1].payload.provisionne).toMatchObject({ plan: 'provisionne_max', origine: 'cli' });
   });
 

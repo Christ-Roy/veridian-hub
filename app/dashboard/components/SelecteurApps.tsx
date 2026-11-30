@@ -8,7 +8,7 @@ import { AppIdentity, type AppKey } from './AppIdentity';
 
 export type AppDuSelecteur = { cle: string; nom: string; href: string };
 
-const IDENTITE: Record<string, AppKey> = { notifuse: 'mail', crm: 'crm', prospection: 'prospection', analytics: 'analytics', cms: 'cms', academy: 'academy' };
+const IDENTITE: Record<string, AppKey> = { notifuse: 'mail', crm: 'crm', prospection: 'prospection', analytics: 'analytics', cms: 'cms', academy: 'academy', builder: 'builder' };
 
 const LIEN =
   'flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';

@@ -14,11 +14,11 @@ import type { PrismaClient } from '@prisma/client';
 import { appsParOrganisation } from './organisation';
 
 /** Apps gérées par le système d'activation par compte. */
-export const GATED_APP_KEYS = ['twenty', 'analytics', 'cms', 'academy'] as const;
+export const GATED_APP_KEYS = ['twenty', 'analytics', 'cms', 'academy', 'builder'] as const;
 export type GatedAppKey = (typeof GATED_APP_KEYS)[number];
 
 /** Ouvertes à tout compte sans ligne (29/11). Le CMS n'y est pas : il s'éteint. */
-export const OUVERTES_PAR_DEFAUT: readonly string[] = ['twenty', 'analytics', 'academy'];
+export const OUVERTES_PAR_DEFAUT: readonly string[] = ['twenty', 'analytics', 'academy', 'builder'];
 
 /**
  * Parmi `cles`, celles qui sont ouvertes à ce compte, d'après ses lignes : une ligne `enabled=true` ouvre, `enabled=false` coupe,

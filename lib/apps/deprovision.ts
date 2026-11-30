@@ -37,7 +37,7 @@ export type TenantADeprovisionner = {
   metadata: unknown;
 };
 
-export type IssueApp = { app: 'prospection' | 'notifuse' | 'crm' | 'academy' | 'analytics' | 'atelier'; cible: string; ok: boolean; detail: string };
+export type IssueApp = { app: 'prospection' | 'notifuse' | 'crm' | 'academy' | 'analytics' | 'builder' | 'atelier'; cible: string; ok: boolean; detail: string };
 
 /** L'atelier Claude d'un espace, vu de la déprovision (injectable pour les tests). */
 export type AtelierDeprovision = {
@@ -67,7 +67,7 @@ function message(err: unknown): string {
 }
 
 /** Retire l'espace d'une app à espace par organisation (CRM, Academy, Analytics) : `DELETE /api/tenants/:id`. */
-async function supprimerEspace(app: 'crm' | 'academy' | 'analytics', hubTenantId: string, deps: Deps): Promise<{ ok: boolean; detail: string }> {
+async function supprimerEspace(app: 'crm' | 'academy' | 'analytics' | 'builder', hubTenantId: string, deps: Deps): Promise<{ ok: boolean; detail: string }> {
   const config = resolveAppConfig(app, deps.env ?? process.env);
   if (!config) return { ok: false, detail: `${app}_not_configured` };
   const cible = `${config.apiUrl}/api/tenants/${encodeURIComponent(hubTenantId)}`;
@@ -142,7 +142,7 @@ export async function deprovisionnerCompte(
 
   for (const t of compte.tenants) {
     const meta = t.metadata && typeof t.metadata === 'object' ? (t.metadata as Record<string, unknown>) : {};
-    for (const app of ['crm', 'academy', 'analytics'] as const) {
+    for (const app of ['crm', 'academy', 'analytics', 'builder'] as const) {
       // Analytics crée aussi l'organisation à la première entrée par le rebond, sans que le Hub la note (27/11 : un compte du cas 56
       // supprimé sans appel). Sa route est idempotente (404 = absent) : appelée pour chaque organisation dès qu'Analytics est configuré.
       const toujours = app === 'analytics' && resolveAppConfig('analytics', env) !== null;

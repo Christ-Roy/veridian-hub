@@ -80,6 +80,7 @@ describe('seules les apps déclarées sont des cibles', () => {
       'academy',
       'analytics',
       'analytics-rybbit',
+      'builder',
       'cms',
       'crm',
       'notifuse',

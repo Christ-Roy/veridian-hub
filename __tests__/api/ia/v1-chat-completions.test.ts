@@ -52,7 +52,7 @@ const req = (corps: unknown = { model: 'veridian-auto', stream: true, messages: 
 
 beforeEach(() => {
   vi.clearAllMocks();
-  m.qui.mockResolvedValue({ workspaceId: WS, hubUserId: 'robert', fil: 'f1' });
+  m.qui.mockResolvedValue({ app: 'crm', workspaceId: WS, hubUserId: 'robert', fil: 'f1' });
   m.user.mockResolvedValue({ email: 'r@veridian.site', emailVerified: new Date() });
   m.espace.mockResolvedValue({ id: 't1', slug: 'r', workspaceId: WS });
   m.active.mockResolvedValue(true);
@@ -226,5 +226,44 @@ describe('moteurs', () => {
       expect((await r.json()).error.code).toBe('modele_hors_branchement');
       expect(m.fournisseur).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('Veridian Builder : même relais, sous son émetteur', () => {
+  const builder = () => m.qui.mockResolvedValue({ app: 'builder', workspaceId: WS, hubUserId: 'robert', fil: 'f1' });
+
+  it('l\'espace, le triplet et l\'audit sont ceux de builder, jamais du CRM', async () => {
+    builder();
+    await (await POST(req())).text();
+    expect(m.espace).toHaveBeenCalledWith('robert', null, expect.anything(), { app: 'builder', workspaceId: WS });
+    expect(m.active).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ app: 'builder', tenantId: 't1' }));
+    expect(m.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ payload: expect.objectContaining({ app: 'builder' }) }));
+  });
+
+  it('clé API : relais normal, le fournisseur est appelé', async () => {
+    builder();
+    const r = await POST(req());
+    expect(r.status).toBe(200);
+    await r.text();
+    expect(m.fournisseur).toHaveBeenCalledTimes(1);
+  });
+
+  it('abonnement Claude : 400 abonnement_hors_builder nommé, ni atelier ni fournisseur, jamais un 409', async () => {
+    builder();
+    m.moteur.mockResolvedValue('claude-code-abonnement');
+    const r = await POST(req());
+    expect(r.status).toBe(400);
+    expect((await r.json()).error.code).toBe('abonnement_hors_builder');
+    expect(m.atelier).not.toHaveBeenCalled();
+    expect(m.fournisseur).not.toHaveBeenCalled();
+  });
+
+  it('CRM inchangé : son abonnement reste servi par l\'atelier, sous l\'app crm', async () => {
+    m.moteur.mockResolvedValue('claude-code-abonnement');
+    m.atelier.mockResolvedValue(new Response('data: {"type":"fin"}\n'));
+    const r = await POST(req());
+    expect(r.status).toBe(200);
+    expect(m.espace).toHaveBeenCalledWith('robert', null, expect.anything(), { app: 'crm', workspaceId: WS });
+    expect(m.atelier).toHaveBeenCalled();
   });
 });

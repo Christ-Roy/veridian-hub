@@ -36,11 +36,12 @@ export const PROJECTION_PROVISIONNE_MAX = {
   analytics: 'enterprise',
   crm: 'enterprise',
   academy: 'entreprise',
+  builder: 'enterprise',
 } as const;
 export type AppProjetee = keyof typeof PROJECTION_PROVISIONNE_MAX;
 
 /** Les apps réservées (`tenant_apps`) qu'un compte provisionné a cochées d'office. Le CMS s'éteint : jamais coché. */
-export const APPS_COCHEES_PROVISIONNE = ['twenty', 'analytics', 'academy'] as const;
+export const APPS_COCHEES_PROVISIONNE = ['twenty', 'analytics', 'academy', 'builder'] as const;
 
 /** Toutes les apps qu'une invitation d'un compte provisionné ouvre (le CMS s'éteint). */
 export const APPS_INVITATION_PROVISIONNE = ['hub', 'notifuse', 'prospection', 'analytics', 'crm'] as const;

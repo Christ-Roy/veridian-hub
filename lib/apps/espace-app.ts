@@ -5,7 +5,7 @@
  * Aucun mot de passe ni jeton de l'app n'est gardé ici : l'utilisateur entre ensuite par le rebond
  * `issue-magic-link`. Idempotent côté app : un second appel pour le même tenant répond `created: false`.
  *
- * Deux apps suivent ce contrat : le CRM (Twenty) et Academy. Une troisième s'ajoute à `ESPACE_APPS`,
+ * Trois apps suivent ce contrat : le CRM (Twenty), Academy et Veridian Builder. Une troisième s'ajoute à `ESPACE_APPS`,
  * pas en recopiant ce fichier.
  */
 import type { PrismaClient } from '@prisma/client';
@@ -39,6 +39,8 @@ export const ESPACE_APPS = {
   // Création d'un espace Twenty : 12 s au calme, plus de 2 min sur nœud chargé. Nom limité à 32.
   crm: { app: 'crm', appKey: 'twenty', nameMax: 32, timeoutMs: 240_000 },
   academy: { app: 'academy', appKey: 'academy', nameMax: 64, timeoutMs: 30_000 },
+  // Veridian Builder : même contrat que Academy (provision, update-plan, suppression). Inactif sans BUILDER_API_URL et BUILDER_HUB_API_SECRET.
+  builder: { app: 'builder', appKey: 'builder', nameMax: 64, timeoutMs: 30_000 },
 } as const satisfies Record<string, EspaceAppConfig>;
 
 export interface EspaceProvisionInput {

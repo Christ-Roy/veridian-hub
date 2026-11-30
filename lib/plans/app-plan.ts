@@ -26,7 +26,7 @@ export const PLAN_APPS = ['analytics', 'crm'] as const;
  * Toutes les apps dont le Hub pose le plan (`hub plan --app <app>`). Academy a sa propre grille et
  * ne suit ni Stripe ni l'essai : ses plans se posent à la main (demande de Robert du 22/11).
  */
-export const PLANNED_APPS = ['analytics', 'crm', 'academy'] as const;
+export const PLANNED_APPS = ['analytics', 'crm', 'academy', 'builder'] as const;
 export type PlanApp = (typeof PLANNED_APPS)[number];
 
 export const CANONICAL_PLANS = ['free', 'pro', 'business', 'enterprise'] as const;
@@ -39,6 +39,8 @@ export const APP_PLAN_GRIDS: Record<PlanApp, readonly string[]> = {
   analytics: CANONICAL_PLANS,
   crm: CANONICAL_PLANS,
   academy: ACADEMY_PLANS,
+  // Builder : grille canonique (free, pro, business, enterprise), posée par le Hub comme Academy (hub plan --app builder).
+  builder: CANONICAL_PLANS,
 };
 
 /** Le plan fait-il partie de la grille de cette app ? */

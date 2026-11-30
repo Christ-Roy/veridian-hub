@@ -11,9 +11,9 @@ import { discoverAppForEmail, readAppSecret, readAppUrl } from '@/lib/sync/disco
 import type { SyncApp, TenantSnapshot } from '@/lib/sync/types';
 import { getEnabledGatedApps } from '@/lib/tenant-apps';
 
-export const APPS_ECRAN = ['hub', 'notifuse', 'prospection', 'crm', 'analytics', 'academy'] as const;
+export const APPS_ECRAN = ['hub', 'notifuse', 'prospection', 'crm', 'analytics', 'academy', 'builder'] as const;
 export type AppEcran = (typeof APPS_ECRAN)[number];
-export const LIBELLES: Record<AppEcran, string> = { hub: 'Hub', notifuse: 'Mail', prospection: 'Prospection', crm: 'CRM', analytics: 'Analytics', academy: 'Academy' };
+export const LIBELLES: Record<AppEcran, string> = { hub: 'Hub', notifuse: 'Mail', prospection: 'Prospection', crm: 'CRM', analytics: 'Analytics', academy: 'Academy', builder: 'Veridian Builder' };
 
 /** Le chemin à ouvrir une fois la session empruntée posée. `null` : l'app n'est pas branchée dans cet environnement. */
 export function entreeDe(app: AppEcran, env: NodeJS.ProcessEnv = process.env): string | null {

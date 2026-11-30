@@ -27,7 +27,7 @@ import { MonIa } from './MonIa';
 
 export const dynamic = 'force-dynamic';
 
-const NOMS_APPS: Record<string, string> = { crm: 'Le CRM', twenty: 'Le CRM', academy: 'Academy', notifuse: 'Mail', prospection: 'Atlas', analytics: 'Analytics' };
+const NOMS_APPS: Record<string, string> = { crm: 'Le CRM', twenty: 'Le CRM', academy: 'Academy', builder: 'Veridian Builder', notifuse: 'Mail', prospection: 'Atlas', analytics: 'Analytics' };
 
 type Params = { connecter?: string | string[]; app?: string | string[]; retour?: string | string[]; cle?: string | string[] };
 const un = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -61,6 +61,7 @@ export default async function AssistantsIaPage(props: { searchParams: Promise<Pa
     .map((t) => t.id);
   const espacesParApp: Record<string, string[]> = {};
   if (ouvertes.has('academy')) espacesParApp.academy = espaces.map((e) => e.id);
+  if (ouvertes.has('builder')) espacesParApp.builder = espaces.map((e) => e.id);
   if (ouvertes.has('twenty') && avecCrm.length) espacesParApp.crm = avecCrm;
   const apps = Object.keys(espacesParApp);
   // « Connecter Claude » : l'atelier de l'espace (un par tenant) naît du clic de l'utilisateur, plus de liste à la main.

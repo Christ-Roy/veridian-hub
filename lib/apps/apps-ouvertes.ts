@@ -6,7 +6,7 @@
 import { idEspaceMeta } from '@/lib/apps/espace-note';
 import { lienApp } from '@/lib/apps/lien-app';
 
-export type CleApp = 'prospection' | 'notifuse' | 'analytics' | 'cms' | 'crm' | 'academy';
+export type CleApp = 'prospection' | 'notifuse' | 'analytics' | 'cms' | 'crm' | 'academy' | 'builder';
 
 export type TenantApps = {
   prospectionProvisionedAt?: Date | string | null;
@@ -58,6 +58,8 @@ export function etatApps({ tenant, activees, sitesAnalytics = 0, env = process.e
     crm: !!env.CRM_API_URL,
     // Academy : ouverte au compte (défaut, 29/11) ET branchée ; une coupure explicite la retire.
     academy: activees.has('academy') && !!env.ACADEMY_API_URL,
+    // Builder : ouvert au compte (défaut) ET branché (URL et secret HMAC posés) ; sans l'une des deux, il reste inactif.
+    builder: activees.has('builder') && !!env.BUILDER_API_URL && !!env.BUILDER_HUB_API_SECRET,
   };
 }
 
@@ -70,8 +72,9 @@ const NOMS: Record<CleApp, string> = {
   cms: 'CMS',
   crm: 'CRM',
   academy: 'Academy',
+  builder: 'Veridian Builder',
 };
-const ORDRE: CleApp[] = ['prospection', 'notifuse', 'analytics', 'cms', 'crm', 'academy'];
+const ORDRE: CleApp[] = ['prospection', 'notifuse', 'analytics', 'cms', 'crm', 'academy', 'builder'];
 
 /**
  * Les apps ouvertes avec leur lien. CRM, Mail, Prospection, Academy : le rebond signé (`lienApp`), jamais un jeton.

@@ -36,7 +36,7 @@ describe('appsParOrganisation', () => {
   });
   it('les tuiles le lisent : l\'organisation rouvre le CRM qu\'un compte a coupé pour lui, sans rouvrir Academy ni Analytics', async () => {
     // Depuis le 29/11 (VER-279) tout est ouvert par défaut : on coupe tout pour lire la seule part de l'organisation.
-    db.tenantApp = { findMany: async () => ['twenty', 'analytics', 'academy', 'cms'].map((appKey) => ({ appKey, enabled: false })) };
+    db.tenantApp = { findMany: async () => ['twenty', 'analytics', 'academy', 'builder', 'cms'].map((appKey) => ({ appKey, enabled: false })) };
     expect(Array.from(await getEnabledGatedApps(db, 'm'))).toEqual(['twenty']);
     expect(Array.from(await getEnabledGatedApps(db, 'etranger'))).toEqual([]);
   });

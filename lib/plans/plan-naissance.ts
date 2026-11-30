@@ -8,7 +8,7 @@
 import { readAppPlan, setAppPlan } from '@/lib/plans/app-plan';
 import { estProvisionneMax, planProvisionne } from '@/lib/plans/provisionne';
 
-export type AppAEspace = 'analytics' | 'crm' | 'academy';
+export type AppAEspace = 'analytics' | 'crm' | 'academy' | 'builder';
 export type IssueNaissance = 'pose' | 'deja' | 'non_concerne' | `refus: ${string}`;
 
 type PlanDb = Parameters<typeof setAppPlan>[0];

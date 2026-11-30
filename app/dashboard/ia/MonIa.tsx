@@ -21,6 +21,7 @@ const FOURNISSEURS = [
 const APPS = [
   { cle: 'academy', nom: 'Academy' },
   { cle: 'crm', nom: 'CRM' },
+  { cle: 'builder', nom: 'Veridian Builder' },
 ];
 
 export function MonIa(props: { branchements: Branchement[]; espaces: Espace[]; activations: Activation[]; apps: string[]; espacesParApp?: Record<string, string[]> }) {

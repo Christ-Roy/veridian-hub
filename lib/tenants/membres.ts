@@ -73,8 +73,8 @@ export class RefusMembre extends Error {
 }
 
 /** Routes par app (lues dans leur code le 24/11). Absent : l'app ne sait pas le faire, et c'est dit. */
-const RETRAIT: Partial<Record<SyncApp, true>> = { notifuse: true, prospection: true, crm: true, academy: true, analytics: true };
-const SUSPENSION: Partial<Record<SyncApp, true>> = { notifuse: true, prospection: true, academy: true, crm: true, analytics: true };
+const RETRAIT: Partial<Record<SyncApp, true>> = { notifuse: true, prospection: true, crm: true, academy: true, analytics: true, builder: true };
+const SUSPENSION: Partial<Record<SyncApp, true>> = { notifuse: true, prospection: true, academy: true, crm: true, analytics: true, builder: true };
 /** Ce qu'un refus veut dire, en clair ; un code inconnu est rendu tel quel, jamais avalé. */
 const DIT: Record<string, string> = {
   not_suspended_by_hub: 'fermé par un autre chemin que le Hub : pas repris, à rouvrir dans l\'app',
@@ -148,7 +148,7 @@ async function espacesChez(app: SyncApp, t: Tenant, email: string, hubUserId: st
 }
 
 /** L'identifiant que l'app attend dans son chemin : son espace, son tenant, ou le tenant Hub. */
-const cible = (app: SyncApp, t: Tenant, s: TenantSnapshot): string => (app === 'crm' || app === 'academy' ? t.id : app === 'prospection' ? (s.tenantId ?? s.workspaceId) : s.workspaceId);
+const cible = (app: SyncApp, t: Tenant, s: TenantSnapshot): string => (app === 'crm' || app === 'academy' || app === 'builder' ? t.id : app === 'prospection' ? (s.tenantId ?? s.workspaceId) : s.workspaceId);
 
 /** Décocher une app réservée (lib/organisations/decocher.ts) : le même retrait, d'une seule app ; l'appartenance au Hub ne bouge pas. */
 export const retirerDeLApp = (app: SyncApp, t: Tenant, email: string, hubUserId: string, deps: Deps = {}): Promise<IssueApp> => retirerChez(app, t, email, hubUserId, 'admin_action', deps);

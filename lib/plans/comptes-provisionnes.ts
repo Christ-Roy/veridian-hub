@@ -43,7 +43,7 @@ export type Lectures = {
   subs: Array<{ userId: string; status: string }>;
 };
 
-const APPS_META: readonly PlanApp[] = ['analytics', 'crm', 'academy'];
+const APPS_META: readonly PlanApp[] = ['analytics', 'crm', 'academy', 'builder'];
 const asMeta = (m: unknown): Record<string, unknown> => (m && typeof m === 'object' && !Array.isArray(m) ? (m as Record<string, unknown>) : {});
 
 /** Plan offert du Hub : la marque d'abord, puis les sources offertes d'avant (Notifuse). */

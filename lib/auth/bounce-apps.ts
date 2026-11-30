@@ -145,6 +145,11 @@ const APP_ENV_MAP: Record<
     urlVar: 'ACADEMY_API_URL',
     secretVar: 'ACADEMY_HUB_API_SECRET',
   },
+  // Veridian Builder (fork d'Onlook, builder.app.veridian.site), même contrat que le CRM. Inactive tant que l'une des deux variables manque.
+  builder: {
+    urlVar: 'BUILDER_API_URL',
+    secretVar: 'BUILDER_HUB_API_SECRET',
+  },
 };
 
 /**

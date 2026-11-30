@@ -34,15 +34,15 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 180;
 
 const TAILLE_MAX = 1_000_000;
-const APP = 'crm';
 
+/** Refus nommé, audité sous l'app qui appelle (CRM ou Builder) ; `app` absent si la clé d'instance n'a désigné personne. */
 async function refuser(qui: Partial<Identite> | null, statut: number, code: string, message: string) {
   await writeAuditLog(prisma, {
     action: 'ia.refus',
-    actor: 'crm:fournisseur',
+    actor: `${qui?.app ?? 'ia'}:fournisseur`,
     targetType: 'ia_chat',
     targetId: qui?.hubUserId ?? 'inconnu',
-    payload: { app: APP, raison: code, workspace_id: qui?.workspaceId ?? null },
+    payload: { app: qui?.app ?? null, raison: code, workspace_id: qui?.workspaceId ?? null },
   }).catch(() => {});
   return erreurOpenAI(statut, code, message);
 }
@@ -51,10 +51,12 @@ export async function POST(req: Request) {
   const qui = await verifierAppel(req.headers, (jti, finMs) => consommerJtiIa(prisma, jti, finMs));
   if ('refus' in qui) {
     if (qui.refus === 'agent_sans_membre') {
-      return refuser(null, 403, qui.refus, "L'Assistant Veridian répond à un membre : un agent sans utilisateur n'a pas d'IA branchée.");
+      return refuser({ app: qui.app }, 403, qui.refus, "L'Assistant Veridian répond à un membre : un agent sans utilisateur n'a pas d'IA branchée.");
     }
-    return refuser(null, qui.refus === 'fournisseur_non_configure' ? 503 : 401, qui.refus, 'Authentification refusée.');
+    return refuser({ app: qui.app }, qui.refus === 'fournisseur_non_configure' ? 503 : 401, qui.refus, 'Authentification refusée.');
   }
+  // L'app de l'émetteur (CRM ou Builder) : audit, espace, triplet et session en dépendent.
+  const { app } = qui;
   const brut = await req.text();
   if (brut.length > TAILLE_MAX) return erreurOpenAI(413, 'trop_gros', 'Requête trop volumineuse.');
   const corps = (() => {
@@ -68,9 +70,9 @@ export async function POST(req: Request) {
 
   const user = await prisma.user.findFirst({ where: { supabaseUserId: qui.hubUserId }, select: { email: true, emailVerified: true } });
   if (!user?.email || !user.emailVerified) return refuser(qui, 403, 'adresse_non_prouvee', "Ce compte n'a pas d'adresse prouvée.");
-  const espace = await espaceDe(qui.hubUserId, null, { par: 'personne' }, { app: APP, workspaceId: qui.workspaceId });
+  const espace = await espaceDe(qui.hubUserId, null, { par: 'personne' }, { app, workspaceId: qui.workspaceId });
   if (!espace) return refuser(qui, 403, 'espace_etranger', "Cet espace n'appartient pas à ce membre.");
-  const triplet = { hubUserId: qui.hubUserId, app: APP, tenantId: espace.id };
+  const triplet = { hubUserId: qui.hubUserId, app, tenantId: espace.id };
   if (!(await estActive(prisma, triplet))) return refuser(qui, 403, 'chat_desactive', "L'assistant est éteint pour cette app.");
   for (const [lim, nom] of [[parMinute, 'minute'], [parJour, 'jour']] as const) {
     if (!(await lim.enforce(qui.hubUserId)).ok) return refuser(qui, 429, `plafond_${nom}`, 'Trop de questions en peu de temps.');
@@ -81,6 +83,10 @@ export async function POST(req: Request) {
   // Refus définitifs en 403/400, jamais 409 : le SDK d'IA de Twenty rejoue 408, 409, 429 et 5xx (3 essais), un refus définitif
   // triplait la charge sur nos plafonds (CRM, 29/11).
   if (!moteur) return refuser(qui, 403, 'pas_de_branchement', "Aucune IA n'est branchée à ce compte Veridian.");
+  // Builder ne sait pas exécuter les outils de son navigateur par l'atelier : son abonnement est refusé, nommé, jamais un 409.
+  if (moteur === 'claude-code-abonnement' && app === 'builder') {
+    return refuser(qui, 400, 'abonnement_hors_builder', "Veridian Builder ne se branche pas sur votre abonnement Claude : ses outils s'exécutent dans votre navigateur. Branchez une clé d'API (OpenAI, Anthropic, Mistral ou OpenRouter) dans Veridian.");
+  }
   if (moteur === 'claude-code-abonnement' && !(await atelierOuvertPourTenant(prisma as never, espace.id))) {
     return refuser(qui, 403, 'abonnement_ferme', "L'abonnement n'est pas ouvert pour cet espace.");
   }
@@ -93,7 +99,7 @@ export async function POST(req: Request) {
       actor: user.email,
       targetType: 'ia_chat',
       targetId: qui.hubUserId,
-      payload: { app: APP, tenant_id: espace.id, fil: qui.fil, session: empreinteSession(session.id), moteur, ...payload },
+      payload: { app, tenant_id: espace.id, fil: qui.fil, session: empreinteSession(session.id), moteur, ...payload },
     }).catch(() => {});
 
   // Relais clé API : les outils de Twenty passent tels quels. `bascule` : l'atelier était injoignable, cette question passe par la clé.

@@ -36,7 +36,7 @@ describe('curieux : inscription publique, tout ouvert, freemium', () => {
     const { id } = await res.json();
 
     const ouvertes = await getEnabledGatedApps({ tenantApp: { findMany: async () => [] } } as never, id);
-    expect(Array.from(ouvertes).sort()).toEqual(['academy', 'analytics', 'twenty']);
+    expect(Array.from(ouvertes).sort()).toEqual(['academy', 'analytics', 'builder', 'twenty']);
     const etat = etatApps({ tenant: null, activees: ouvertes, env: { CRM_API_URL: 'https://crm', ACADEMY_API_URL: 'https://academy' } as never });
     expect([etat.crm, etat.academy, etat.analytics, etat.cms]).toEqual([true, true, true, false]);
     expect(connecteursOuverts(id, {} as never), 'connexions extérieures ouvertes sans réglage').toBe(true);

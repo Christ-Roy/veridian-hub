@@ -18,7 +18,7 @@ export const APPS_PAR_ADRESSE: readonly SyncApp[] = ['academy'];
 export type RefusApp = 'app_par_adresse' | 'app_non_reliee' | 'app_indisponible';
 export type Arret = { refus: RefusApp; apps: SyncApp[] };
 
-const NOM: Record<SyncApp, string> = { notifuse: 'Mail', crm: 'le CRM', academy: 'Academy', prospection: 'Atlas', analytics: 'Analytics' };
+const NOM: Record<SyncApp, string> = { notifuse: 'Mail', crm: 'le CRM', academy: 'Academy', prospection: 'Atlas', analytics: 'Analytics', builder: 'Veridian Builder' };
 
 /** Ce que la personne lit : pourquoi, et que rien n'a changé. */
 export function direArret(a: Arret): string {

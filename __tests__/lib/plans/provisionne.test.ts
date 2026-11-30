@@ -36,7 +36,7 @@ describe('origineDe : le CLI se reconnaît à son User-Agent, le reste est « ad
 
 describe('la marque et sa projection', () => {
   it('projection : enterprise partout, entreprise chez Academy, toujours dans la grille de l\'app', () => {
-    expect(PROJECTION_PROVISIONNE_MAX).toEqual({ notifuse: 'enterprise', prospection: 'enterprise', analytics: 'enterprise', crm: 'enterprise', academy: 'entreprise' });
+    expect(PROJECTION_PROVISIONNE_MAX).toEqual({ notifuse: 'enterprise', prospection: 'enterprise', analytics: 'enterprise', crm: 'enterprise', academy: 'entreprise', builder: 'enterprise' });
     expect(isAppPlan('analytics', PROJECTION_PROVISIONNE_MAX.analytics)).toBe(true);
     expect(isAppPlan('crm', PROJECTION_PROVISIONNE_MAX.crm)).toBe(true);
     expect(isAppPlan('academy', PROJECTION_PROVISIONNE_MAX.academy)).toBe(true);

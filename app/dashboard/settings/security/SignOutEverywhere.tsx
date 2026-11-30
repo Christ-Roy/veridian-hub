@@ -26,6 +26,7 @@ const NOMS_OUTILS: Record<string, string> = {
   analytics: 'Analytics',
   prospection: 'Prospection',
   academy: 'Academy',
+  builder: 'Veridian Builder',
   cms: 'CMS',
   oidc: 'les applications connectées par Veridian',
 };
