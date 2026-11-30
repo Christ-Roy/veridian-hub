@@ -411,9 +411,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 20
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10
+      # L'auto-installateur de pnpm/action-setup sort en 127 sur nos runners (30/11) : pnpm par npm, après setup-node.
+      - run: npm install -g pnpm@10
       - run: pnpm install --frozen-lockfile || pnpm install --no-frozen-lockfile
       - name: Install Playwright chromium
         # Sans --with-deps (VER-159) : l image du runner embarque deja les dependances systeme, et --with-deps exige sudo.
