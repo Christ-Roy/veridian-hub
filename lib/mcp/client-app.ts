@@ -38,8 +38,11 @@ export class CompteAbsent extends AppInjoignable {}
 
 type Fetch = typeof fetch;
 const DELAI_MS = 15_000;
-/** Un outil peut travailler longtemps (install_app du CRM : plus de 15 s à froid, 24/11). Sous les 100 s de Cloudflare. */
-const DELAI_OUTIL_MS = 60_000;
+/**
+ * Un outil peut travailler longtemps (install_app du CRM : plus de 15 s à froid, 24/11 ; Builder réveille l'atelier d'un projet avant
+ * d'écrire, 21 s mesurées le 30/11). Juste sous les 100 s de Cloudflare, que l'atelier traverse pour joindre le Hub.
+ */
+const DELAI_OUTIL_MS = 95_000;
 const VERSION = '2025-06-18';
 
 /** Corps d'une réponse, jamais plus de `max` octets en mémoire. */

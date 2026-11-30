@@ -28,10 +28,10 @@ describe('SessionApp, hors programme', () => {
 });
 
 describe('délais', () => {
-  it('un outil a 60 s, le reste 15 s ; un outil coupé dit que l\'action a peut-être eu lieu', async () => {
+  it('un outil a 95 s (sous les 100 s de Cloudflare), le reste 15 s ; un outil coupé dit que l\'action a peut-être eu lieu', async () => {
     const delais: number[] = [];
     const vrai = AbortSignal.timeout.bind(AbortSignal);
-    const espion = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => { delais.push(ms); return vrai(ms === 60_000 ? 20 : ms); });
+    const espion = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => { delais.push(ms); return vrai(ms === 95_000 ? 20 : ms); });
     try {
       const s = new SessionApp('https://app.test/mcp', 'j', (async (_u: string, init: RequestInit) => {
         const corps = JSON.parse(String(init.body)) as { id: number; method: string };
@@ -41,8 +41,8 @@ describe('délais', () => {
       await s.ouvrir();
       const e = (await erreurDe(s.appeler('install_app', {}))) as Error;
       expect(e).toBeInstanceOf(AppInjoignable);
-      expect(e.message).toMatch(/60 s : l'action a peut-être eu lieu/);
-      expect([...new Set(delais)]).toEqual([15_000, 60_000]);
+      expect(e.message).toMatch(/95 s : l'action a peut-être eu lieu/);
+      expect([...new Set(delais)]).toEqual([15_000, 95_000]);
     } finally {
       espion.mockRestore();
     }

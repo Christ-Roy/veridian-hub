@@ -106,7 +106,8 @@ async function appelHub(chemin, corps) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Veridian-Timestamp': ts, 'X-Veridian-Atelier-Signature': sig },
       body: brut,
-      signal: AbortSignal.timeout(60_000),
+      // Au-delà du délai d'outil du Hub (95 s, sous les 100 s de Cloudflare) : c'est le Hub qui répond, jamais un abandon ici.
+      signal: AbortSignal.timeout(100_000),
     }).catch(() => null);
     if (r) break;
   }
