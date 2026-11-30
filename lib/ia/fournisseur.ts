@@ -35,7 +35,12 @@ export const EMETTEURS = {
 } as const;
 export type AppIA = keyof typeof EMETTEURS;
 
-export type Identite = { app: AppIA; workspaceId: string; hubUserId: string; fil: string };
+/**
+ * `initiative` : qui a déclenché l'appel, signé par l'app (Robert, 29/11 : « je peux utiliser Claude dans mon SaaS avec l'abo de
+ * mes users […] si c'est le user qui est à l'initiative et pas l'app »). Absent = inconnu, traité comme automatique.
+ */
+export type Initiative = 'utilisateur' | 'automatique' | null;
+export type Identite = { app: AppIA; workspaceId: string; hubUserId: string; fil: string; initiative: Initiative };
 /** Refus nommé. `app` n'est renseigné que si la clé d'instance a désigné un émetteur (pour l'audit). */
 export type RefusAppel = { refus: string; app?: AppIA };
 
@@ -126,7 +131,9 @@ export async function verifierAppel(
     return refus('identite_incomplete');
   }
   if (!(await consommer(String(jti), Number(p.exp) * 1000))) return refus('identite_rejouee');
-  return { app, workspaceId: ws, hubUserId: qui, fil };
+  const init = (p as Record<string, unknown>).initiative;
+  const initiative: Initiative = init === 'utilisateur' || init === 'automatique' ? init : null;
+  return { app, workspaceId: ws, hubUserId: qui, fil, initiative };
 }
 
 /** Session du moteur pour ce fil : dérivée du triplet et du fil (menace 7), jamais choisie par Twenty seul. */

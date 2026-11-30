@@ -87,6 +87,11 @@ export async function POST(req: Request) {
   if (moteur === 'claude-code-abonnement' && app === 'builder') {
     return refuser(qui, 400, 'abonnement_hors_builder', "Veridian Builder ne se branche pas sur votre abonnement Claude : ses outils s'exécutent dans votre navigateur. Branchez une clé d'API (OpenAI, Anthropic, Mistral ou OpenRouter) dans Veridian.");
   }
+  // Abonnement Claude de l'utilisateur : seulement s'il est à l'initiative (cadre de Robert, 29/11). Un appel automatique ou
+  // sans initiative déclarée passe par une clé d'API, jamais par son abonnement. 403 définitif, jamais 409 (le SDK rejoue).
+  if (moteur === 'claude-code-abonnement' && qui.initiative !== 'utilisateur') {
+    return refuser(qui, 403, 'initiative_utilisateur_requise', 'Cette action automatique demande une clé d\'API.');
+  }
   if (moteur === 'claude-code-abonnement' && !(await atelierOuvertPourTenant(prisma as never, espace.id))) {
     return refuser(qui, 403, 'abonnement_ferme', "L'abonnement n'est pas ouvert pour cet espace.");
   }

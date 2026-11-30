@@ -52,7 +52,7 @@ const req = (corps: unknown = { model: 'veridian-auto', stream: true, messages: 
 
 beforeEach(() => {
   vi.clearAllMocks();
-  m.qui.mockResolvedValue({ app: 'crm', workspaceId: WS, hubUserId: 'robert', fil: 'f1' });
+  m.qui.mockResolvedValue({ app: 'crm', workspaceId: WS, hubUserId: 'robert', fil: 'f1', initiative: 'utilisateur' });
   m.user.mockResolvedValue({ email: 'r@veridian.site', emailVerified: new Date() });
   m.espace.mockResolvedValue({ id: 't1', slug: 'r', workspaceId: WS });
   m.active.mockResolvedValue(true);
@@ -97,6 +97,19 @@ describe('gardes, dans l\'ordre, avant tout moteur', () => {
   it('aucune IA branchée : 403, jamais 409 que le SDK de Twenty rejoue trois fois', async () => {
     m.moteur.mockResolvedValue(null);
     await refuse(403, 'pas_de_branchement');
+  });
+  it('abonnement, appel automatique ou sans initiative : 403 initiative_utilisateur_requise, ni atelier ni fournisseur (Robert, 29/11)', async () => {
+    m.moteur.mockResolvedValue('claude-code-abonnement');
+    for (const initiative of ['automatique', null]) {
+      m.qui.mockResolvedValue({ app: 'crm', workspaceId: WS, hubUserId: 'robert', fil: 'f1', initiative });
+      await refuse(403, 'initiative_utilisateur_requise');
+    }
+    expect(m.atelier).not.toHaveBeenCalled();
+  });
+  it('clé API : un appel automatique reste servi (la garde ne vise que l\'abonnement)', async () => {
+    m.qui.mockResolvedValue({ app: 'crm', workspaceId: WS, hubUserId: 'robert', fil: 'f1', initiative: 'automatique' });
+    const r = await POST(req());
+    expect(r.status).not.toBe(403);
   });
   it('abonnement dans un espace non ouvert : 403', async () => {
     m.moteur.mockResolvedValue('claude-code-abonnement');

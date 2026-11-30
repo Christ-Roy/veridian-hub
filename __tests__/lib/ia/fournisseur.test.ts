@@ -60,12 +60,20 @@ beforeEach(() => {
 
 describe('verifierAppel', () => {
   it('nominal : le membre, son workspace et son fil', async () => {
-    expect(await verifierAppel(entetes(await jeton()), base, env, NOW)).toEqual({ app: 'crm', workspaceId: WS, hubUserId: ROBERT, fil: 'fil-1' });
+    expect(await verifierAppel(entetes(await jeton()), base, env, NOW)).toEqual({ app: 'crm', workspaceId: WS, hubUserId: ROBERT, fil: 'fil-1', initiative: null });
+  });
+
+  it('initiative signée par l\'app : « utilisateur » ou « automatique » ; absente ou autre valeur = null (traité comme automatique)', async () => {
+    const lire = async (claims: Record<string, unknown>) => ((await verifierAppel(entetes(await jeton({ claims })), base, env, NOW)) as { initiative?: unknown }).initiative;
+    expect(await lire({ initiative: 'utilisateur' })).toBe('utilisateur');
+    expect(await lire({ initiative: 'automatique' })).toBe('automatique');
+    expect(await lire({})).toBeNull();
+    expect(await lire({ initiative: 'admin' })).toBeNull();
   });
 
   it('builder : sa clé et son secret, iss veridian-builder, app « builder »', async () => {
     const j = await jeton({ iss: EMETTEUR_BUILDER, secret: SECRET_B });
-    expect(await verifierAppel(entetes(j, CLE_B), base, envDeux, NOW)).toEqual({ app: 'builder', workspaceId: WS, hubUserId: ROBERT, fil: 'fil-1' });
+    expect(await verifierAppel(entetes(j, CLE_B), base, envDeux, NOW)).toEqual({ app: 'builder', workspaceId: WS, hubUserId: ROBERT, fil: 'fil-1', initiative: null });
   });
 
   it('un JWT du CRM ne vaut jamais pour builder, ni un JWT de builder pour le CRM', async () => {
@@ -103,7 +111,7 @@ describe('verifierAppel', () => {
   });
 
   it('fil nul (génération simple) : accepté, fil « sans-fil »', async () => {
-    expect(await verifierAppel(entetes(await jeton({ claims: { fil: null } })), base, env, NOW)).toEqual({ app: 'crm', workspaceId: WS, hubUserId: ROBERT, fil: 'sans-fil' });
+    expect(await verifierAppel(entetes(await jeton({ claims: { fil: null } })), base, env, NOW)).toEqual({ app: 'crm', workspaceId: WS, hubUserId: ROBERT, fil: 'sans-fil', initiative: null });
   });
 
   it('agent sans membre (hub_user_id nul) : refus nommé', async () => {
