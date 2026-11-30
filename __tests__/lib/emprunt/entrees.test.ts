@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ discover: vi.fn(), gated: vi.fn(), mail: vi.fn() }));
 vi.mock('@/lib/sync/discovery', () => ({ discoverAppForEmail: m.discover, readAppUrl: () => 'https://x', readAppSecret: (a: string) => (a === 'prospection' ? null : 's') }));
-vi.mock('@/lib/tenant-apps', () => ({ getEnabledGatedApps: m.gated }));
+vi.mock('@/lib/tenant-apps/acces', () => ({ appAccessible: async (_db: unknown, _u: unknown, cle: string) => ((await m.gated()) as Set<string>).has(cle) }));
 vi.mock('@/lib/apps/presence', async (o) => ({ ...(await o<typeof import('@/lib/apps/presence')>()), espaceMailVivant: m.mail }));
 vi.mock('@/lib/mcp/catalogue', () => ({ tousEspaces: async () => ({ vivants: [{ id: 'T1', nom: 'brut', slug: 's', role: 'proprietaire' }], suspendus: [{ id: 'T2', nom: 'Deux', slug: 'd', role: 'member' }] }) }));
 

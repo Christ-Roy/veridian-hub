@@ -129,10 +129,13 @@ cas(null, 'délégation : le propriétaire ouvre une liaison, une app agit 120 s
       await ctxP.close();
     }
 
-    // Membre : sa poignée marche, puis meurt avec son retrait. En prod le CRM est réservé : sans l'app, la délégation ne l'y fait pas entrer.
+    // Membre : sa poignée marche, puis meurt avec son retrait. Usage « action » (30/11, correctif de fond de VER-279) : le CRM est
+    // ouvert par défaut dans une organisation vivante qui a son espace ; une coupure EXPLICITE pour ce compte refuse le jeton.
+    // Avant le 30/11, la prémisse était « app réservée, sans ligne » : depuis VER-279, plus rien n'est réservé sans ligne hors du CMS.
     if (!STAGING) {
       await adminOk('POST', `tenants/${T.id}/members`, { hub_user_id: M.hubUserId });
-      expect((await echanger((await poignee(M))!)).json, 'app réservée, pas ouverte à ce compte').toEqual({ error: 'app_not_open' });
+      await adminOk('POST', 'tenants/app-access', { user_email: M.email, app: 'twenty', enabled: false });
+      expect((await echanger((await poignee(M))!)).json, 'CRM coupé explicitement pour ce compte').toEqual({ error: 'app_not_open' });
       await activerTwentyAuHub(M.email);
       noterEspaceTwenty(M.email, (await lookup(M.email)).json.tenants[0].id);
     }

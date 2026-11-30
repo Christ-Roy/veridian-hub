@@ -14,7 +14,7 @@ import type { Provisionneur } from './provisionneurs';
 import { servicesDe, sessionExterne } from '@/lib/connecteurs/porte';
 import type { Deps as DepsConnecteur } from '@/lib/connecteurs/sortie';
 import { fermees, type DbObligation, type Fermee, type Preuve } from '@/lib/federation/obligation';
-import { appsParOrganisation } from '@/lib/tenant-apps/organisation';
+import { appsAccessibles } from '@/lib/tenant-apps/acces';
 
 export { viderCache } from './cache';
 
@@ -59,20 +59,9 @@ export type Deps = {
 export async function appsDe(db: Db, hubUserId: string, preuve: Preuve): Promise<AppInscrite[]> {
   const apps = await db.mcpApp.findMany({ where: { enabled: true }, orderBy: { appKey: 'asc' } });
   const besoinActivation = apps.filter((a) => a.acces !== 'tous').map((a) => a.appKey);
-  // Retour en arrière ciblé (30/11, cas 26 rouge en prod) : « ouvert par défaut » (VER-279) listait les apps d'une organisation
-  // suspendue à ses membres. La porte MCP ne compte que l'activation EXPLICITE du compte et les apps de ses organisations
-  // vivantes (`appsParOrganisation`) ; le défaut ouvert reste au tableau de bord. Correctif à froid à suivre.
-  const actives = besoinActivation.length
-    ? new Set(
-        (
-          await db.tenantApp.findMany({
-            where: { userId: hubUserId, enabled: true, appKey: { in: besoinActivation } },
-            select: { appKey: true },
-          })
-        ).map((r) => r.appKey),
-      )
-    : new Set<string>();
-  for (const app of besoinActivation.length ? Array.from(await appsParOrganisation(db, hubUserId, undefined, (await fermees(db, hubUserId, preuve)).map((f) => f.tenantId))) : []) actives.add(app);
+  // Usage « action » (lib/tenant-apps/acces.ts, 30/11) : ouvert par défaut seulement là où une organisation VIVANTE de ce compte a son
+  // espace noté, jamais pour une organisation suspendue ou écartée par la preuve (cas 26) ; coupure explicite et apps réservées : fermées.
+  const actives = await appsAccessibles(db, hubUserId, besoinActivation, 'action', { sauf: besoinActivation.length ? (await fermees(db, hubUserId, preuve)).map((f) => f.tenantId) : [] });
   return apps
     .filter((a) => a.acces === 'tous' || actives.has(a.appKey))
     .map((a) => ({ appKey: a.appKey, label: a.label, mcpUrl: a.mcpUrl }));

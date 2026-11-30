@@ -40,7 +40,9 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
   `TRIAL_MACHINE_ENABLED` (`lib/trial/flag.ts`) rendu par le template depuis `nomad/jobs/hub` : absent = 1, seul `0` coupe.
   **Couper** : clé à 0 (écriture du bloc : voir `AUTH_SECRET` plus bas), puis `nomad-v run hub`.
 - **Academy** (22/11, Robert seul) : espace comme le CRM (`lib/apps/espace-app.ts`, tenant créé s'il manque).
-  Sans `hub app-access <email> --app academy --enabled true` : ni tuile, ni rebond, ni MCP. Plans à la main, hors Stripe et essai. Secret : `ACADEMY_HUB_API_SECRET` de `nomad/jobs/hub`.
+  Plans à la main, hors Stripe et essai. Secret : `ACADEMY_HUB_API_SECRET` de `nomad/jobs/hub`.
+- **Accès** (30/11) : `lib/tenant-apps/acces.ts`. « affichage » : ouvert par défaut. « action » (MCP, délégation, rebond, emprunt) : de plus
+  sans coupure, organisation vivante, espace noté (le rebond le fait naître). `APPS_RESERVEES` fermées. Garde `contrat/acces-portes`, cas 64.
 - **Plans d'Analytics et du CRM** : posés par `hub plan --app analytics|crm` et Stripe (`lib/plans/app-plan.ts`),
   avec le statut d'essai. Les apps stockent, rien n'est limité. **Aucun plan par défaut** (22/11) : créer un espace
   ou activer une app ne pose rien (`plan_unset` dans reconcile) ; offert = `grant_manual` hors `free`

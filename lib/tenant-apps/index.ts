@@ -23,19 +23,12 @@ export const OUVERTES_PAR_DEFAUT: readonly string[] = ['twenty', 'analytics', 'a
 /**
  * Parmi `cles`, celles qui sont ouvertes à ce compte, d'après ses lignes : une ligne `enabled=true` ouvre, `enabled=false` coupe,
  * sans ligne c'est le défaut (ouvert pour `OUVERTES_PAR_DEFAUT`). Une ligne sans champ `enabled` vaut ouverte (lecture filtrée).
- * Seule règle : le tableau de bord, le rebond, la porte MCP et la délégation la lisent toutes.
+ * Usage « affichage » seulement : les portes (MCP, délégation, rebond, emprunt) passent par `appsAccessibles(…, 'action')` (acces.ts, 30/11).
  */
 export function ouvertesSelonLignes(cles: readonly string[], lignes: ReadonlyArray<{ appKey: string; enabled?: boolean | null }>): Set<string> {
   const etat = new Map<string, boolean>();
   for (const l of lignes) etat.set(l.appKey, l.enabled !== false);
   return new Set(cles.filter((k) => etat.get(k) ?? OUVERTES_PAR_DEFAUT.includes(k)));
-}
-
-/** Les mêmes, lues en base pour un compte (une requête). */
-export async function appsOuvertesParmi(db: Pick<PrismaClient, 'tenantApp'>, userUuid: string, cles: readonly string[]): Promise<Set<string>> {
-  if (!cles.length) return new Set();
-  const lignes = await db.tenantApp.findMany({ where: { userId: userUuid, appKey: { in: [...cles] } }, select: { appKey: true, enabled: true } });
-  return ouvertesSelonLignes(cles, lignes ?? []);
 }
 
 /** True si `key` est une app gated valide. */
