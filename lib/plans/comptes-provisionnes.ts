@@ -11,6 +11,7 @@
  *
  * Limite : un compte créé par la route admin AVANT le journal d'audit n'y est pas ; il ne se rattrape qu'à la main.
  */
+import { adminsPlateforme } from '@/lib/admin/liste-admins';
 import type { PrismaClient } from '@prisma/client';
 
 import { estCompteDeTest } from '@/lib/email/compte-de-test';
@@ -27,7 +28,8 @@ export type CompteProvisionne = {
   /** Seulement sur demande (`adresses`), jamais par défaut : le dépôt est public, le CLI s'affiche dans des transcriptions. */
   email?: string;
   /** D'où l'on sait que c'est un compte admin. */
-  preuve: 'marque' | 'journal';
+  /** `admin_plateforme` (30/11) : le compte du propriétaire de la plateforme n'est pas un curieux, même inscrit seul. */
+  preuve: 'marque' | 'journal' | 'admin_plateforme';
   cree_le: string | null;
   tenant_id: string | null;
   /** Plan offert au Hub (`provisionne_max`, `internal`, `lifetime_*`), ou null. */
@@ -37,6 +39,8 @@ export type CompteProvisionne = {
 };
 
 export type Lectures = {
+  /** hub_user_id des administrateurs de plateforme (PLATFORM_ADMINS). */
+  admins?: ReadonlySet<string>;
   audits: Array<{ targetId: string | null; payload: unknown; createdAt: Date }>;
   users: Array<{ id: string; email: string; supabaseUserId: string | null; createdAt: Date }>;
   tenants: Array<{ id: string; userId: string; metadata: unknown; notifusePlan: string | null; prospectionPlan: string | null; createdAt: Date }>;
@@ -72,7 +76,8 @@ export function assembler(l: Lectures, opts: { adresses?: boolean } = {}): Compt
     const t = tenantDe(u.supabaseUserId);
     const marque = marqueProvision(t?.metadata);
     const journal = crees.get(u.id);
-    if (!marque && !journal) continue;
+    const admin = l.admins?.has(u.supabaseUserId.toLowerCase()) ?? false;
+    if (!marque && !journal && !admin) continue;
     const meta = t?.metadata;
     const statuts = l.subs.filter((s) => s.userId === u.supabaseUserId).map((s) => s.status);
     const plans = {
@@ -83,7 +88,7 @@ export function assembler(l: Lectures, opts: { adresses?: boolean } = {}): Compt
     out.push({
       hub_user_id: u.supabaseUserId,
       ...(opts.adresses ? { email: u.email } : {}),
-      preuve: marque ? 'marque' : 'journal',
+      preuve: marque ? 'marque' : journal ? 'journal' : 'admin_plateforme',
       cree_le: journal?.toISOString() ?? marque?.le ?? u.createdAt.toISOString(),
       tenant_id: t?.id ?? null,
       plan_offert: planOffert(meta),
@@ -126,7 +131,9 @@ export async function lireComptesProvisionnes(db: Db, opts: { adresses?: boolean
     db.tenant.findMany({ where: { deletedAt: null, metadata: { path: ['plan_offert'], equals: PLAN_PROVISIONNE_MAX } }, select: { userId: true } }),
   ]);
   const idsJournal = Array.from(new Set(audits.flatMap((a) => (a.targetId && asMeta(a.payload).already_existed === false ? [a.targetId] : []))));
-  const idsMarque = Array.from(new Set(marques.map((m) => m.userId)));
+  // Les administrateurs de plateforme, inscrits seuls (Robert le 08/02) : hors du journal admin, ils restaient en freemium (30/11).
+  const admins = adminsPlateforme();
+  const idsMarque = Array.from(new Set([...marques.map((m) => m.userId), ...Array.from(admins)]));
   const users = await db.user.findMany({
     where: { OR: [{ id: { in: idsJournal } }, { supabaseUserId: { in: idsMarque } }] },
     select: { id: true, email: true, supabaseUserId: true, createdAt: true },
@@ -139,5 +146,5 @@ export async function lireComptesProvisionnes(db: Db, opts: { adresses?: boolean
     }),
     db.subscription.findMany({ where: { userId: { in: hubIds } }, select: { userId: true, status: true } }),
   ]);
-  return assembler({ audits, users, tenants, subs: subs as Lectures['subs'] }, opts);
+  return assembler({ admins, audits, users, tenants, subs: subs as Lectures['subs'] }, opts);
 }

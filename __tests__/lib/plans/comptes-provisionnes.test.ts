@@ -46,6 +46,15 @@ describe('assembler : qui est un compte provisionné', () => {
     expect(ids).not.toContain('h-e2e');
   });
 
+  it('administrateur de plateforme inscrit seul (Robert, 30/11) : oui, preuve admin_plateforme, migré ; un curieux non ; une batterie jamais', () => {
+    const l = { ...lectures(), admins: new Set(['h-public', 'h-e2e']) };
+    const c = assembler(l).find((x) => x.hub_user_id === 'h-public');
+    expect(c?.preuve).toBe('admin_plateforme');
+    expect(assembler(l).map((x) => x.hub_user_id)).not.toContain('h-e2e');
+    expect(planDeMigration(assembler(l)).a_migrer).toContain('h-public');
+    expect(assembler(lectures()).map((x) => x.hub_user_id)).not.toContain('h-public');
+  });
+
   it('sans adresse par défaut, avec sur demande', () => {
     expect(JSON.stringify(assembler(lectures()))).not.toMatch(/@/);
     expect(assembler(lectures(), { adresses: true }).find((c) => c.hub_user_id === 'h-admin')?.email).toBe('admin-cree@exemple.fr');
