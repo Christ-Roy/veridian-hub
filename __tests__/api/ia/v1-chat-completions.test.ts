@@ -290,3 +290,100 @@ describe('Veridian Builder : même relais, sous son émetteur', () => {
     expect(m.atelier).toHaveBeenCalled();
   });
 });
+
+describe('outils et contexte de l\'app dans l\'abonnement (Builder, 30/11)', () => {
+  const SYSTEME = 'Tu es Builder : tu construis des pages.';
+  const OUTIL = { type: 'function', function: { name: 'create_page', description: 'Crée une page', parameters: { type: 'object', properties: { titre: { type: 'string' } }, required: ['titre'] } } };
+  const nd = (...evts: object[]) => new Response(evts.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  const abo = () => {
+    m.qui.mockResolvedValue({ app: 'builder', workspaceId: WS, hubUserId: 'robert', fil: 'f1', initiative: 'utilisateur' });
+    m.moteur.mockResolvedValue('claude-code-abonnement');
+  };
+  const demande = { model: 'veridian-auto', stream: false, tools: [OUTIL], messages: [{ role: 'system', content: SYSTEME }, { role: 'user', content: 'Crée une page d\'accueil' }] };
+
+  beforeEach(() => abo());
+
+  it('les outils de l\'app et le contexte partent à l\'atelier, avec la question', async () => {
+    m.atelier.mockResolvedValue(nd({ type: 'fin', jetons: 1 }));
+    await (await POST(req(demande))).text();
+    expect(m.atelier).toHaveBeenCalledWith(
+      '/tour',
+      expect.objectContaining({
+        message: 'Crée une page d\'accueil',
+        outils: [{ nom: 'create_page', description: 'Crée une page', parametres: OUTIL.function.parameters }],
+        contexte: expect.stringContaining(SYSTEME),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('bornes : 64 outils au plus, un nom sans caractères sûrs écarté', async () => {
+    m.atelier.mockResolvedValue(nd({ type: 'fin', jetons: 1 }));
+    const trop = Array.from({ length: 70 }, (_, i) => ({ type: 'function', function: { name: `outil_${i}`, parameters: {} } }));
+    await (await POST(req({ ...demande, tools: [{ type: 'function', function: { name: 'mauvais nom!' } }, ...trop] }))).text();
+    const corps = m.atelier.mock.calls[0][1] as { outils: { nom: string }[] };
+    expect(corps.outils).toHaveLength(64);
+    expect(corps.outils.some((o) => o.nom === 'mauvais nom!')).toBe(false);
+  });
+
+  it('un outil de l\'app demandé : tool_calls en JSON, finish_reason tool_calls, le tour reste en attente', async () => {
+    m.atelier.mockResolvedValue(
+      nd({ type: 'texte', delta: 'Je crée la page.' }, { type: 'outil_app', id: 'call_1', nom: 'create_page', arguments: { titre: 'Accueil' } }, { type: 'attente', ids: ['call_1'] }),
+    );
+    const j = await (await POST(req(demande))).json();
+    expect(j.choices[0].finish_reason).toBe('tool_calls');
+    expect(j.choices[0].message.content).toBe('Je crée la page.');
+    expect(j.choices[0].message.tool_calls).toEqual([{ id: 'call_1', type: 'function', function: { name: 'create_page', arguments: '{"titre":"Accueil"}' } }]);
+    expect(m.fournisseur).not.toHaveBeenCalled();
+  });
+
+  it('le même appel en flux SSE : tool_calls dans un morceau, puis finish_reason tool_calls et [DONE]', async () => {
+    m.atelier.mockResolvedValue(nd({ type: 'outil_app', id: 'call_1', nom: 'create_page', arguments: { titre: 'Accueil' } }, { type: 'attente', ids: ['call_1'] }));
+    const t = await (await POST(req({ ...demande, stream: true }))).text();
+    expect(t).toContain('"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"create_page","arguments":"{\\"titre\\":\\"Accueil\\"}"}}]');
+    expect(t).toContain('"finish_reason":"tool_calls"');
+    expect(t.trim().endsWith('data: [DONE]')).toBe(true);
+  });
+
+  it('reprise : les messages role tool partent à l\'atelier (/tour/resultat), puis la suite du tour (/tour/suite)', async () => {
+    m.atelier.mockImplementation(async (chemin: string) => {
+      if (chemin === '/tour/resultat') return new Response('{"ok":true,"recus":1}');
+      if (chemin === '/tour/suite') return nd({ type: 'texte', delta: 'La page Accueil est créée.' }, { type: 'fin', jetons: 3 });
+      return new Response('{}');
+    });
+    const reprise = {
+      model: 'veridian-auto',
+      stream: false,
+      tools: [OUTIL],
+      messages: [
+        { role: 'user', content: 'Crée une page d\'accueil' },
+        { role: 'assistant', content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'create_page', arguments: '{"titre":"Accueil"}' } }] },
+        { role: 'tool', tool_call_id: 'call_1', content: 'Page créée' },
+      ],
+    };
+    const j = await (await POST(req(reprise))).json();
+    expect(m.atelier.mock.calls.map((c) => c[0])).toEqual(['/tour/resultat', '/tour/suite']);
+    expect(m.atelier.mock.calls[0][1]).toMatchObject({ hubUserId: 'robert', sessionId: expect.any(String), resultats: [{ id: 'call_1', texte: 'Page créée' }] });
+    expect(m.atelier).not.toHaveBeenCalledWith('/tour', expect.anything(), expect.anything());
+    expect(j.choices[0].message.content).toBe('La page Accueil est créée.');
+    expect(j.choices[0].finish_reason).toBe('stop');
+  });
+
+  it('reprise refusée par l\'atelier (tour inconnu) : pas d\'alerte d\'atelier injoignable, la clé prend le relais', async () => {
+    m.atelier.mockResolvedValue(new Response('{"error":"tour_inconnu"}', { status: 404 }));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const reprise = { model: 'veridian-auto', stream: true, messages: [{ role: 'user', content: 'x' }, { role: 'assistant', tool_calls: [{ id: 'c', type: 'function', function: { name: 'n', arguments: '{}' } }] }, { role: 'tool', tool_call_id: 'c', content: 'ok' }] };
+    await (await POST(req(reprise))).text();
+    expect(m.alerte).not.toHaveBeenCalled();
+    expect(m.fournisseur).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+
+  it('sans initiative de l\'utilisateur, la reprise aussi est refusée : 403, rien ne part à l\'atelier', async () => {
+    m.qui.mockResolvedValue({ app: 'builder', workspaceId: WS, hubUserId: 'robert', fil: 'f1', initiative: 'automatique' });
+    const reprise = { model: 'veridian-auto', messages: [{ role: 'user', content: 'x' }, { role: 'tool', tool_call_id: 'c', content: 'ok' }], tools: [OUTIL] };
+    const r = await POST(req(reprise));
+    expect([r.status, (await r.json()).error.code]).toEqual([403, 'initiative_utilisateur_requise']);
+    expect(m.atelier).not.toHaveBeenCalled();
+  });
+});

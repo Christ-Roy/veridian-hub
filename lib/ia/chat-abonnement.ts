@@ -19,6 +19,8 @@ type Evenement =
   | { type: 'outil'; id?: string; nom: string; arguments?: unknown }
   | { type: 'outil_resultat'; id?: string; texte?: string; erreur?: boolean }
   | { type: 'approbation'; id: string; outil_id?: string | null; outil: string; arguments: unknown }
+  | { type: 'outil_app'; id: string; nom: string; arguments?: unknown }
+  | { type: 'attente'; ids?: string[] }
   | { type: 'fin'; etat?: string; jetons?: number }
   | { type: 'erreur'; code: string; utilise_mo?: number; quota_mo?: number };
 

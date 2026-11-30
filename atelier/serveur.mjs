@@ -35,6 +35,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { networkInterfaces } from 'node:os';
 
+import { autoriserOutilApp, creerTour, definitionsOutils, estOutilApp, nomDeLApp, outilsValides } from './outils-app.mjs';
 import { adresseDeConnexion, clientAdmis, codeValide, controleur, dossierClient, environnementBinaire, optionsBinaire, repondre, signer, surReseauAtelier, cheminBinaire, tenantDeLAtelier, verifierBinaire, espacePlein, mesureurDossier, quotaAtelierMo, TOURS_SIMULTANES } from './regles.mjs';
 
 const PORT = Number(process.env.ATELIER_PORT || 3100);
@@ -195,7 +196,10 @@ async function finConnexion(res, { hubUserId }) {
   return repondre(res, 200, { deconnecte: true });
 }
 
-async function tour(res, { hubUserId, tenantId, sessionId, nouvelle, message }) {
+const tours = new Map(); // sessionId -> tour (outils-app.mjs) : un tour suspendu attend le résultat de l'app, ici et pas dans le Hub
+const DUREE_ORPHELIN_MS = 2 * 60_000;
+
+async function tour(res, { hubUserId, tenantId, sessionId, nouvelle, message, outils = [], contexte = '' }) {
   if (typeof message !== 'string' || !message.trim()) return repondre(res, 400, { error: 'message_vide' });
   if (toursEnCours >= TOURS_SIMULTANES) return repondre(res, 429, { error: 'atelier_occupe' });
   const dossier = await preparer(hubUserId);
@@ -208,29 +212,45 @@ async function tour(res, { hubUserId, tenantId, sessionId, nouvelle, message }) 
     res.end(`${JSON.stringify({ type: 'fin', etat: 'espace_plein', jetons: 0 })}\n`);
     return;
   }
+  // Un nouveau message remplace un tour suspendu sur des outils d'app : ses appels en attente sont refusés.
+  const ancien = tours.get(sessionId);
+  if (ancien?.suspendu && !ancien.fini) ancien.abandonner();
+  const outilsOk = outilsValides(outils);
+  const nomsApp = new Set(outilsOk.map((o) => o.nom));
+  const t = creerTour({ hubUserId, sessionId });
   toursEnCours += 1;
   const arret = new AbortController();
+  t.arret = arret;
   toursActifs.add(arret);
-  res.on('close', () => {
-    toursEnCours -= 1;
-    toursActifs.delete(arret);
-  });
+  tours.set(sessionId, t);
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
-  const ecrire = (o) => res.write(`${JSON.stringify(o)}\n`);
+  t.attacher(res);
+  res.on('close', () => t.detacher(res));
   const ctx = { hubUserId, tenantId, sessionId };
+  const serveurApp = outilsOk.length
+    ? createSdkMcpServer({
+        name: 'app',
+        version: '1.0.0',
+        tools: definitionsOutils(outilsOk, t).map((d) => tool(d.nom, d.description, d.forme, d.gestionnaire)),
+      })
+    : null;
+  const consigneApp = outilsOk.length ? "L'application de cette page expose ses propres outils (serveur app, noms mcp__app__<nom>) : pour agir sur la page, utilise-les en priorité." : '';
+  const contexteTour = [consigneApp, String(contexte ?? '').slice(0, 30_000)].filter(Boolean).join('\n\n');
   const options = {
-    ...optionsBinaire(dossier, serveurOutils(ctx), { sessionId, reprise: !nouvelle }),
+    ...optionsBinaire(dossier, serveurOutils(ctx), { sessionId, reprise: !nouvelle, appMcp: serveurApp, contexte: contexteTour }),
     env: environnementBinaire(dossier, reseau),
     ...(BINAIRE ? { pathToClaudeCodeExecutable: BINAIRE } : {}),
     includePartialMessages: true,
     abortController: arret,
     // Une écriture attend l'humain ; la lecture seule se décide au Hub, d'après la déclaration de l'outil.
+    // Les outils de l'app s'exécutent chez l'utilisateur, dans son écran : autorisés sans approbation de plus.
     canUseTool: async (nom, input, options) => {
+      if (estOutilApp(nom)) return { ...autoriserOutilApp(nom, nomsApp), updatedInput: input };
       if (nom !== 'mcp__veridian__executer_outil') return { behavior: 'deny', message: 'outil non autorisé' };
       const { lectureSeule } = await appelHub('/api/ia/atelier/lecture-seule', { ...ctx, nom: input.nom }).catch(() => ({ lectureSeule: false }));
       if (lectureSeule) return { behavior: 'allow', updatedInput: input };
       const id = randomUUID();
-      ecrire({ type: 'approbation', id, outil_id: options?.toolUseID ?? null, outil: input.nom, arguments: input.arguments ?? {} });
+      t.ecrire({ type: 'approbation', id, outil_id: options?.toolUseID ?? null, outil: input.nom, arguments: input.arguments ?? {} });
       const ok = await new Promise((resolve) => {
         approbations.set(id, { hubUserId, resolve });
         setTimeout(() => resolve(false), ATTENTE_APPROBATION_MS).unref();
@@ -260,39 +280,71 @@ async function tour(res, { hubUserId, tenantId, sessionId, nouvelle, message }) 
       } else if (ev?.type === 'message_stop') {
         if (!messageAvecOutil && tampon) {
           texteApresOutil = true;
-          ecrire({ type: 'texte', delta: tampon });
+          t.ecrire({ type: 'texte', delta: tampon });
         }
         tampon = '';
       } else if (m.type === 'assistant') {
-        for (const b of m.message?.content ?? []) {
-          if (b.type === 'tool_use') {
-            texteApresOutil = false;
-            // 30/11 : identifiant, nom réel (executer_outil porte le sien) et arguments, pour la fenêtre (ChatIa).
-            ecrire({ type: 'outil', id: b.id, nom: b.input?.nom ?? b.name, arguments: b.input?.arguments ?? b.input ?? null });
-          }
+        const blocs = (m.message?.content ?? []).filter((b) => b.type === 'tool_use');
+        // Les appels d'outils d'app suspendent le tour : le Hub reçoit `outil_app` puis `attente`, et rend la main à l'app.
+        const enApp = blocs.filter((b) => estOutilApp(b.name) && nomsApp.has(nomDeLApp(b.name)));
+        for (const b of blocs) {
+          if (enApp.includes(b)) continue;
+          texteApresOutil = false;
+          // 30/11 : identifiant, nom réel (executer_outil porte le sien) et arguments, pour la fenêtre (ChatIa).
+          t.ecrire({ type: 'outil', id: b.id, nom: b.input?.nom ?? b.name, arguments: b.input?.arguments ?? b.input ?? null });
+        }
+        if (enApp.length) {
+          texteApresOutil = false;
+          t.suspendre(enApp.map((b) => ({ id: b.id, nom: nomDeLApp(b.name), input: b.input ?? {} })));
         }
       } else if (m.type === 'user') {
         // Résultat d'un outil, tel que le SDK le rend au modèle : texte ou blocs de texte.
         for (const b of m.message?.content ?? []) {
           if (b.type === 'tool_result') {
             const texte = typeof b.content === 'string' ? b.content : (b.content ?? []).map((c) => (c?.type === 'text' ? c.text : '')).join('\n');
-            ecrire({ type: 'outil_resultat', id: b.tool_use_id, texte: String(texte).slice(0, 4000), erreur: b.is_error === true });
+            t.ecrire({ type: 'outil_resultat', id: b.tool_use_id, texte: String(texte).slice(0, 4000), erreur: b.is_error === true });
           }
         }
       } else if (m.type === 'result') {
         journal({ evt: 'tour.fin', etat: m.subtype, tours: m.num_turns ?? null, texte_final: texteApresOutil });
-        if (!texteApresOutil && typeof m.result === 'string' && m.result.trim()) ecrire({ type: 'texte', delta: `\n\n${m.result.trim()}` });
-        if (m.subtype !== 'success') ecrire({ type: 'erreur', code: m.subtype });
-        ecrire({ type: 'fin', etat: m.subtype, jetons: (m.usage?.input_tokens ?? 0) + (m.usage?.output_tokens ?? 0) });
+        if (!texteApresOutil && typeof m.result === 'string' && m.result.trim()) t.ecrire({ type: 'texte', delta: `\n\n${m.result.trim()}` });
+        if (m.subtype !== 'success') t.ecrire({ type: 'erreur', code: m.subtype });
+        t.ecrire({ type: 'fin', etat: m.subtype, jetons: (m.usage?.input_tokens ?? 0) + (m.usage?.output_tokens ?? 0) });
       }
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const code = /log ?in|auth|credential|401/i.test(msg) ? 'non_connecte' : 'erreur_binaire';
     journal({ evt: 'tour.erreur', code });
-    ecrire({ type: 'erreur', code });
+    t.ecrire({ type: 'erreur', code });
+  } finally {
+    // Un tour suspendu n'est pas fini : son flux reprend par /tour/suite. Sinon il se termine ici.
+    if (!t.suspendu) t.terminer();
+    toursEnCours -= 1;
+    toursActifs.delete(arret);
+    if (!t.suspendu) setTimeout(() => { if (tours.get(sessionId) === t && t.fini) tours.delete(sessionId); }, DUREE_ORPHELIN_MS).unref();
   }
-  res.end();
+}
+
+/** Le Hub rend à l'atelier les résultats des outils d'app (signé, pour le tour de ce client et de cette session). */
+async function resultatTour(res, { hubUserId, sessionId, resultats }) {
+  const t = tours.get(sessionId);
+  if (!t || t.hubUserId !== hubUserId || t.fini || !Array.isArray(resultats)) return repondre(res, 404, { error: 'tour_inconnu' });
+  let recus = 0;
+  for (const r of resultats) {
+    if (r && typeof r.id === 'string' && t.resoudre(r.id, { texte: String(r.texte ?? '').slice(0, 20_000), erreur: r.erreur === true })) recus += 1;
+  }
+  return recus ? repondre(res, 200, { ok: true, recus }) : repondre(res, 409, { error: 'resultat_inconnu' });
+}
+
+/** La suite du tour, en flux : ce qui a été produit depuis la suspension (tamponné), puis le reste. */
+async function suiteTour(res, { hubUserId, sessionId }) {
+  const t = tours.get(sessionId);
+  if (!t || t.hubUserId !== hubUserId) return repondre(res, 404, { error: 'tour_inconnu' });
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+  res.on('close', () => t.detacher(res));
+  t.attacher(res);
+  return undefined;
 }
 
 /**
@@ -318,6 +370,8 @@ const ROUTES = {
   '/connexion/statut': statutConnexion,
   '/connexion/fin': finConnexion,
   '/tour': tour,
+  '/tour/resultat': resultatTour,
+  '/tour/suite': suiteTour,
   '/fermer': fermer,
   // Une approbation ne vaut que pour le client à qui elle a été demandée.
   '/approbation': async (res, { hubUserId, id, ok }) => {

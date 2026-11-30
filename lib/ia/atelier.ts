@@ -116,7 +116,7 @@ export async function appelerAtelier(
   // L'espace voyage dans chaque appel signé : un atelier dispatché refuse ce qui n'est pas pour son tenant.
   const charge: Record<string, unknown> = { ...corps, tenantId: opts.tenantId };
   if ((corps as { tenantId?: unknown }).tenantId !== undefined && (corps as { tenantId?: unknown }).tenantId !== opts.tenantId) throw new Error('atelier_tenant_incoherent');
-  if (chemin === '/tour') {
+  if (chemin === '/tour' || chemin.startsWith('/tour/')) {
     const t = corps as { hubUserId?: unknown; sessionId?: unknown };
     if (typeof t.hubUserId !== 'string' || typeof t.sessionId !== 'string' || !opts.tenantId) throw new Error('atelier_tour_incomplet');
     charge.intention = jetonIntention(c.secret, { hubUserId: t.hubUserId, tenantId: opts.tenantId, sessionId: t.sessionId });
@@ -137,7 +137,7 @@ export async function appelerAtelier(
   if (r.status !== 401 || !cleCommuneAcceptee(Date.now())) return r;
   console.warn(JSON.stringify({ tag: '[ia][atelier] cle_commune', sens: 'vers_atelier', t8: suffixeAtelier(opts.tenantId ?? '') }));
   const ancienne = { ...charge };
-  if (chemin === '/tour') {
+  if (chemin === '/tour' || chemin.startsWith('/tour/')) {
     const t = corps as { hubUserId: string; sessionId: string };
     ancienne.intention = jetonIntention(c.maitre, { hubUserId: t.hubUserId, tenantId: opts.tenantId!, sessionId: t.sessionId });
   }
