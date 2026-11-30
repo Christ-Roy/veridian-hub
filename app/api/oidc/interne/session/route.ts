@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { lireSigne, panne, pasDeCache } from '@/lib/oidc/requete';
+import { ouvrirEspaceALaPremiereEntree } from '@/lib/oidc/premiere-entree';
 import { verdictDeSession } from '@/lib/oidc/verdict';
 
 export const runtime = 'nodejs';
@@ -20,7 +21,13 @@ export async function POST(request: Request) {
   const e = await lireSigne(request, Corps, 'session');
   if (!e.ok) return e.reponse;
   try {
-    return NextResponse.json(await verdictDeSession(prisma, await auth()), { headers: pasDeCache });
+    const session = await auth();
+    const v = await verdictDeSession(prisma, session);
+    // Première connexion à une app à espace (Builder) : l'espace naît ici, puis le verdict porte la nouvelle organisation.
+    if ((await ouvrirEspaceALaPremiereEntree(prisma as never, e.corps.client_id, v)) === 'cree') {
+      return NextResponse.json(await verdictDeSession(prisma, session), { headers: pasDeCache });
+    }
+    return NextResponse.json(v, { headers: pasDeCache });
   } catch (err) {
     return panne('session', err);
   }
