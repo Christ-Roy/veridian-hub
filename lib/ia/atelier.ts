@@ -50,7 +50,11 @@ export const ECHEANCE_CLE_COMMUNE = Date.parse('2026-12-01T12:00:00Z');
 const cleCommuneAcceptee = (maintenant: number) => maintenant < ECHEANCE_CLE_COMMUNE;
 
 async function config(env: NodeJS.ProcessEnv = process.env, tenantId?: string) {
-  const url = tenantId ? (await adresseAtelierDuTenant(tenantId, env))?.replace(/\/+$/, '') : undefined;
+  // Un « absent » gardé 5 s en cache ne suffit pas à conclure : l'autre copie du Hub a pu voir l'atelier naître entre-temps
+  // et l'écran demande alors la connexion ici (30/11, cas 63 rouge 1 fois sur 4 : la connexion n'est jamais partie). On relit
+  // le catalogue sans cache avant de dire « pas d'atelier ».
+  const lue = tenantId ? ((await adresseAtelierDuTenant(tenantId, env)) ?? (await adresseAtelierDuTenant(tenantId, env, { frais: true }))) : undefined;
+  const url = lue?.replace(/\/+$/, '');
   const maitre = env.ATELIER_SECRET ?? '';
   return url && tenantId && maitre.length >= 32 ? { url, secret: cleAtelier(maitre, tenantId), maitre } : null;
 }

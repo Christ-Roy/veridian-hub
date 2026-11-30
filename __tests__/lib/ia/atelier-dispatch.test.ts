@@ -11,7 +11,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { adresseAtelierDuTenant } from '@/lib/ia/atelier';
+import { adresseAtelierDuTenant, atelierConfigure } from '@/lib/ia/atelier';
 import { adresseAuCatalogue, connecterAtelier, etatAtelier, oublierCacheAteliers } from '@/lib/ia/atelier-dispatch';
 
 const T = '359b76d5-bab7-4773-a889-cf4cf0248869';
@@ -162,6 +162,12 @@ describe('l\'adresse d\'un atelier né', () => {
     nomad.services['hub-atelier-359b76d5'] = [];
     expect(await adresseAuCatalogue(T, env, { maintenant: 20_000 })).toBe('http://100.96.29.49:24009');
     expect(await adresseAuCatalogue(T, env, { maintenant: 32_000 })).toBeUndefined();
+  });
+
+  it('un « absent » en cache ne fait pas conclure : l\'atelier né entre-temps (vu par l\'autre copie) est relu au catalogue', async () => {
+    expect(await adresseAuCatalogue(T, env)).toBeUndefined(); // cette copie a lu juste avant la naissance : « absent » gardé 5 s
+    nomad.services['hub-atelier-359b76d5'] = [inscription(24009, 7)];
+    expect(await atelierConfigure(T, env)).toBe(true);
   });
 
   it('jamais l\'inscription d\'un autre service', async () => {
