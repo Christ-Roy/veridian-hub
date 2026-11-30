@@ -180,8 +180,9 @@ RUN echo '{"type":"module","overrides":{"deepmerge-ts":"8.0.1","effect":"3.22.5"
     cp -rp /tmp/node_modules/* /app/node_modules/ && \
     rm -rf /tmp/node_modules /tmp/package.json /root/.npm
 
-# Le code de l'atelier et du mode programme : petit, il change souvent.
-COPY atelier/regles.mjs atelier/serveur.mjs atelier/proxy.mjs /opt/atelier/
+# Le code de l'atelier et du mode programme : petit, il change souvent. Tous les modules de l'atelier (30/11 : outils-app.mjs
+# oublié dans une liste à la main, les deux ateliers fixes plantaient au démarrage ; garde contrat/atelier-image).
+COPY atelier/*.mjs /opt/atelier/
 
 COPY --chmod=0444 programme/executeur.mjs /opt/programme/prison/app/executeur.mjs
 COPY --chmod=0444 programme/superviseur.mjs programme/passerelle.mjs /opt/programme/
