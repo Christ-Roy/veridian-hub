@@ -226,10 +226,8 @@ const claims = async (f: ReturnType<typeof appFactice>) => {
 };
 
 describe('espace (tenant_id signé)', () => {
-  it('une app coupée pour lui, cochée par une organisation, s\'appelle par la porte, pour son membre vivant seulement', async () => {
+  it('une app réservée cochée par une organisation s\'appelle par la porte, pour son membre vivant seulement', async () => {
     db.tenantApp.lignes.length = 0;
-    // Ouverte par défaut depuis le 29/11 (VER-279) : coupée pour lui, seule l'organisation peut la rouvrir.
-    db.tenantApp.lignes.push({ userId: HUB_USER, appKey: 'twenty', enabled: false });
     (db as any).mcpApp.lignes[0].appKey = 'twenty';
     const lire = (db as any).tenant.findMany;
     (db as any).tenant.findMany = async (q: any) => (q.where.OR ? [{ id: 't1' }] : lire(q));
