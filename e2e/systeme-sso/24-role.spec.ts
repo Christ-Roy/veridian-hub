@@ -14,8 +14,6 @@ import { creerCompteProuve, noterEspaceTwenty, type Compte } from './lib/parcour
 
 /** L'app « Liaisons », listée au catalogue du CRM. */
 const LIAISONS = '1a1ab23e-60e5-4eca-be1f-718c96055c79';
-/** Publiée en prod, listée nulle part : un Admin y reçoit le refus du catalogue, un membre celui du droit. */
-const TELEPHONIE = 'e3df4b02-559e-4624-b985-3fd49cfd1725';
 
 cas(null, 'rôle : le Hub promeut, le CRM laisse installer ; il rétrograde, le CRM refuse', async ({ browser }) => {
   const staging = /staging/.test(HUB_URL);
@@ -44,19 +42,21 @@ cas(null, 'rôle : le Hub promeut, le CRM laisse installer ; il rétrograde, le 
     }
 
     const jeton = await obtenirJetonMcp(browser, M, 'TEST ROLE');
-    const APP = staging ? LIAISONS : TELEPHONIE;
+    // Prod aussi (CRM, 30/11) : réinstaller Liaisons, app de base déjà posée, est inerte (« already installed » après les contrôles de droits).
+    const APP = LIAISONS;
     const listees = async (ou: string) => (await outil(jeton, 'executer_outil', { nom: 'twenty.list_available_apps', espace: ou })).texte.replace(/\\"/g, '"');
     /** Ce que le CRM répond vraiment : le droit, le catalogue, ou l'installation. Tout le reste se montre tel quel, jamais deviné. */
     const installer = async (ou: string): Promise<string> => {
       const r = await outil(jeton, 'executer_outil', { nom: 'twenty.install_app', arguments: { universalIdentifier: APP }, espace: ou });
       const t = r.texte.replace(/\\"/g, '"');
-      if (/Outil inconnu : twenty\.install_app/.test(t) || /Tool "install_app" not found/.test(t)) return 'droit';
+      if (/Outil inconnu : twenty\.install_app/.test(t) || /Tool "install_app" not found/.test(t) || /not available to this caller|do not have permission/i.test(t)) return 'droit';
+      if (/is already installed in this workspace/.test(t)) return 'deja_installee';
       if (t.includes(`Installation of application ${APP} is not allowed on workspace`)) return 'catalogue';
       return /"success":\s*true/.test(t) ? 'installee' : `autre : ${t.slice(0, 300)}`;
     };
     const refuse = async (quand: string, ou = T.slug) => expect(await installer(ou), quand).toBe('droit');
     const accepte = async (quand: string, ou = T.slug) => {
-      expect(await installer(ou), quand).toBe(staging ? 'installee' : 'catalogue');
+      expect(await installer(ou), quand).toBe(staging ? 'installee' : 'deja_installee');
       // « Installée » veut dire version non nulle : le message de retour ne suffit pas (CRM, 24/11).
       if (staging) await expect.poll(async () => new RegExp(`${APP}[^{}]*"installedVersion":\\s*"`).test(await listees(ou)), { timeout: 60_000, message: `${quand} : version installée` }).toBe(true);
     };
@@ -76,8 +76,8 @@ cas(null, 'rôle : le Hub promeut, le CRM laisse installer ; il rétrograde, le 
       const promu = await poser('admin');
       expect([promu.status, promu.json.apps], JSON.stringify(promu.json).slice(0, 300)).toEqual([200, attendu]);
     }
-    // Si Téléphonie venait à être ouverte à tous, l'essai installerait pour de vrai : on regarde juste avant.
-    if (!staging && (await listees(T.slug)).includes(TELEPHONIE)) throw new NonAbouti('Téléphonie est listée en prod : l\'essai l\'installerait');
+    // Liaisons doit être DÉJÀ posée (app de base de chaque espace) : sinon le premier appel l'installerait pour de vrai.
+    if (!staging && !new RegExp(`${LIAISONS}[^{}]*"installedVersion":\\s*"`).test(await listees(T.slug))) throw new NonAbouti('Liaisons pas encore posée dans l\'espace : le premier appel l\'installerait');
     const t0 = Date.now();
     await accepte('promu');
     const effet = Date.now() - t0;
