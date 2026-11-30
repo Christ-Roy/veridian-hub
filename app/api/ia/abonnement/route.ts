@@ -9,12 +9,17 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { writeAuditLog } from '@/lib/admin/audit-log';
 import { appelerAtelier, atelierOuvertPourTenant, FOURNISSEUR_ABONNEMENT, MOTEUR_ABONNEMENT } from '@/lib/ia/atelier';
 import { espaceAtelier } from '@/lib/ia/atelier-espace';
+import { avecPatience, codeDe, NON_RECUE } from '@/lib/ia/atelier-patience';
+import { oublierCacheAteliers, suffixeAtelier } from '@/lib/ia/atelier-dispatch';
 import { contexteUtilisateur } from '@/lib/ia/contexte';
 import { refusSiCroisee } from '@/lib/ia/requete';
 import { prisma } from '@/lib/prisma';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+/** Sans effet de bord : rejouées aussi sur un 502/503 pendant que l'atelier redémarre. Jamais `code` ni `approbation`. */
+const REJOUABLES = new Set<string>(['debut', 'statut', 'fin']);
 
 const ACTIONS = { debut: '/connexion/debut', code: '/connexion/code', statut: '/connexion/statut', fin: '/connexion/fin', approbation: '/approbation' } as const;
 
@@ -37,12 +42,33 @@ export async function POST(req: NextRequest) {
   if (action === 'approbation') Object.assign(charge, { id: corps?.id, ok: corps?.ok === true });
 
   // Un échec réseau vers l'atelier se dit : quelle copie du Hub, quel atelier, quelle cause (30/11 : 1 naissance sur 3 sans
-  // aucune connexion reçue par l'atelier, et rien au journal du Hub pour dire pourquoi).
-  const r = await appelerAtelier(ACTIONS[action], charge, { tenantId }).catch((e: unknown) => {
-    const cause = e instanceof Error ? ((e.cause as { code?: string } | undefined)?.code ?? e.message) : 'erreur';
-    console.error(JSON.stringify({ tag: '[ia][atelier] injoignable', action, t8: tenantId.slice(0, 8), cause: String(cause).slice(0, 120), alloc: (process.env.NOMAD_ALLOC_ID ?? '').slice(0, 8) || null }));
-    return null;
-  });
+  // aucune connexion reçue par l'atelier, et rien au journal du Hub pour dire pourquoi). L'atelier qui redémarre (après une
+  // déconnexion) se patiente, borné (lib/ia/atelier-patience.ts) : le clic de Robert du 30/11 à 10:19:56 échouait pour 16 s.
+  const t0 = Date.now();
+  // Connexion refusée : l'adresse retenue est oubliée, chaque essai suivant relit le catalogue. Un atelier qui vient de se fermer
+  // reste inscrit quelques secondes chez Nomad (Robert, 30/11 : « Débrancher et fermer » puis « Connecter Claude » aussitôt) ;
+  // une fois désinscrit, `config` ne trouve plus d'adresse : l'écran le fait renaître (`atelier_a_renaitre`).
+  const essai = () =>
+    appelerAtelier(ACTIONS[action], charge, { tenantId }).catch((e: unknown) => {
+      if (NON_RECUE.has(codeDe(e))) oublierCacheAteliers(suffixeAtelier(tenantId));
+      throw e;
+    });
+  let aRenaitre = false;
+  const r = await avecPatience(essai, { rejouable: REJOUABLES.has(action) })
+    .then(({ r: rep, essais }) => {
+      if (essais > 1) console.info(JSON.stringify({ tag: '[ia][atelier] patience', action, t8: tenantId.slice(0, 8), essais, ms: Date.now() - t0, statut: rep.status }));
+      return rep;
+    })
+    .catch((e: unknown) => {
+      if (codeDe(e) === 'atelier_non_configure') {
+        aRenaitre = true;
+        console.info(JSON.stringify({ tag: '[ia][atelier] a_renaitre', action, t8: tenantId.slice(0, 8), ms: Date.now() - t0 }));
+        return null;
+      }
+      console.error(JSON.stringify({ tag: '[ia][atelier] injoignable', action, t8: tenantId.slice(0, 8), cause: String(codeDe(e)).slice(0, 120), ms: Date.now() - t0, alloc: (process.env.NOMAD_ALLOC_ID ?? '').slice(0, 8) || null }));
+      return null;
+    });
+  if (!r && aRenaitre) return NextResponse.json({ error: 'atelier_a_renaitre' }, { status: 409 });
   if (!r) return NextResponse.json({ error: 'atelier_injoignable' }, { status: 502 });
   const j = (await r.json().catch(() => ({}))) as { connecte?: boolean; email?: string | null; abonnement?: string | null; url?: string; error?: string };
 

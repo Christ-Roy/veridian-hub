@@ -42,10 +42,25 @@ export function ConnecterClaude(props: {
 
   const echec = (code: string | undefined, etape: 'debut' | 'code' | 'atelier') => setMessage(`${messageEchec(code, etape)}${code ? ` (code : ${code})` : ''}`);
 
-  async function debutCode() {
+  async function debutCode(renaitre = true): Promise<void> {
     const { ok, j } = await poster('/api/ia/abonnement', { action: 'debut', tenant_id: props.tenantId });
+    // L'atelier vient de se fermer (« Débrancher et fermer » puis « Connecter Claude » aussitôt, Robert 30/11) : on le fait
+    // renaître et on reprend, une fois, sans nouveau clic.
+    if (j.error === 'atelier_a_renaitre' && renaitre) return naitre(false);
     if (!ok || !j.url) return echec(j.error, 'debut');
     setUrl(j.url);
+  }
+
+  /** Demande la naissance (idempotente), puis ouvre le parcours de code dès que l'atelier répond. */
+  async function naitre(renaitre = true): Promise<void> {
+    const { ok, j } = await poster('/api/ia/atelier/connecter', { tenant_id: props.tenantId });
+    if (!ok) return echec(j.error, 'atelier');
+    if (j.etat === 'ne') {
+      setEtat('a_connecter');
+      return debutCode(renaitre);
+    }
+    setEtat('naissance');
+    return attendreNaissance();
   }
 
   /** L'atelier naît : l'écran relit l'état (sans rien créer) jusqu'à ce qu'il réponde, puis ouvre le parcours de code. */
@@ -69,14 +84,7 @@ export function ConnecterClaude(props: {
     setMessage(null);
     try {
       if (etat === 'a_connecter') return await debutCode();
-      const { ok, j } = await poster('/api/ia/atelier/connecter', { tenant_id: props.tenantId });
-      if (!ok) return echec(j.error, 'atelier');
-      if (j.etat === 'ne') {
-        setEtat('a_connecter');
-        return await debutCode();
-      }
-      setEtat('naissance');
-      await attendreNaissance();
+      await naitre();
     } finally {
       setEnvoi(false);
     }

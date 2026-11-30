@@ -64,18 +64,36 @@ describe('POST /api/ia/abonnement', () => {
     expect(m.atelier).toHaveBeenCalledWith('/connexion/debut', { hubUserId: ROBERT }, { tenantId: ESPACE });
   });
 
-  it('atelier injoignable : 502 nommé, et le journal dit la cause et l\'atelier (jamais un échec muet)', async () => {
+  it('atelier injoignable (la requête a pu arriver) : 502 nommé, et le journal dit la cause et l\'atelier (jamais un échec muet)', async () => {
     m.contexte.mockResolvedValue(contexte(ROBERT));
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    m.atelier.mockRejectedValueOnce(Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } }));
+    m.atelier.mockRejectedValueOnce(Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNRESET' } }));
     const r = await POST(req({ action: 'debut', tenant_id: ESPACE }));
     expect(r.status).toBe(502);
     expect(await r.json()).toEqual({ error: 'atelier_injoignable' });
+    expect(m.atelier).toHaveBeenCalledTimes(1);
     const ligne = err.mock.calls.map((c) => String(c[0])).find((l) => l.includes('[ia][atelier] injoignable'));
     expect(ligne).toBeTruthy();
-    expect(JSON.parse(ligne!)).toMatchObject({ action: 'debut', cause: 'ECONNREFUSED', t8: ESPACE.slice(0, 8) });
+    expect(JSON.parse(ligne!)).toMatchObject({ action: 'debut', cause: 'ECONNRESET', t8: ESPACE.slice(0, 8) });
     err.mockRestore();
   });
+
+  it('atelier qui redémarre (connexion refusée puis réponse) : le Hub patiente, la connexion démarre (Robert, 30/11)', async () => {
+    m.contexte.mockResolvedValue(contexte(ROBERT));
+    m.atelier.mockRejectedValueOnce(Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } }));
+    const r = await POST(req({ action: 'debut', tenant_id: ESPACE }));
+    expect([r.status, (await r.json()).url]).toEqual([200, 'https://claude.com/cai/oauth/authorize?x']);
+    expect(m.atelier).toHaveBeenCalledTimes(2);
+  }, 10_000);
+
+  it('atelier fermé puis désinscrit (« Débrancher et fermer » puis « Connecter Claude ») : 409 atelier_a_renaitre, l\'écran le fait renaître', async () => {
+    m.contexte.mockResolvedValue(contexte(ROBERT));
+    m.atelier
+      .mockRejectedValueOnce(Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } }))
+      .mockRejectedValueOnce(new Error('atelier_non_configure'));
+    const r = await POST(req({ action: 'debut', tenant_id: ESPACE }));
+    expect([r.status, await r.json()]).toEqual([409, { error: 'atelier_a_renaitre' }]);
+  }, 10_000);
 
   it('coupé par un admin : refusé, atelier vivant ou non', async () => {
     t.tenants = [{ id: ESPACE, userId: ROBERT, metadata: { ia_atelier: { coupe: true } } }];

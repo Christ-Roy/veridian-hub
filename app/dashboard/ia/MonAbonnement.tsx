@@ -30,6 +30,8 @@ export function messageEchec(code: string | undefined, etape: 'debut' | 'code' |
       return 'Trop de tentatives en peu de temps. Patientez quelques minutes.';
     case 'adresse_introuvable':
       return "Anthropic n'a pas proposé de page de connexion. Réessayez dans quelques minutes.";
+    case 'atelier_a_renaitre':
+      return "Le service qui relie votre abonnement redémarre. Recliquez sur « Connecter Claude » dans une minute.";
     case 'connexion_non_commencee':
       return 'La connexion a expiré (10 minutes). Recommencez depuis « Connecter Claude ».';
     case 'code_invalide':

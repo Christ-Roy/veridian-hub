@@ -73,13 +73,36 @@ cas(null, 'Connecter Claude : le clic fait naître l\'atelier de l\'espace, sans
     const apres = await etat();
     expect(apres.etat, 'atelier inscrit au catalogue Nomad après le clic').toBe('ne');
 
+    // 2bis. Le geste de Robert du 30/11 : « Débrancher et fermer » (l'atelier sort, Nomad le garde inscrit quelques secondes),
+    // puis « Connecter Claude » aussitôt depuis une page fraîche. Le clic doit mener au lien d'Anthropic, jamais à
+    // « La connexion n'a pas pu démarrer ». Rouge sur la version d'avant (10:19:56, ECONNREFUSED vers l'atelier fermé).
+    const fin = await page.evaluate(async (t) => {
+      const r = await fetch('/api/ia/atelier/fermer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenant_id: t }) });
+      return `${r.status} ${(await r.text()).slice(0, 120)}`;
+    }, E.tenantId!);
+    expect(fin, 'débrancher et fermer').toMatch(/^200 .*"ferme":true/);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await bouton.waitFor({ state: 'visible', timeout: 30_000 });
+    const t1 = Date.now();
+    await bouton.click();
+    const relien = await Promise.race([
+      lien.waitFor({ state: 'visible', timeout: 120_000 }).then(() => 'lien'),
+      page.getByText(/n'a pas pu démarrer|\(code : /).waitFor({ state: 'visible', timeout: 120_000 }).then(() => 'echec'),
+    ]).catch(() => 'rien');
+    await page.screenshot({ path: '.run/captures/atelier-2bis-reconnexion.png', fullPage: true });
+    if (relien !== 'lien') {
+      const texte = (await page.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
+      throw new Error(`reconnexion juste après la déconnexion : ${relien} (écran : « ${(texte.match(/[^.]*(n'a pas pu démarrer|\(code : [^)]+\))[^.]*/)?.[0] ?? texte.slice(-200)).trim()} »)`);
+    }
+    const reconnexionS = Math.round((Date.now() - t1) / 1000);
+
     // 3. La suppression du compte efface sa connexion dans l'atelier et le ferme.
     const sup = await supprimerTenantHub(E.email);
     supprime = sup.status < 300;
     expect(sup.status, 'suppression du compte').toBeLessThan(300);
     const issues = ((sup.json as { apps?: Issue[] }).apps ?? []).filter((i) => i.app === 'atelier');
     expect(issues, 'issue atelier du delete-tenant').toEqual([{ app: 'atelier', cible: E.tenantId, ok: true, detail: 'connexion effacée, fermé' }]);
-    return `atelier né en ${naissanceS} s après le clic, rien avant ; fermé à la suppression du compte`;
+    return `atelier né en ${naissanceS} s après le clic, rien avant ; déconnecté puis reconnecté en ${reconnexionS} s ; fermé à la suppression du compte`;
   } finally {
     await ctx.close();
     if (!supprime) await supprimerTenantHub(E.email).catch(() => undefined);
