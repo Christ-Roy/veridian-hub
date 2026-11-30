@@ -61,6 +61,16 @@ describe('apps réservées par conception', () => {
   });
 });
 
+describe('Builder : ouvert seulement là où son espace existe', () => {
+  it('sans espace : fermé aux deux usages ; espace noté dans une organisation vivante : ouvert ; coupure : fermé', async () => {
+    expect(await appAccessible(base({}), U, 'builder', 'affichage')).toBe(false);
+    expect(await appAccessible(base({ tenants: [{ id: 't1', userId: U, metadata: {} }] }), U, 'builder', 'action')).toBe(false);
+    expect(await appAccessible(base({ tenants: [{ id: 't1', userId: U, metadata: { builder: { workspace_id: 't1' } } }] }), U, 'builder', 'action')).toBe(true);
+    expect(await appAccessible(base({ tenants: [{ id: 't1', userId: U, status: 'suspended', metadata: { builder: { workspace_id: 't1' } } }] }), U, 'builder', 'action')).toBe(false);
+    expect(await appAccessible(base({ lignes: [{ userId: U, appKey: 'builder', enabled: false }], tenants: [{ id: 't1', userId: U, metadata: { builder: { workspace_id: 't1' } } }] }), U, 'builder', 'action')).toBe(false);
+  });
+});
+
 describe('affichage', () => {
   it('ouvert par défaut, sans ligne ni espace', async () => {
     expect(await appsAccessibles(base({}), U, ['twenty', 'analytics', 'academy'], 'affichage')).toEqual(new Set(['twenty', 'analytics', 'academy']));

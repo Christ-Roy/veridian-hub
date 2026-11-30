@@ -24,7 +24,13 @@ import { appsParOrganisation } from './organisation';
 export const APPS_RESERVEES: readonly string[] = ['cms'];
 
 /** Clé `tenant_apps` (et registre MCP) → clé de la note d'espace sur le tenant (`metadata.<app>`). */
-export const NOTE_ESPACE: Record<string, string> = { twenty: 'crm', analytics: 'analytics', academy: 'academy', cms: 'cms' };
+export const NOTE_ESPACE: Record<string, string> = { twenty: 'crm', analytics: 'analytics', academy: 'academy', cms: 'cms', builder: 'builder' };
+
+/**
+ * Ouvertes seulement là où leur espace existe, à tous les usages (30/11) : Builder n'a pas de case à cocher, son espace naît à la
+ * première entrée de l'utilisateur (lib/oidc/premiere-entree.ts). Réservée par conception (parente, 30/11) : sans espace, rien.
+ */
+export const OUVERTES_PAR_ESPACE: readonly string[] = ['builder'];
 
 export type Usage = 'affichage' | 'action';
 type Db = Pick<PrismaClient, 'tenantApp' | 'tenant' | 'tenantMember' | 'organisation'>;
@@ -54,6 +60,7 @@ export async function appsAccessibles(db: Db, hubUserId: string, cles: readonly 
     for (const k of cles) {
       const l = ligne.get(k);
       if (l === true) ouvertes.add(k);
+      else if (l === undefined && OUVERTES_PAR_ESPACE.includes(k)) aVerifier.push(k);
       else if (l === undefined && parDefaut(k)) {
         if (usage === 'affichage' || o.espace === 'peut_naitre') ouvertes.add(k);
         else aVerifier.push(k);
