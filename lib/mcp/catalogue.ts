@@ -110,6 +110,7 @@ export async function sessionPour(app: AppInscrite, qui: Appelant, deps: Deps = 
     scope: qui.scope,
     tenantId,
     orgRole: deps.orgRole,
+    tour: qui.tour,
   });
   const s = new SessionApp(app.mcpUrl, jeton, deps.fetchImpl, deps.session);
   await s.ouvrir();

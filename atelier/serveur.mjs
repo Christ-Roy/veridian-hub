@@ -226,7 +226,8 @@ async function tour(res, { hubUserId, tenantId, sessionId, nouvelle, message, ou
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
   t.attacher(res);
   res.on('close', () => t.detacher(res));
-  const ctx = { hubUserId, tenantId, sessionId };
+  // Une question de l'utilisateur = un tour : son identifiant suit chaque appel d'outil jusqu'aux apps (Builder, 30/11).
+  const ctx = { hubUserId, tenantId, sessionId, tour: randomUUID() };
   const serveurApp = outilsOk.length
     ? createSdkMcpServer({
         name: 'app',

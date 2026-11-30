@@ -48,6 +48,12 @@ describe('signerPourProgramme', () => {
 });
 
 describe('signerPourApp et la clé', () => {
+  it('une question de l\'utilisateur (atelier) porte initiative et tour ; sans elle, aucun des deux (Builder, 30/11)', async () => {
+    const tour = '6a1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+    const avec = await lire(await signerPourApp({ ...APP, tour }, env), APP.audience);
+    const sans = await lire(await signerPourApp(APP, env), APP.audience);
+    expect([avec.initiative, avec.tour, sans.initiative ?? null, sans.tour ?? null]).toEqual(['utilisateur', tour, null, null]);
+  });
   it('tenant_id n\'est signé que s\'il est choisi', async () => {
     expect(await lire(await signerPourApp(APP, env), APP.audience)).not.toHaveProperty('tenant_id');
     expect(await lire(await signerPourApp({ ...APP, tenantId: 't-1' }, env), APP.audience)).toMatchObject({ sub: 'u-1', tenant_id: 't-1', client_id: 'c-1' });
