@@ -34,11 +34,20 @@ cas(null, 'curieux : il ouvre son CRM depuis le tableau de bord, puis son IA voi
     try {
       const page = await ctx.newPage();
       await page.goto(`${HUB_URL}/dashboard`, { waitUntil: 'domcontentloaded' });
-      const carte = page.locator(`a[href*="${encodeURIComponent(new URL(APP_URL.twenty).origin)}"]`).first();
-      if ((await carte.count()) === 0) throw new NonAbouti('aucune carte CRM sur le tableau de bord de ce compte');
-      const hote = new URL(APP_URL.twenty).host;
-      await Promise.all([page.waitForURL((u) => u.host === hote || /\/auth\/bounce\/error/.test(u.pathname), { timeout: 90_000 }), carte.click()]);
-      expect(new URL(page.url()).host, `le clic mène au CRM : ${page.url().slice(0, 160)}`).toBe(hote);
+      // La carte ouvre le CRM dans un nouvel onglet (`ServiceCard`, lien en clair) ; le CRM renvoie au Hub pour le rebond, qui le ramène.
+      const origine = new URL(APP_URL.twenty).origin;
+      const carte = page.locator(`a[href^="${origine}"]`).first();
+      if ((await carte.count()) === 0) throw new NonAbouti(`aucune carte CRM (lien ${origine}) sur le tableau de bord de ce compte`);
+      // Toutes les navigations du contexte, écoutées AVANT le clic : le passage par le Hub ne peut pas être manqué.
+      const vus: string[] = [];
+      ctx.on('request', (r) => { if (r.isNavigationRequest()) vus.push(r.url()); });
+      const [onglet] = await Promise.all([ctx.waitForEvent('page'), carte.click()]);
+      const hote = new URL(origine).host;
+      const hub = new URL(HUB_URL).host;
+      await expect
+        .poll(() => vus.some((u) => new URL(u).host === hub) && new URL(onglet.url()).host === hote && !/\/auth\/bounce\/error/.test(onglet.url()), { timeout: 90_000, message: `retour au CRM après le rebond : ${vus.map((u) => u.slice(0, 80)).join(' → ')}` })
+        .toBe(true);
+      await onglet.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {});
     } finally {
       await ctx.close();
     }
