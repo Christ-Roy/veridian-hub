@@ -225,12 +225,12 @@ async function tour(res, { hubUserId, tenantId, sessionId, nouvelle, message }) 
     includePartialMessages: true,
     abortController: arret,
     // Une écriture attend l'humain ; la lecture seule se décide au Hub, d'après la déclaration de l'outil.
-    canUseTool: async (nom, input) => {
+    canUseTool: async (nom, input, options) => {
       if (nom !== 'mcp__veridian__executer_outil') return { behavior: 'deny', message: 'outil non autorisé' };
       const { lectureSeule } = await appelHub('/api/ia/atelier/lecture-seule', { ...ctx, nom: input.nom }).catch(() => ({ lectureSeule: false }));
       if (lectureSeule) return { behavior: 'allow', updatedInput: input };
       const id = randomUUID();
-      ecrire({ type: 'approbation', id, outil: input.nom, arguments: input.arguments ?? {} });
+      ecrire({ type: 'approbation', id, outil_id: options?.toolUseID ?? null, outil: input.nom, arguments: input.arguments ?? {} });
       const ok = await new Promise((resolve) => {
         approbations.set(id, { hubUserId, resolve });
         setTimeout(() => resolve(false), ATTENTE_APPROBATION_MS).unref();
@@ -267,7 +267,16 @@ async function tour(res, { hubUserId, tenantId, sessionId, nouvelle, message }) 
         for (const b of m.message?.content ?? []) {
           if (b.type === 'tool_use') {
             texteApresOutil = false;
-            ecrire({ type: 'outil', nom: b.input?.nom ?? b.name });
+            // 30/11 : identifiant, nom réel (executer_outil porte le sien) et arguments, pour la fenêtre (ChatIa).
+            ecrire({ type: 'outil', id: b.id, nom: b.input?.nom ?? b.name, arguments: b.input?.arguments ?? b.input ?? null });
+          }
+        }
+      } else if (m.type === 'user') {
+        // Résultat d'un outil, tel que le SDK le rend au modèle : texte ou blocs de texte.
+        for (const b of m.message?.content ?? []) {
+          if (b.type === 'tool_result') {
+            const texte = typeof b.content === 'string' ? b.content : (b.content ?? []).map((c) => (c?.type === 'text' ? c.text : '')).join('\n');
+            ecrire({ type: 'outil_resultat', id: b.tool_use_id, texte: String(texte).slice(0, 4000), erreur: b.is_error === true });
           }
         }
       } else if (m.type === 'result') {

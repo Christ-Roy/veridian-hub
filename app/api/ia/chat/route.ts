@@ -11,6 +11,7 @@ import { writeAuditLog } from '@/lib/admin/audit-log';
 import { atelierOuvertPourTenant } from '@/lib/ia/atelier';
 import { cleEnClair, estActive, estAppFenetre, moteurActif, ouvrirSession } from '@/lib/ia/branchements';
 import { tourAbonnement } from '@/lib/ia/chat-abonnement';
+import { modelesChat } from '@/lib/ia/modeles-chat';
 import { CoffreIndisponible, masquer } from '@/lib/ia/coffre';
 import { contexteUtilisateur, espaceDe, parJour, parMinute } from '@/lib/ia/contexte';
 import { ecrireFil } from '@/lib/ia/fils';
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest) {
   const brut = await req.text();
   if (brut.length > TAILLE_MAX) return NextResponse.json({ error: 'trop_gros' }, { status: 413 });
   const corps = (() => { try { return JSON.parse(brut); } catch { return null; } })() as
-    | { app?: unknown; tenantId?: unknown; sessionId?: unknown; messages?: unknown }
+    | { app?: unknown; tenantId?: unknown; sessionId?: unknown; messages?: unknown; modele?: unknown }
     | null;
   // Le CRM n'a plus de fenêtre au Hub : son chat natif passe par /api/ia/v1 (23/11).
   if (!corps || !estAppFenetre(corps.app) || !Array.isArray(corps.messages)) {
@@ -79,12 +80,15 @@ export async function POST(req: NextRequest) {
   }
   if (!branche) return NextResponse.json({ error: 'pas_de_branchement' }, { status: 409 });
   const cles = [branche.cle];
+  // Le modèle choisi dans la fenêtre : seulement s'il fait partie des modèles de chat de cette clé (sinon, celui du branchement).
+  const demande = typeof corps.modele === 'string' && corps.modele !== branche.modele ? corps.modele : null;
+  const modele = demande && (await modelesChat(branche.fournisseur, branche.cle, branche.modele)).includes(demande) ? demande : branche.modele;
 
   const messages = corps.messages as UIMessage[];
   const outils = outilsDeLaPorte(prisma, c.qui, espace.id, cles);
   let outilsAppeles = 0;
   const result = streamText({
-    model: modelePour(branche.fournisseur, branche.modele, branche.cle),
+    model: modelePour(branche.fournisseur, modele, branche.cle),
     system: CONSIGNES,
     messages: await convertToModelMessages(messages, { tools: outils, ignoreIncompleteToolCalls: true }),
     tools: outils,
@@ -103,7 +107,7 @@ export async function POST(req: NextRequest) {
         actor: c.email,
         targetType: 'ia_chat',
         targetId: c.hubUserId,
-        payload: { app, tenant_id: espace.id, session: empreinteSession(session.id), fournisseur: branche.fournisseur, modele: branche.modele, outils: outilsAppeles, jetons: totalUsage?.totalTokens ?? null },
+        payload: { app, tenant_id: espace.id, session: empreinteSession(session.id), fournisseur: branche.fournisseur, modele, outils: outilsAppeles, jetons: totalUsage?.totalTokens ?? null },
       });
     },
   });

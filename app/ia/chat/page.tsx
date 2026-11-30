@@ -5,6 +5,7 @@
 import { writeAuditLog } from '@/lib/admin/audit-log';
 import { getCurrentUser } from '@/lib/auth/get-user';
 import { estAppChat } from '@/lib/ia/branchements';
+import { moteurAffiche } from '@/lib/ia/modeles-chat';
 import { preuveIci } from '@/lib/federation/session';
 import { autoriserFenetre, LIEN_REFUS, MESSAGES_REFUS } from '@/lib/ia/fenetre';
 import { prisma } from '@/lib/prisma';
@@ -44,5 +45,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
       </p>
     );
   }
-  return <ChatIa app={p.app} tenantId={f.espace.id} sessionId={p.session ?? null} />;
+  // Le moteur et le modèle s'affichent ; la clé reste côté serveur (lib/ia/modeles-chat.ts).
+  const moteur = await moteurAffiche(prisma, user.supabaseUserId).catch(() => null);
+  return <ChatIa app={p.app} tenantId={f.espace.id} sessionId={p.session ?? null} moteur={moteur} />;
 }

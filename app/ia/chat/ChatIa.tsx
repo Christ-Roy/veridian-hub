@@ -9,9 +9,18 @@ import { DefaultChatTransport, lastAssistantMessageIsCompleteWithApprovalRespons
 import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Conversation, ConversationEmptyState } from '@/components/ai-elements/conversation';
+import { Message, MessageContent, Response } from '@/components/ai-elements/message';
+import { Loader } from '@/components/ai-elements/loader';
+import { ModelSelector, PromptInput } from '@/components/ai-elements/prompt-input';
+import { Tool, type EtatOutil } from '@/components/ai-elements/tool';
+import { nomEtArguments } from '@/lib/ia/outils-affichage';
+import type { MoteurAffiche } from '@/lib/ia/modeles-chat';
 
+type Props = { app: string; tenantId: string; sessionId: string | null; moteur: MoteurAffiche | null };
 
-type Props = { app: string; tenantId: string; sessionId: string | null };
+/** Une partie d'appel d'outil telle que le SDK la rend (`tool-<nom>` ou `dynamic-tool`). */
+type PartieOutil = { type: string; toolName?: string; state: EtatOutil; input?: unknown; output?: unknown; errorText?: string; approval?: { id: string } };
 
 /** L'origine de l'app hôte, si c'est une app Veridian ; jamais une origine quelconque. */
 function origineHote(): string | null {
@@ -48,12 +57,17 @@ const MESSAGES_ERREUR: Record<string, string> = {
   pas_de_branchement: "Aucun moteur n'est plus branché à votre compte : rechargez la fenêtre. Votre IA reliée, elle, travaille depuis son propre écran.",
   plafond: 'Trop de questions en peu de temps : réessayez dans un instant.',
   session_inconnue: 'Cette conversation ne peut pas être reprise ici.',
+  abonnement_ferme: "L'abonnement Claude n'est pas ouvert pour cet espace.",
 };
 
-export function ChatIa({ app, tenantId, sessionId: donnee }: Props) {
+export function ChatIa({ app, tenantId, sessionId: donnee, moteur }: Props) {
   const memoire = cleMemoire(app, tenantId);
   const [sessionId, setSessionId] = useState<string | null>(donnee);
   const session = useRef<string | null>(donnee);
+  // Modèle choisi dans la fenêtre (moteur à clé seulement) : envoyé à chaque question, validé par le Hub.
+  const modeleDefaut = moteur?.type === 'cle' ? moteur.modele : '';
+  const [modele, setModele] = useState(modeleDefaut);
+  const modeleRef = useRef(modeleDefaut);
   useEffect(() => {
     if (!donnee) {
       const m = lireMemoire(memoire);
@@ -65,11 +79,13 @@ export function ChatIa({ app, tenantId, sessionId: donnee }: Props) {
   }, [donnee, memoire]);
   const [texte, setTexte] = useState('');
   const [erreur, setErreur] = useState<string | null>(null);
+  // Réponses données aux autorisations, par identifiant (abonnement : carte d'outil ou data-approbation).
+  const [decisions, setDecisions] = useState<Record<string, boolean>>({});
 
   const { messages, setMessages, sendMessage, status, addToolApprovalResponse } = useChat({
     transport: new DefaultChatTransport({
       api: '/api/ia/chat',
-      body: () => ({ app, tenantId, sessionId: session.current }),
+      body: () => ({ app, tenantId, sessionId: session.current, modele: modeleRef.current || undefined }),
     }),
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
     onError: (e) => {
@@ -119,11 +135,74 @@ export function ChatIa({ app, tenantId, sessionId: donnee }: Props) {
 
   const occupe = status === 'submitted' || status === 'streaming';
 
-  // Moteur abonnement : l'approbation repart à l'atelier par le Hub, pendant que le tour attend.
-  const [decisions, setDecisions] = useState<Record<string, boolean>>({});
-  async function decider(id: string, ok: boolean) {
+  // Moteur abonnement : la réponse repart à l'atelier par le Hub, pendant que le tour attend. Moteur à clé : elle
+  // repart au SDK, qui reprend le tour.
+  async function repondre(id: string, ok: boolean) {
     setDecisions((d) => ({ ...d, [id]: ok }));
-    await fetch('/api/ia/abonnement', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approbation', id, ok }) });
+    if (moteur?.type === 'abonnement') {
+      await fetch('/api/ia/abonnement', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approbation', id, ok }) });
+      return;
+    }
+    addToolApprovalResponse({ id, approved: ok });
+  }
+
+  const pied = !moteur ? (
+    <span>Moteur indisponible</span>
+  ) : moteur.type === 'abonnement' ? (
+    <span className="truncate">{moteur.libelle}</span>
+  ) : (
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="truncate">{moteur.libelle}</span>
+      <ModelSelector
+        valeur={modele || moteur.modele}
+        options={moteur.modeles}
+        onChange={(v) => {
+          modeleRef.current = v;
+          setModele(v);
+        }}
+      />
+    </span>
+  );
+
+  function rendrePartie(p: UIMessage['parts'][number], i: number) {
+    if (p.type === 'text') return <Response key={i}>{p.text}</Response>;
+    if (p.type === 'data-approbation') {
+      const d = (p as unknown as { data: { id: string; outil: string; arguments: unknown } }).data;
+      const r = decisions[d.id];
+      const etat: EtatOutil = r === undefined ? 'approval-requested' : r ? 'approval-responded' : 'output-denied';
+      const { nom, arguments: args } = nomEtArguments(d.outil, d.arguments);
+      return (
+        <Tool
+          key={i}
+          nom={nom}
+          etat={etat}
+          entree={args}
+          onAutoriser={r === undefined ? () => void repondre(d.id, true) : undefined}
+          onRefuser={r === undefined ? () => void repondre(d.id, false) : undefined}
+        />
+      );
+    }
+    if (p.type === 'dynamic-tool' || p.type.startsWith('tool-')) {
+      const t = p as unknown as PartieOutil;
+      const brut = p.type === 'dynamic-tool' ? (t.toolName ?? 'outil') : p.type.slice('tool-'.length);
+      const { nom, arguments: args } = nomEtArguments(brut, t.input);
+      const decide = t.approval ? decisions[t.approval.id] : undefined;
+      const attend = t.state === 'approval-requested' && t.approval && decide === undefined;
+      const etat: EtatOutil = t.state === 'approval-requested' && decide !== undefined ? (decide ? 'approval-responded' : 'output-denied') : t.state;
+      return (
+        <Tool
+          key={i}
+          nom={nom}
+          etat={etat}
+          entree={args}
+          sortie={t.output}
+          erreur={t.errorText}
+          onAutoriser={attend && t.approval ? () => void repondre(t.approval!.id, true) : undefined}
+          onRefuser={attend && t.approval ? () => void repondre(t.approval!.id, false) : undefined}
+        />
+      );
+    }
+    return null;
   }
 
   return (
@@ -131,107 +210,38 @@ export function ChatIa({ app, tenantId, sessionId: donnee }: Props) {
       <header className="flex items-center justify-between border-b border-border px-4 py-2 text-sm font-medium">
         <span>Assistant Veridian</span>
         {messages.length > 0 && (
-          <Button size="sm" variant="ghost" onClick={nouvelleConversation} disabled={status === 'submitted' || status === 'streaming'}>
+          <Button size="sm" variant="ghost" onClick={nouvelleConversation} disabled={occupe}>
             Nouvelle conversation
           </Button>
         )}
       </header>
-      <div className="flex-1 space-y-3 overflow-y-auto p-4 text-sm" aria-live="polite">
-        {messages.length === 0 && <p className="text-muted-foreground">Posez une question sur vos données.</p>}
+      <Conversation>
+        {messages.length === 0 && <ConversationEmptyState>Posez une question sur vos données.</ConversationEmptyState>}
         {messages.map((m) => (
-          <div key={m.id} className={m.role === 'user' ? 'text-right' : ''}>
-            {m.parts.map((p, i) => {
-              if (p.type === 'text') {
-                return (
-                  <p
-                    key={i}
-                    className={
-                      m.role === 'user'
-                        ? 'inline-block whitespace-pre-wrap rounded-lg bg-primary px-3 py-2 text-primary-foreground'
-                        : 'whitespace-pre-wrap'
-                    }
-                  >
-                    {p.text}
-                  </p>
-                );
-              }
-              if (p.type === 'data-approbation') {
-                const d = (p as unknown as { data: { id: string; outil: string; arguments: unknown } }).data;
-                const reponse = decisions[d.id];
-                return (
-                  <div key={i} className="space-y-2 rounded-lg border border-border p-3" role="group" aria-label="Autorisation demandée">
-                    <p className="font-medium">L&apos;assistant veut modifier vos données</p>
-                    <p className="text-muted-foreground">Outil : {d.outil}</p>
-                    <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">{JSON.stringify(d.arguments ?? {}, null, 2)}</pre>
-                    {reponse === undefined ? (
-                      <div className="flex gap-2">
-                        <Button size="sm" onClick={() => decider(d.id, true)}>
-                          Autoriser
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => decider(d.id, false)}>
-                          Refuser
-                        </Button>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">{reponse ? 'Autorisé' : 'Refusé'}</p>
-                    )}
-                  </div>
-                );
-              }
-              if (p.type.startsWith('tool-')) {
-                const t = p as unknown as { state: string; input?: { nom?: string; arguments?: unknown }; approval?: { id: string } };
-                if (t.state === 'approval-requested' && t.approval) {
-                  return (
-                    <div key={i} className="space-y-2 rounded-lg border border-border p-3" role="group" aria-label="Autorisation demandée">
-                      <p className="font-medium">L&apos;assistant veut modifier vos données</p>
-                      <p className="text-muted-foreground">Outil : {t.input?.nom ?? 'inconnu'}</p>
-                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">
-                        {JSON.stringify(t.input?.arguments ?? {}, null, 2)}
-                      </pre>
-                      <div className="flex gap-2">
-                        <Button size="sm" onClick={() => addToolApprovalResponse({ id: t.approval!.id, approved: true })}>
-                          Autoriser
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => addToolApprovalResponse({ id: t.approval!.id, approved: false })}>
-                          Refuser
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                }
-                return (
-                  <p key={i} className="text-xs text-muted-foreground">
-                    {t.state === 'output-available' ? 'Données consultées' : 'Recherche dans vos apps…'}
-                  </p>
-                );
-              }
-              return null;
-            })}
-          </div>
+          <Message key={m.id} from={m.role === 'user' ? 'user' : 'assistant'}>
+            <MessageContent from={m.role === 'user' ? 'user' : 'assistant'}>
+              <div className="space-y-2">{m.parts.map((p, i) => rendrePartie(p, i))}</div>
+            </MessageContent>
+          </Message>
         ))}
-        {erreur && <p className="text-destructive">{erreur}</p>}
-      </div>
-      <form
-        className="flex gap-2 border-t border-border p-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!texte.trim() || occupe) return;
+        {occupe && <Loader />}
+        {erreur && (
+          <p role="alert" className="text-destructive">
+            {erreur}
+          </p>
+        )}
+      </Conversation>
+      <PromptInput
+        valeur={texte}
+        onValeur={setTexte}
+        occupe={occupe}
+        pied={pied}
+        onSubmit={() => {
           setErreur(null);
           void sendMessage({ text: texte.trim() });
           setTexte('');
         }}
-      >
-        <input
-          className="h-9 flex-1 rounded-md border border-input bg-background px-3 text-sm"
-          value={texte}
-          onChange={(e) => setTexte(e.target.value)}
-          placeholder="Votre question"
-          aria-label="Votre question"
-        />
-        <Button type="submit" size="sm" disabled={occupe || !texte.trim()}>
-          Envoyer
-        </Button>
-      </form>
+      />
     </div>
   );
 }
