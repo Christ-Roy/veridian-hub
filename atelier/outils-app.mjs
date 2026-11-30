@@ -199,7 +199,13 @@ export function definitionsOutils(outils, tour) {
     description: o.description,
     forme: schemaZod(o.parametres),
     gestionnaire: async (args) => {
-      const id = tour.reclamer(o.nom, args);
+      // Le SDK peut appeler le gestionnaire AVANT que la boucle du tour n'ait vu le message de l'outil (et l'ait mis en file) :
+      // on attend qu'il y soit, 5 s au plus (prod, 30/11 : sans cela, « outil indisponible » et le tour finissait sans l'app).
+      let id = tour.reclamer(o.nom, args);
+      for (let i = 0; !id && i < 100; i += 1) {
+        await new Promise((r) => setTimeout(r, 50));
+        id = tour.reclamer(o.nom, args);
+      }
       if (!id) return { content: [{ type: 'text', text: "Outil indisponible : l'application n'a pas reçu cet appel." }], isError: true };
       const r = await tour.attendreOutil(id);
       return { content: [{ type: 'text', text: String(r.texte ?? '') }], ...(r.erreur ? { isError: true } : {}) };

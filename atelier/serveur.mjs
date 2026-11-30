@@ -248,6 +248,9 @@ async function tour(res, { hubUserId, tenantId, sessionId, nouvelle, message, ou
     canUseTool: async (nom, input, options) => {
       if (estOutilApp(nom)) return { ...autoriserOutilApp(nom, nomsApp), updatedInput: input };
       if (nom !== 'mcp__veridian__executer_outil') return { behavior: 'deny', message: 'outil non autorisé' };
+      // Builder (Lovable-like, Robert 30/11) : la question de l'utilisateur vaut accord pour ses écritures ; le jeton porte `initiative`
+      // et `tour`, Builder ouvre son tour d'écriture (commit annulable). Les autres apps gardent l'approbation par écriture.
+      if (typeof input?.nom === 'string' && input.nom.startsWith('builder.')) return { behavior: 'allow', updatedInput: input };
       const { lectureSeule } = await appelHub('/api/ia/atelier/lecture-seule', { ...ctx, nom: input.nom }).catch(() => ({ lectureSeule: false }));
       if (lectureSeule) return { behavior: 'allow', updatedInput: input };
       const id = randomUUID();
@@ -319,11 +322,13 @@ async function tour(res, { hubUserId, tenantId, sessionId, nouvelle, message, ou
     journal({ evt: 'tour.erreur', code });
     t.ecrire({ type: 'erreur', code });
   } finally {
-    // Un tour suspendu n'est pas fini : son flux reprend par /tour/suite. Sinon il se termine ici.
-    if (!t.suspendu) t.terminer();
+    // Ici, la requête du binaire est finie : plus rien ne viendra, le tour se clôt TOUJOURS. Un tour suspendu attend ses résultats
+    // DANS la requête (le gestionnaire de l'outil), donc il n'arrive ici qu'une fois repris et fini ; son tampon part avec /tour/suite.
+    // (30/11 : `if (!t.suspendu)` laissait un tour fini « suspendu » à jamais, et /tour/suite ne se fermait plus : 524 après 125 s.)
+    t.terminer();
     toursEnCours -= 1;
     toursActifs.delete(arret);
-    if (!t.suspendu) setTimeout(() => { if (tours.get(sessionId) === t && t.fini) tours.delete(sessionId); }, DUREE_ORPHELIN_MS).unref();
+    setTimeout(() => { if (tours.get(sessionId) === t && t.fini) tours.delete(sessionId); }, DUREE_ORPHELIN_MS).unref();
   }
 }
 

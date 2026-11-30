@@ -78,6 +78,18 @@ describe('le tour se suspend sur un outil d\'app', () => {
     await expect(appel).resolves.toEqual({ content: [{ type: 'text', text: 'Page créée' }] });
   });
 
+  it('course de prod (30/11) : le SDK appelle le gestionnaire AVANT que le tour ne mette l\'appel en file ; il l\'attend, puis reçoit le résultat', async () => {
+    const t = creerTour({ hubUserId: 'robert', sessionId: 's1' });
+    t.attacher(fauxRes());
+    const [def] = definitionsOutils([OUTIL], t);
+    const appel = def.gestionnaire({ titre: 'Accueil' });
+    await new Promise((r) => setTimeout(r, 120));
+    t.suspendre([{ id: 'call_9', nom: 'create_page', input: { titre: 'Accueil' } }]);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(t.resoudre('call_9', { texte: 'Page créée', erreur: false })).toBe(true);
+    await expect(appel).resolves.toEqual({ content: [{ type: 'text', text: 'Page créée' }] });
+  });
+
   it('un résultat arrivé avant que le gestionnaire n\'attende n\'est pas perdu', async () => {
     const t = creerTour({ hubUserId: 'robert', sessionId: 's1' });
     t.attacher(fauxRes());
@@ -121,11 +133,11 @@ describe('le tour se suspend sur un outil d\'app', () => {
     await expect(appel).resolves.toMatchObject({ isError: true });
   });
 
-  it('un appel non annoncé par le modèle n\'a pas d\'id : refus, rien n\'est envoyé à l\'app', async () => {
+  it('un appel non annoncé par le modèle n\'a pas d\'id : refus après 5 s d\'attente, rien n\'est envoyé à l\'app', async () => {
     const t = creerTour({ hubUserId: 'robert', sessionId: 's1' });
     const [def] = definitionsOutils([OUTIL], t);
     await expect(def.gestionnaire({ titre: 'E' })).resolves.toMatchObject({ isError: true });
-  });
+  }, 10_000);
 
   it('un appel est pris dans la file par son nom et ses arguments, d\'abord', () => {
     const t = creerTour({ hubUserId: 'robert', sessionId: 's1' });
