@@ -516,6 +516,7 @@ model Tenant {
   @@index([status])
   @@index([deletedAt])
   @@index([notifusePlan], map: "tenants_notifuse_plan_idx")
+  fournisseurConnexions FournisseurConnexion[]
   @@map("tenants")
   @@schema("hub_app")
 }
@@ -771,6 +772,31 @@ model ConnexionExterne {
 
   @@unique([hubUserId, connecteur])
   @@map("connexions_externes")
+  @@schema("hub_app")
+}
+
+/// Connexion d'un espace client (tenant) à un fournisseur de données (Microsoft Graph) : refresh token chiffré, jeton d'accès mis en cache chiffré.
+/// Une seule connexion par tenant et fournisseur. Lue seulement par lib/fournisseurs (jamais rendue aux apps, seul le jeton d'accès court sort).
+model FournisseurConnexion {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  fournisseur    String
+  /// Identifiant stable du compte chez le fournisseur (oid Entra), et son adresse lisible.
+  compteId       String    @map("compte_id")
+  compte         String?
+  /// active | a_rebrancher (refus du renouvellement : la personne doit reconsentir)
+  etat           String    @default("active")
+  refreshChiffre String    @map("refresh_chiffre")
+  accesChiffre   String?   @map("acces_chiffre")
+  expireLe       DateTime? @map("expire_le") @db.Timestamptz(6)
+  scopes         String
+  creeLe         DateTime  @default(now()) @map("cree_le") @db.Timestamptz(6)
+  majLe          DateTime  @updatedAt @map("maj_le") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, fournisseur])
+  @@map("fournisseur_connexions")
   @@schema("hub_app")
 }
 
