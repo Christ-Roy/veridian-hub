@@ -1,3 +1,5 @@
+import { ALLOWED_RETURN_HOSTS } from '@/lib/mail/oauth-cookies';
+
 /**
  * Fournisseurs de données qu'un espace client (tenant) relie à Veridian : Microsoft 365 pour le mail (Graph). Chacun est un client OAuth classique,
  * créé à la main chez le fournisseur (geste de Robert) : son identifiant et son secret sont lus dans l'environnement, jamais en base, jamais affichés.
@@ -65,18 +67,8 @@ export const usagesPermis = (app: string, usages: readonly string[]): boolean =>
   return cfg !== null && usages.length > 0 && usages.every((u) => cfg.usages.includes(u));
 };
 
-/** Où l'on revient après le consentement : hôtes des apps, prod et staging. Un autre hôte : refus. */
-export const RETOURS_AUTORISES: readonly string[] = [
-  'crm.app.veridian.site',
-  'notifuse.app.veridian.site',
-  'prospection.app.veridian.site',
-  'analytics.app.veridian.site',
-  'cms.veridian.site',
-  'notifuse.staging.veridian.site',
-  'prospection.staging.veridian.site',
-  'analytics.staging.veridian.site',
-  'cms.staging.veridian.site',
-];
+/** Où l'on revient après le consentement : les hôtes d'apps déjà autorisés pour le rebond (source unique, lib/mail/oauth-cookies), plus le CRM. */
+export const RETOURS_AUTORISES: readonly string[] = [...ALLOWED_RETURN_HOSTS, 'crm.app.veridian.site', 'crm.staging.veridian.site'];
 
 /** Une adresse de retour HTTPS, d'un hôte d'app autorisé, sans identifiant. Renvoie l'adresse normalisée, ou null. */
 export function retourAutorise(brut: unknown): string | null {
