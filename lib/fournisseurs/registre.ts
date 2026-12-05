@@ -30,7 +30,7 @@ export const FOURNISSEURS: Readonly<Record<string, Fournisseur>> = {
     autorisation: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
     jeton: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
     hotes: ['login.microsoftonline.com'],
-    base: ['openid', 'email', 'offline_access', 'User.Read'],
+    base: ['openid', 'profile', 'email', 'offline_access', 'User.Read'],
     usages: {
       mail: ['Mail.Read', 'Mail.ReadWrite', 'Mail.Send'],
       agenda: ['Calendars.ReadWrite'],

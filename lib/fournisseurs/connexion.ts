@@ -132,7 +132,8 @@ async function parlerAuJeton(f: Fournisseur, corps: Record<string, string>, d: D
 }
 
 /** Identité du compte, lue dans l'id_token reçu DIRECTEMENT du point de jeton (TLS, par notre client) : son émetteur et son audience sont vérifiés. */
-const IdToken = z.object({ oid: z.string().min(1), iss: z.string(), aud: z.union([z.string(), z.array(z.string())]), preferred_username: z.string().optional(), email: z.string().optional() });
+// 05/12 : un compte Microsoft personnel n'a pas toujours d'oid ; sub (stable par application) le remplace.
+const IdToken = z.object({ oid: z.string().min(1).optional(), sub: z.string().min(1).optional(), iss: z.string(), aud: z.union([z.string(), z.array(z.string())]), preferred_username: z.string().optional(), email: z.string().optional() });
 export function identiteDe(idToken: string, clientId: string): { compteId: string; compte: string | null } {
   const morceaux = idToken.split('.');
   if (morceaux.length !== 3) throw new ErreurFournisseur('id_token_invalide', 502);
@@ -140,7 +141,9 @@ export function identiteDe(idToken: string, clientId: string): { compteId: strin
   if (!p.success) throw new ErreurFournisseur('id_token_invalide', 502);
   const aud = Array.isArray(p.data.aud) ? p.data.aud : [p.data.aud];
   if (!p.data.iss.startsWith('https://login.microsoftonline.com/') || !aud.includes(clientId)) throw new ErreurFournisseur('id_token_invalide', 502);
-  return { compteId: p.data.oid, compte: (p.data.email ?? p.data.preferred_username ?? null)?.slice(0, 200) ?? null };
+  const compteId = p.data.oid ?? p.data.sub;
+  if (!compteId) throw new ErreurFournisseur('id_token_invalide', 502);
+  return { compteId, compte: (p.data.email ?? p.data.preferred_username ?? null)?.slice(0, 200) ?? null };
 }
 
 export type Retour = 'connecte' | 'refus' | 'echec';

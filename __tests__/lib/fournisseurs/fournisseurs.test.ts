@@ -151,6 +151,21 @@ describe('consentement', () => {
     expect(db.lignes).toHaveLength(0);
   });
 
+  it('accepte un compte Microsoft personnel : id_token sans oid (émetteur consumers), identité lue dans sub', async () => {
+    // 05/12 : premier consentement réel (compte personnel) rejeté en id_token_invalide, le Hub exigeait oid.
+    const db = fauxDb();
+    const u = new URL(demarrer({ f: MS, tenantId: TENANT, app: 'twenty', usages: ['mail'], retour: RETOUR, base: BASE }, { env: ENV, now: NOW }));
+    const perso = vi.fn(async () => jetonOk({ id_token: idToken({ sub: 'sub-perso', iss: 'https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0', aud: 'app-client-id', email: 'perso@outlook.test' }) }));
+    const r = await terminer({ f: MS, query: new URLSearchParams({ code: 'c', state: u.searchParams.get('state')! }), db: db as unknown as Db, base: BASE }, { env: ENV, now: NOW, fetchImpl: perso as never });
+    expect(r.statut).toBe('connecte');
+    expect(db.lignes).toHaveLength(1);
+  });
+
+  it('demande le scope profile (sans lui, Microsoft n’émet ni oid ni preferred_username)', () => {
+    const u = new URL(demarrer({ f: MS, tenantId: TENANT, app: 'twenty', usages: ['mail'], retour: RETOUR, base: BASE }, { env: ENV, now: NOW }));
+    expect(u.searchParams.get('scope')!.split(' ')).toContain('profile');
+  });
+
   it('refuse un état inconnu ou altéré', async () => {
     await expect(terminer({ f: MS, query: new URLSearchParams({ code: 'c', state: 'n-importe-quoi' }), db: fauxDb() as unknown as Db, base: BASE }, { env: ENV, now: NOW })).rejects.toMatchObject({ raison: 'etat_invalide' });
   });
