@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { Card, CardContent } from '@/components/ui/card';
 
 export const metadata: Metadata = {
-  title: 'Politique de Confidentialité | Veridian',
+  // « | Veridian » est ajouté par le gabarit du titre (app/layout.tsx) : l'écrire ici le doublait (06/12).
+  title: 'Politique de confidentialité',
   description:
     'Politique de confidentialité de la plateforme Veridian — données collectées, finalités, base légale RGPD, droits utilisateurs, sous-traitants.',
   openGraph: {
@@ -31,7 +32,7 @@ export const metadata: Metadata = {
  */
 export default function PrivacyPage() {
   const currentYear = new Date().getFullYear();
-  const lastUpdated = new Date('2026-05-21').toLocaleDateString('fr-FR');
+  const lastUpdated = new Date('2026-12-06').toLocaleDateString('fr-FR');
 
   return (
     <div className="container max-w-4xl py-12 px-4">
@@ -453,6 +454,48 @@ export default function PrivacyPage() {
                     Commission Européenne du 10 juillet 2023) pour les
                     sous-traitants américains certifiés (Google, Microsoft,
                     Cloudflare)
+                  </li>
+                </ul>
+              </div>
+            </section>
+
+            <hr />
+
+            {/* ============================================================ */}
+            {/* 06/12 : exigé pour publier l'app Veridian dans l'annuaire de ChatGPT (et pour tout assistant connecté par MCP). */}
+            <section id="assistants-ia">
+              <h2 className="text-2xl font-semibold mb-4">
+                8 bis. Assistants IA connectés (ChatGPT, Claude et autres)
+              </h2>
+              <div className="space-y-2 text-muted-foreground">
+                <p>
+                  Vous pouvez relier votre assistant IA (par exemple ChatGPT d'OpenAI, Claude d'Anthropic, Cursor) à votre compte
+                  Veridian par notre connecteur MCP, à l'adresse <code>https://app.veridian.site/api/mcp</code>. Ce lien ne s'établit
+                  qu'après votre accord explicite, donné sur un écran de consentement de Veridian (OAuth 2.1 avec PKCE).
+                </p>
+                <ul className="list-disc pl-6 space-y-1 mt-2">
+                  <li>
+                    <strong>Ce que l'assistant reçoit :</strong> uniquement le résultat des outils qu'il appelle à votre demande
+                    (par exemple la liste de vos contacts du CRM, les statistiques de vos sites). Veridian n'envoie rien de lui-même.
+                  </li>
+                  <li>
+                    <strong>Ce qu'il peut faire :</strong> lire vos données dans les apps Veridian ouvertes à votre compte, et, pour
+                    une modification, seulement les actions que vous demandez ; les outils qui modifient des données sont déclarés
+                    comme tels à l'assistant.
+                  </li>
+                  <li>
+                    <strong>Ce que Veridian garde :</strong> le nom de l'outil appelé, sa taille et l'heure, pour la sécurité et le
+                    diagnostic. Jamais le contenu des échanges avec votre assistant, jamais votre mot de passe.
+                  </li>
+                  <li>
+                    <strong>Le fournisseur de l'assistant</strong> (OpenAI, Anthropic…) traite ce qu'il reçoit selon sa propre politique
+                    de confidentialité, en qualité de responsable de traitement distinct. Veridian ne vend ni ne partage vos données à
+                    des fins publicitaires.
+                  </li>
+                  <li>
+                    <strong>Révoquer :</strong> vous coupez un assistant à tout moment depuis{' '}
+                    <Link href="/dashboard/ia" className="underline">Assistants IA</Link>, ou depuis les réglages de l'assistant ;
+                    l'accès cesse aussitôt.
                   </li>
                 </ul>
               </div>

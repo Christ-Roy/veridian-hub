@@ -51,14 +51,14 @@ export const META_OUTILS = [
       },
       required: ['besoin'],
     },
-    annotations: { readOnlyHint: true },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   {
     name: 'decrire_outil',
     title: 'Décrire un outil Veridian',
     description: 'Rend la description et le schéma des paramètres d\'un outil trouvé par chercher_outils.',
     inputSchema: { type: 'object', properties: { nom: { type: 'string', description: 'Nom complet, <app>.<outil>.' } }, required: ['nom'] },
-    annotations: { readOnlyHint: true },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   {
     name: 'executer_outil',
@@ -73,7 +73,7 @@ export const META_OUTILS = [
       },
       required: ['nom'],
     },
-    annotations: { destructiveHint: true, openWorldHint: true },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   },
 ] as const;
 
@@ -97,7 +97,7 @@ export const OUTIL_PROGRAMME = {
     },
     required: ['code'],
   },
-  annotations: { destructiveHint: true, openWorldHint: true },
+  annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
 } as const;
 
 /**
@@ -119,13 +119,13 @@ const HUB_LISTER: Outil = {
   nom: 'hub.integrations_lister', app: 'hub', local: 'integrations_lister',
   description: 'Liaisons entre les apps de mon organisation (Prospection vers CRM, Mail vers CRM…) : sens, allumée (par défaut ou réglée) ou éteinte, qui l\'a changée et quand, dernier passage, dernière erreur.',
   inputSchema: { type: 'object', properties: {} },
-  annotations: { readOnlyHint: true },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 };
 const HUB_REGLER: Outil = {
   nom: 'hub.integrations_regler', app: 'hub', local: 'integrations_regler',
   description: 'Allumer ou éteindre une liaison entre deux apps de mon organisation. Actives par défaut entre les apps ouvertes. Éteindre : direct, et cela tient. Rallumer une liaison jamais confirmée rend un lien que le propriétaire confirme dans Veridian. Propriétaire ou admin seulement.',
   inputSchema: { type: 'object', properties: { paire: { type: 'string', description: 'La paire rendue par hub.integrations_lister, ex. « prospection>crm ».' }, etat: { type: 'string', enum: ['allumee', 'eteinte'] } }, required: ['paire', 'etat'] } as unknown as Outil['inputSchema'],
-  annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
 };
 
 /** Fermé par défaut : seule la porte publique l'offre (app/api/mcp). Mon IA décide et approuve outil par outil. */
@@ -140,7 +140,7 @@ const OUTILS_HUB: Outil[] = [
     local: 'mon_compte',
     description: 'Mon compte Veridian : adresse, espaces, plans, essai en cours, apps ouvertes à la connexion IA.',
     inputSchema: { type: 'object', properties: {} },
-    annotations: { readOnlyHint: true },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
 ];
 
