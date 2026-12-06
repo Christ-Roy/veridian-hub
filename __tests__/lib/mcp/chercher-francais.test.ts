@@ -8,6 +8,7 @@ import { chercher } from '@/lib/mcp/catalogue';
 
 const o = (nom: string, description: string) => ({ nom, description, app: nom.split('.')[0], inputSchema: { type: 'object' } }) as never;
 const CRM = [
+  o('twenty.find_many_blocklists', 'Find Blocklist records with filters. Returns a list of blocklist entries.'),
   o('twenty.update_many_devis_liste', 'Apply the SAME field values to all Devis records matching a filter.'),
   o('twenty.find_many_companies', 'Find Company records with filters.'),
   o('twenty.create_one_person', 'Create one Person record.'),
@@ -20,6 +21,7 @@ const premier = (besoin: string, app?: string) => (chercher(CRM, besoin, app)[0]
 describe('chercher_outils en français', () => {
   it('« lister les sociétés » trouve find_many_companies, pas le devis', () => {
     expect(premier('lister les sociétés', 'twenty')).toBe('twenty.find_many_companies');
+    // Sans app : « liste » ne doit pas peser plus que « sociétés » (mesuré en prod : find_many_blocklists passait devant).
     expect(premier('Liste les sociétés de mon CRM')).toBe('twenty.find_many_companies');
   });
   it('contacts, création, sites', () => {

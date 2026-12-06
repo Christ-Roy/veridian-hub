@@ -226,23 +226,24 @@ const SYNONYMES: Record<string, string[]> = {
   sites: ['site', 'sites'], statistiques: ['stats', 'overview'], evenement: ['event'], evenements: ['event', 'events'],
 };
 
-function avecSynonymes(q: string[]): string[] {
-  return Array.from(new Set(q.flatMap((m) => [m, ...(SYNONYMES[m] ?? [])])));
+/** Chaque mot du besoin et ses équivalents forment un groupe, qui ne compte qu'une fois : « liste » ne pèse pas trois fois. */
+function groupes(q: string[]): string[][] {
+  return q.map((m) => [m, ...(SYNONYMES[m] ?? [])]);
 }
 
 /** Recherche par mots (nom pèse plus que description). Sans besoin : les premiers outils de chaque app. */
 export function chercher(outils: Outil[], besoin: string, app?: string, max = 10): Outil[] {
   const pool = app ? outils.filter((o) => o.app === app) : outils;
-  const q = avecSynonymes(mots(besoin));
+  const q = groupes(mots(besoin));
   if (q.length === 0) return pool.slice(0, max);
+  const racine = (m: string) => (m.length > 4 ? m.slice(0, m.length - 1) : m);
   const notes = pool.map((o) => {
     const nom = mots(o.nom.replace(/[._]/g, ' ')).join(' ');
     const desc = mots(o.description).join(' ');
     let n = 0;
-    for (const m of q) {
-      const racine = m.length > 4 ? m.slice(0, m.length - 1) : m;
-      if (nom.includes(racine)) n += 3;
-      if (desc.includes(racine)) n += 1;
+    for (const g of q) {
+      if (g.some((m) => nom.includes(racine(m)))) n += 3;
+      if (g.some((m) => desc.includes(racine(m)))) n += 1;
     }
     return { o, n };
   });

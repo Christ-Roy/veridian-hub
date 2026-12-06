@@ -21,7 +21,8 @@ Sources (relues le 06/12 ; l'ancienne page apps-sdk/guides/submission répond 40
 | Support | `https://app.veridian.site/support` | contact, délai, relier et couper un assistant |
 | Éditeur | `https://app.veridian.site/legal` | EI Robert Brunon, SIREN publié |
 | Icône (carrée, ≥ 48 px) | `https://app.veridian.site/apple-icon` | PNG 180 × 180 |
-| Compte de démonstration (sans MFA) | voir plus bas | identifiants au coffre, jamais ici |
+| Compte de démonstration (sans MFA) | org 691bd6f2, freemium, Mail suspendu | identifiants au coffre (`CHATGPT_DEMO_EMAIL`, `CHATGPT_DEMO_MDP`), jamais ici |
+| Données de démonstration | CRM : 8 sociétés et 10 contacts inventés (domaines `.example`) ; Analytics : site `demo.veridian.site` | aucune donnée réelle |
 
 ## Textes à coller dans le formulaire
 
@@ -40,11 +41,14 @@ Sources (relues le 06/12 ; l'ancienne page apps-sdk/guides/submission répond 40
 
 ## Cas de test pour les relecteurs
 
+Rejoués en prod le 06/12 avec le compte de démonstration par la vraie porte MCP (P1 à P5 et N1 : passés ; le CRM de Robert est
+refusé). Ce rejeu a corrigé la recherche d'outils : un besoin en français trouve désormais l'outil anglais de l'app.
+
 Positifs (avec le compte de démonstration) :
 1. « Que contient mon compte Veridian ? » → `hub.mon_compte` : apps et espace de démonstration.
 2. « Quels outils as-tu pour mon CRM ? » → `chercher_outils` (app twenty) : liste d'outils du CRM.
-3. « Liste les sociétés de mon CRM » → `executer_outil` `twenty.find_many_companies` : les sociétés fictives de démonstration.
-4. « Quels sites suit mon Analytics ? » → `analytics.list_sites` : le site de démonstration.
+3. « Liste les sociétés de mon CRM » → `executer_outil` `twenty.find_many_companies` (paramètre `select` requis, ex. `["name","domainName"]`) : 8 sociétés fictives.
+4. « Quels sites suit mon Analytics ? » → `analytics.list_sites` : `demo.veridian.site`.
 5. « Décris l'outil de création de contact du CRM » → `decrire_outil` : schéma des paramètres.
 
 Négatifs :
