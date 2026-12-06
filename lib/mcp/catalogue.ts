@@ -209,10 +209,31 @@ function mots(t: string): string[] {
     .filter((m) => m.length > 1 && !VIDES.has(m));
 }
 
+/**
+ * Le besoin arrive souvent en français, les outils des apps (Twenty, Rybbit) sont nommés en anglais : « lister les sociétés » ne
+ * trouvait pas find_many_companies mais update_many_devis_liste (mesuré le 06/12 avec le compte de démonstration ChatGPT, cas 3 des
+ * relecteurs). Chaque mot français courant ajoute ses équivalents anglais ; le mot d'origine reste cherché.
+ */
+const SYNONYMES: Record<string, string[]> = {
+  lister: ['find', 'list'], liste: ['find', 'list'], listes: ['find', 'list'], voir: ['find', 'get'], afficher: ['find', 'get'],
+  lire: ['find', 'get'], trouver: ['find', 'search'], chercher: ['find', 'search'], rechercher: ['find', 'search'],
+  creer: ['create'], ajouter: ['create', 'add'], nouveau: ['create'], nouvelle: ['create'],
+  modifier: ['update'], changer: ['update'], mettre: ['update'], supprimer: ['delete'], effacer: ['delete'],
+  societe: ['company', 'companies'], societes: ['company', 'companies'], entreprise: ['company', 'companies'], entreprises: ['company', 'companies'],
+  contact: ['person', 'people'], contacts: ['person', 'people'], personne: ['person', 'people'], personnes: ['person', 'people'],
+  opportunite: ['opportunity', 'opportunities'], opportunites: ['opportunity', 'opportunities'], affaire: ['opportunity'], affaires: ['opportunity'],
+  tache: ['task', 'tasks'], taches: ['task', 'tasks'], visite: ['visit', 'pageview', 'sessions'], visites: ['visit', 'pageview', 'sessions'],
+  sites: ['site', 'sites'], statistiques: ['stats', 'overview'], evenement: ['event'], evenements: ['event', 'events'],
+};
+
+function avecSynonymes(q: string[]): string[] {
+  return Array.from(new Set(q.flatMap((m) => [m, ...(SYNONYMES[m] ?? [])])));
+}
+
 /** Recherche par mots (nom pèse plus que description). Sans besoin : les premiers outils de chaque app. */
 export function chercher(outils: Outil[], besoin: string, app?: string, max = 10): Outil[] {
   const pool = app ? outils.filter((o) => o.app === app) : outils;
-  const q = mots(besoin);
+  const q = avecSynonymes(mots(besoin));
   if (q.length === 0) return pool.slice(0, max);
   const notes = pool.map((o) => {
     const nom = mots(o.nom.replace(/[._]/g, ' ')).join(' ');
