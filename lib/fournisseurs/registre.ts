@@ -1,7 +1,7 @@
 import { ALLOWED_RETURN_HOSTS } from '@/lib/mail/oauth-cookies';
 
 /**
- * Fournisseurs de données qu'un espace client (tenant) relie à Veridian : Microsoft 365 pour le mail (Graph). Chacun est un client OAuth classique,
+ * Fournisseurs de données qu'un espace client (tenant) relie à Veridian : Microsoft 365, Google Workspace, Infomaniak. Chacun est un client OAuth classique,
  * créé à la main chez le fournisseur (geste de Robert) : son identifiant et son secret sont lus dans l'environnement, jamais en base, jamais affichés.
  * Ajouter un fournisseur = une entrée ici + ses deux variables au job (`deploy/hub.nomad.hcl`). Aucune logique propre à un fournisseur ailleurs.
  */
@@ -21,6 +21,19 @@ export type Fournisseur = {
   client: { id: string; secret: string };
   /** Paramètres de départ propres au fournisseur. */
   depart?: Readonly<Record<string, string>>;
+  /** Émetteurs acceptés dans l'id_token : exacts, ou préfixes s'ils finissent par « / » (Microsoft : un émetteur par annuaire). */
+  emetteurs: readonly string[];
+  /** Point userinfo : l'identité y est relue quand le point de jeton ne rend pas d'id_token. */
+  userinfo?: string;
+  /**
+   * Vrai : les portées accordées sont celles que rend le point de jeton (`scope`), pas celles demandées. Google laisse la personne décocher une
+   * portée (consentement granulaire) : on ne garde que ce qu'elle a vraiment accordé.
+   */
+  scopesRendus?: boolean;
+  /** Vrai : le renouvellement part sans `scope` (Google et Infomaniak ne réduisent pas un jeton : le paramètre peut faire échouer). */
+  renouvelerSansScope?: boolean;
+  /** Usages que le fournisseur n'ouvre pas encore à notre client (affichés « en attente », jamais demandés). */
+  enAttente?: readonly string[];
 };
 
 export const FOURNISSEURS: Readonly<Record<string, Fournisseur>> = {
@@ -35,9 +48,50 @@ export const FOURNISSEURS: Readonly<Record<string, Fournisseur>> = {
       mail: ['Mail.Read', 'Mail.ReadWrite', 'Mail.Send'],
       agenda: ['Calendars.ReadWrite'],
       contacts: ['Contacts.Read'],
+      fichiers: ['Files.Read'],
     },
     client: { id: 'INTEG_MICROSOFT_CLIENT_ID', secret: 'INTEG_MICROSOFT_CLIENT_SECRET' },
     depart: { prompt: 'select_account' },
+    emetteurs: ['https://login.microsoftonline.com/'],
+  },
+  // 08/12 : client créé dans la console Google (INTEG_GOOGLE_*, partagé avec les connecteurs). Gmail lu ou envoyé = portée restreinte : sans
+  // vérification Google, seuls les comptes de test (ou ceux de l'organisation si l'audience est interne) consentent.
+  google: {
+    cle: 'google',
+    nom: 'Google Workspace',
+    autorisation: 'https://accounts.google.com/o/oauth2/v2/auth',
+    jeton: 'https://oauth2.googleapis.com/token',
+    hotes: ['accounts.google.com'],
+    base: ['openid', 'email', 'profile'],
+    usages: {
+      mail: ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send'],
+      agenda: ['https://www.googleapis.com/auth/calendar.readonly'],
+      contacts: ['https://www.googleapis.com/auth/contacts.readonly'],
+      fichiers: ['https://www.googleapis.com/auth/drive.metadata.readonly'],
+      searchconsole: ['https://www.googleapis.com/auth/webmasters.readonly'],
+    },
+    client: { id: 'INTEG_GOOGLE_CLIENT_ID', secret: 'INTEG_GOOGLE_CLIENT_SECRET' },
+    // offline + consent : Google ne rend un refresh token qu'à ces deux conditions. include_granted_scopes : le consentement s'ajoute.
+    depart: { access_type: 'offline', prompt: 'consent select_account', include_granted_scopes: 'true' },
+    emetteurs: ['https://accounts.google.com', 'accounts.google.com'],
+    scopesRendus: true,
+    renouvelerSansScope: true,
+  },
+  // 08/12 : client « Veridian Hub » (id 14886). Infomaniak n'ouvre que l'identité : mail, agenda, contacts et kDrive attendent leur réponse
+  // (ticket INK-MAS-41199-166). Pas d'offline_access chez eux : le refresh token vient avec le code, s'il vient.
+  infomaniak: {
+    cle: 'infomaniak',
+    nom: 'Infomaniak',
+    autorisation: 'https://login.infomaniak.com/authorize',
+    jeton: 'https://login.infomaniak.com/token',
+    hotes: ['login.infomaniak.com'],
+    base: ['openid', 'profile', 'email'],
+    usages: { profil: ['phone'] },
+    client: { id: 'INTEG_INFOMANIAK_CLIENT_ID', secret: 'INTEG_INFOMANIAK_CLIENT_SECRET' },
+    emetteurs: ['https://login.infomaniak.com'],
+    userinfo: 'https://login.infomaniak.com/oauth2/userinfo',
+    enAttente: ['mail', 'agenda', 'contacts', 'fichiers'],
+    renouvelerSansScope: true,
   },
 };
 
@@ -66,6 +120,12 @@ export const usagesPermis = (app: string, usages: readonly string[]): boolean =>
   const cfg = Object.hasOwn(APPS_FOURNISSEURS, app) ? APPS_FOURNISSEURS[app] : null;
   return cfg !== null && usages.length > 0 && usages.every((u) => cfg.usages.includes(u));
 };
+
+/**
+ * La page d'administration « Intégrations » du Hub (provisoire, 08/12) : elle consent pour un espace sans passer par une app. Son état est scellé par
+ * le Hub derrière une session d'administrateur ; jamais une valeur que porte un appel signé (`x-veridian-app` ne la connaît pas).
+ */
+export const APP_ADMIN = 'hub-admin';
 
 /** Où l'on revient après le consentement : les hôtes d'apps déjà autorisés pour le rebond (source unique, lib/mail/oauth-cookies), plus le CRM. */
 export const RETOURS_AUTORISES: readonly string[] = [...ALLOWED_RETURN_HOSTS, 'crm.app.veridian.site', 'crm.staging.veridian.site'];

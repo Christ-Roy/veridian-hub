@@ -12,6 +12,7 @@ const LIENS = [
   ['/dashboard/admin/clients', 'Clients'],
   ['/dashboard/admin/tenants', 'Organisations'],
   ['/dashboard/admin/lookup', 'Fiche technique'],
+  ['/dashboard/admin/integrations', 'Intégrations'],
 ] as const;
 
 export default async function AdminHubLayout({ children }: { children: React.ReactNode }) {

@@ -14,7 +14,7 @@ import { writeAuditLog } from '@/lib/admin/audit-log';
 import { fetchGarde } from '@/lib/federation/sortie';
 import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
 
-import { APPS_FOURNISSEURS, porteesDe, type Fournisseur } from './registre';
+import { APP_ADMIN, APPS_FOURNISSEURS, FOURNISSEURS, porteesDe, type Fournisseur } from './registre';
 
 export const TRANSACTION_S = 10 * 60;
 /** Un jeton qui finit dans les deux minutes est déjà fini pour l'app. */
@@ -134,16 +134,41 @@ async function parlerAuJeton(f: Fournisseur, corps: Record<string, string>, d: D
 /** Identité du compte, lue dans l'id_token reçu DIRECTEMENT du point de jeton (TLS, par notre client) : son émetteur et son audience sont vérifiés. */
 // 05/12 : un compte Microsoft personnel n'a pas toujours d'oid ; sub (stable par application) le remplace.
 const IdToken = z.object({ oid: z.string().min(1).optional(), sub: z.string().min(1).optional(), iss: z.string(), aud: z.union([z.string(), z.array(z.string())]), preferred_username: z.string().optional(), email: z.string().optional() });
-export function identiteDe(idToken: string, clientId: string): { compteId: string; compte: string | null } {
+export function identiteDe(idToken: string, clientId: string, f: Fournisseur = FOURNISSEURS.microsoft): { compteId: string; compte: string | null } {
   const morceaux = idToken.split('.');
   if (morceaux.length !== 3) throw new ErreurFournisseur('id_token_invalide', 502);
   const p = IdToken.safeParse(JSON.parse(Buffer.from(morceaux[1], 'base64url').toString('utf8')));
   if (!p.success) throw new ErreurFournisseur('id_token_invalide', 502);
   const aud = Array.isArray(p.data.aud) ? p.data.aud : [p.data.aud];
-  if (!p.data.iss.startsWith('https://login.microsoftonline.com/') || !aud.includes(clientId)) throw new ErreurFournisseur('id_token_invalide', 502);
+  if (!emetteurAccepte(f, p.data.iss) || !aud.includes(clientId)) throw new ErreurFournisseur('id_token_invalide', 502);
   const compteId = p.data.oid ?? p.data.sub;
   if (!compteId) throw new ErreurFournisseur('id_token_invalide', 502);
   return { compteId, compte: (p.data.email ?? p.data.preferred_username ?? null)?.slice(0, 200) ?? null };
+}
+
+/** L'émetteur est-il celui du fournisseur ? Exact, ou sous un préfixe finissant par « / » (Microsoft : un émetteur par annuaire). */
+export const emetteurAccepte = (f: Fournisseur, iss: string): boolean => f.emetteurs.some((e) => (e.endsWith('/') ? iss.startsWith(e) : iss === e));
+
+const UserInfo = z.object({ sub: z.string().min(1), email: z.string().optional(), preferred_username: z.string().optional() });
+/** Sans id_token (Infomaniak le garde parfois) : l'identité se relit au point userinfo du fournisseur, avec le jeton qu'il vient de rendre. */
+async function identiteParUserinfo(f: Fournisseur, acces: string, d: Deps): Promise<{ compteId: string; compte: string | null }> {
+  if (!f.userinfo) throw new ErreurFournisseur('id_token_absent', 502);
+  const envoi = d.fetchImpl ?? fetchGarde;
+  const res = await envoi(f.userinfo, { headers: { authorization: `Bearer ${acces}`, accept: 'application/json' }, signal: AbortSignal.timeout(DELAI_MS) });
+  if (!res.ok) throw new ErreurFournisseur('userinfo_refuse', 502);
+  const p = UserInfo.safeParse(await res.json().catch(() => null));
+  if (!p.success) throw new ErreurFournisseur('userinfo_invalide', 502);
+  return { compteId: p.data.sub, compte: (p.data.email ?? p.data.preferred_username ?? null)?.slice(0, 200) ?? null };
+}
+
+/**
+ * Les portées réellement accordées : celles que rend le fournisseur s'il le dit et que le registre le demande (Google), sinon celles demandées.
+ * La base (identité) reste : Google la rend sous d'autres noms (`userinfo.email`), et l'identité est déjà prouvée par l'id_token.
+ */
+export function porteesAccordees(f: Fournisseur, demandees: readonly string[], rendues: string | undefined): string[] {
+  if (!f.scopesRendus || !rendues) return [...demandees];
+  const r = new Set(rendues.split(/\s+/).filter(Boolean));
+  return demandees.filter((p) => f.base.includes(p) || r.has(p));
 }
 
 export type Retour = 'connecte' | 'refus' | 'echec';
@@ -160,23 +185,37 @@ export async function terminer(i: { f: Fournisseur; query: URLSearchParams; db: 
   const code = i.query.get('code');
   const c = clientDe(i.f, d.env);
   if (!code || !c) return { statut: 'echec', retour: e.retour };
-  const appKey = APPS_FOURNISSEURS[e.app]?.appKey;
-  if (!appKey || !(await appAutorisee(i.db, e.tenantId, appKey))) return { statut: 'echec', retour: e.retour };
+  // La page d'administration consent pour un espace vivant sans passer par une app ; son état n'a pu être scellé que derrière une session admin.
+  if (e.app === APP_ADMIN) {
+    const t = await i.db.tenant.findUnique({ where: { id: e.tenantId }, select: { userId: true, deletedAt: true } });
+    if (!t || t.deletedAt) return { statut: 'echec', retour: e.retour };
+  } else {
+    const appKey = APPS_FOURNISSEURS[e.app]?.appKey;
+    if (!appKey || !(await appAutorisee(i.db, e.tenantId, appKey))) return { statut: 'echec', retour: e.retour };
+  }
   const portees = porteesDe(i.f, e.usages);
   if (!portees) return { statut: 'echec', retour: e.retour };
 
-  const jeton = await parlerAuJeton(i.f, { grant_type: 'authorization_code', code, redirect_uri: adresseRetour(i.f, i.base), client_id: c.id, client_secret: c.secret, code_verifier: e.verifier, scope: portees.join(' ') }, d);
-  if (!jeton.ok || !jeton.r.refresh_token || !jeton.r.id_token) return { statut: 'echec', retour: e.retour };
-  const id = identiteDe(jeton.r.id_token, c.id);
+  const jeton = await parlerAuJeton(i.f, { grant_type: 'authorization_code', code, redirect_uri: adresseRetour(i.f, i.base), client_id: c.id, client_secret: c.secret, code_verifier: e.verifier, ...(i.f.renouvelerSansScope ? {} : { scope: portees.join(' ') }) }, d);
+  if (!jeton.ok) {
+    console.error(JSON.stringify({ tag: '[fournisseur]', level: 'error', fournisseur: i.f.cle, etape: 'code', erreur: jeton.erreur, statut: jeton.statut }));
+    return { statut: 'echec', retour: e.retour };
+  }
+  const id = jeton.r.id_token ? identiteDe(jeton.r.id_token, c.id, i.f) : await identiteParUserinfo(i.f, jeton.r.access_token, d);
   const now = d.now ?? Date.now();
   const existant = await i.db.fournisseurConnexion.findUnique({ where: { tenantId_fournisseur: { tenantId: e.tenantId, fournisseur: i.f.cle } } });
+  // Un autre compte que celui déjà relié : on repart de zéro, ses portées et son refresh token ne valent rien pour le nouveau.
+  const memeCompte = existant?.compteId === id.compteId;
+  // Sans refresh token neuf, celui du même compte reste ; sinon rien (Infomaniak sans offline) : la connexion dure ce que dure le jeton d'accès.
+  const refresh = jeton.r.refresh_token ?? (memeCompte && existant?.refreshChiffre ? dechiffrer(existant.refreshChiffre) : '');
+  if (!refresh && !jeton.r.access_token) return { statut: 'echec', retour: e.retour };
   // Incrémental : les portées déjà gardées pour l'espace restent, les nouvelles s'ajoutent.
-  const accordees = Array.from(new Set([...(existant?.scopes ? existant.scopes.split(' ') : []), ...portees]));
+  const accordees = Array.from(new Set([...(memeCompte && existant?.scopes ? existant.scopes.split(' ') : []), ...porteesAccordees(i.f, portees, jeton.r.scope)]));
   const donnees = {
     compteId: id.compteId,
     compte: id.compte,
     etat: 'active',
-    refreshChiffre: chiffrer(jeton.r.refresh_token),
+    refreshChiffre: refresh ? chiffrer(refresh) : '',
     accesChiffre: chiffrer(jeton.r.access_token),
     expireLe: new Date(now + jeton.r.expires_in * 1000),
     scopes: accordees.join(' '),
@@ -198,11 +237,12 @@ export type JetonPour =
  * Le jeton d'accès frais d'un espace pour un fournisseur et UN usage. Refusé si l'usage n'a pas été accordé à cet espace (consentement incrémental).
  * Mis en cache chiffré tant qu'il vaut plus de deux minutes ; sinon renouvelé par le refresh token, qui TOURNE. `invalid_grant` : à rebrancher.
  */
-export async function jetonPour(i: { f: Fournisseur; tenantId: string; usage: string; db: Pick<Db, 'fournisseurConnexion' | 'auditLog'> }, d: Deps = {}): Promise<JetonPour> {
+export async function jetonPour(i: { f: Fournisseur; tenantId: string; usage: string | null; db: Pick<Db, 'fournisseurConnexion' | 'auditLog'> }, d: Deps = {}): Promise<JetonPour> {
   const l = await i.db.fournisseurConnexion.findUnique({ where: { tenantId_fournisseur: { tenantId: i.tenantId, fournisseur: i.f.cle } } });
   if (!l) return { statut: 'absent' };
   if (l.etat !== 'active') return { statut: 'a_rebrancher' };
-  const portees = porteesDe(i.f, [i.usage]);
+  // usage null : l'identité seule (profil), servie à toute connexion de l'espace.
+  const portees = i.usage === null ? [...i.f.base] : porteesDe(i.f, [i.usage]);
   if (!portees) return { statut: 'usage_non_accorde' };
   const accordees = l.scopes.split(' ');
   if (!portees.every((p) => accordees.includes(p))) return { statut: 'usage_non_accorde' };
@@ -210,9 +250,11 @@ export async function jetonPour(i: { f: Fournisseur; tenantId: string; usage: st
   if (l.accesChiffre && l.expireLe && l.expireLe.getTime() - now > MARGE_MS) {
     return { statut: 'ok', access_token: dechiffrer(l.accesChiffre), expire_le: l.expireLe, compte: l.compte, scopes: l.scopes };
   }
+  // Pas de refresh token gardé (fournisseur sans offline) : le jeton fini, la personne reconsent.
+  if (!l.refreshChiffre) return { statut: 'a_rebrancher' };
   const c = clientDe(i.f, d.env);
   if (!c) return { statut: 'indisponible' };
-  const r = await parlerAuJeton(i.f, { grant_type: 'refresh_token', refresh_token: dechiffrer(l.refreshChiffre), client_id: c.id, client_secret: c.secret, scope: portees.join(' ') }, d);
+  const r = await parlerAuJeton(i.f, { grant_type: 'refresh_token', refresh_token: dechiffrer(l.refreshChiffre), client_id: c.id, client_secret: c.secret, ...(i.f.renouvelerSansScope ? {} : { scope: portees.join(' ') }) }, d);
   if (!r.ok) {
     if (r.erreur === 'invalid_grant' || r.erreur === 'interaction_required' || r.erreur === 'consent_required') {
       await i.db.fournisseurConnexion.updateMany({ where: { id: l.id }, data: { etat: 'a_rebrancher' } });
@@ -227,5 +269,6 @@ export async function jetonPour(i: { f: Fournisseur; tenantId: string; usage: st
     where: { id: l.id, refreshChiffre: l.refreshChiffre },
     data: { refreshChiffre: chiffrer(r.r.refresh_token ?? dechiffrer(l.refreshChiffre)), accesChiffre: chiffrer(r.r.access_token), expireLe, etat: 'active' },
   });
+  await writeAuditLog(i.db as PrismaClient, { action: 'fournisseur.rafraichi', actor: 'systeme:fournisseurs', targetType: 'tenant', targetId: i.tenantId, payload: { fournisseur: i.f.cle, usage: i.usage, expire_le: expireLe.toISOString() } as never });
   return { statut: 'ok', access_token: r.r.access_token, expire_le: expireLe, compte: l.compte, scopes: l.scopes };
 }
