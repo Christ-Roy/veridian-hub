@@ -6,6 +6,8 @@ import { ProspectionCard } from './components/ProspectionCard';
 import { ServiceCard } from './components/ServiceCard';
 import { ShadowAppCard } from './components/ShadowAppCard';
 import { OutilsOrganisation } from './components/OutilsOrganisation';
+import { OutilsExternes } from './components/OutilsExternes';
+import { outilsVisibles } from '@/lib/organisations/liens';
 import { OnboardingChecklist } from './components/OnboardingChecklist';
 import { DashboardPageHeader } from '@/components/dashboard/PageHeader';
 import { LayoutDashboard } from 'lucide-react';
@@ -67,12 +69,15 @@ export default async function DashboardPage({
 
   // Un salarié, sans espace à lui : les apps de son organisation, aucun essai à démarrer.
   const organisations = await organisationsSeules(prisma, userUuid(user)).catch(() => []);
+  // Les outils hors Veridian de ses organisations (ERP, Stripe…) : une lecture ratée ne casse jamais la page.
+  const outilsExternes = await outilsVisibles(prisma, userUuid(user)).catch(() => []);
   if (organisations.length > 0) {
     return (
       <div className="container mx-auto p-4 sm:p-6 lg:p-8 max-w-6xl">
         <DashboardPageHeader title="Vos outils" description="Les applications ouvertes par votre organisation" icon={LayoutDashboard} className="mb-8" />
         {!(await isEmailProvenForSession(user.id)) && user.email && <EmailProofBanner email={user.email} />}
         <OutilsOrganisation organisations={organisations} academyActivee={isAcademyEnabled} />
+        <OutilsExternes organisations={outilsExternes} />
       </div>
     );
   }
@@ -289,6 +294,8 @@ export default async function DashboardPage({
           )}
         </div>
       </section>
+
+      <OutilsExternes organisations={outilsExternes} />
 
       {/* Section "Inclus avec votre site web" : uniquement les services pas
           encore activés (les actifs ont remonté dans "Vos outils"). Masquée

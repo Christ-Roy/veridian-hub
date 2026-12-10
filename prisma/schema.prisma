@@ -863,6 +863,26 @@ model OrganisationEmission {
   @@schema("hub_app")
 }
 
+/// Les outils d'une organisation hors Veridian (ERP, Stripe, webmail…) : son menu et son tableau de bord (lib/organisations/liens.ts).
+model OrganisationLien {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  nom         String
+  url         String
+  description String?
+  /// stripe | erp | mail | drive | agenda | site | autre
+  icone       String   @default("autre")
+  /// tous | admins
+  acces       String   @default("tous")
+  ordre       Int      @default(0)
+  posePar     String   @map("pose_par")
+  poseLe      DateTime @default(now()) @map("pose_le") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@map("organisation_liens")
+  @@schema("hub_app")
+}
+
 /// Qui est entré dans une app réservée par l'organisation (lib/organisations/acces.ts).
 model OrganisationAcces {
   tenantId  String    @map("tenant_id")
