@@ -117,12 +117,32 @@ parce qu'il a un `sub` UUID.
 - Un compte révoqué ne reçoit plus de jeton, et ses jetons `mcps_` encore valides sont refusés à l'échange
   (le Hub relit `revokedAt` à chaque échange).
 
+### 6.4 Porte MCP et administration
+
+- `POST /api/mcp` accepte un jeton `mcps_`. Le compte est un appelant de type service : sujet `service:<id>`, aucun email,
+  jamais présenté comme une personne. Son espace est uniquement son organisation (`veridian_org`) ; un compte plateforme
+  n'a aucun espace. Ses outils sont ceux des apps de ses portées ; un outil qui écrit exige `apps:ecriture:<app>`.
+  Un programme (`executer_programme`) lui est refusé.
+- Le JWT présenté aux apps par la porte garde `aud` = l'URL MCP de l'app (comme `docs/CONTRAT-MCP.md`), sujet service,
+  `veridian_sujet: "service"`, `veridian_compte`, `veridian_org` pour un compte d'organisation, et aucun `email`.
+- Administration des comptes PLATEFORME par la CLI (`veridian admin compte-service`) : NON LIVRÉE. Toute route
+  `app/api/admin/**` passe par le gardien unique `authenticateAdmin` (contrat `gardien-admin-unique`), qui n'accepte ni
+  un jeton `mcpt_` ni un compte de service. Décision à prendre par la parente : soit une entrée explicite dans le gardien
+  pour un jeton `mcpt_` d'administrateur de plateforme, soit des comptes plateforme créés seulement par le CLI admin
+  existant. En attendant, aucun compte plateforme ne peut être créé en production : la fonction `creerCompte` existe,
+  elle n'est branchée sur aucune route.
+- Écran : Réglages de l'organisation, section « Comptes de service », réservée au propriétaire et aux administrateurs.
+
 ## 7. Device flow et CLI (VER-282)
 
 - `POST /api/oauth/device_authorization` (client `veridian-cli`, public, sans secret) renvoie `device_code`,
   `user_code` (8 caractères sans 0, O, 1, I, affiché `XXXX-XXXX`), `verification_uri`
   (`https://app.veridian.site/oauth/device`), `verification_uri_complete`, `expires_in` 600, `interval` 5.
 - Grant `urn:ietf:params:oauth:grant-type:device_code` : `authorization_pending`, `slow_down`, `access_denied`, `expired_token`.
+- Limites (le code utilisateur ne fait que 40 bits) : 20 demandes par 10 min par IP ; 10 décisions par 10 min par personne
+  ET 10 par 10 min par IP sur `/oauth/device`. Au-delà, la page dit combien attendre ; l'API rend 429.
+- Échange pour une personne : une organisation PROUVÉE de la personne doit ouvrir l'app selon la règle « action »
+  (`lib/tenant-apps/acces.ts`). Sinon `invalid_target`.
 - Le jeton obtenu est un jeton `mcpt_` normal. Son renouvellement est celui de la porte MCP.
 
 ### 7.1 Cache de `veridian login`
@@ -173,3 +193,21 @@ Réponse : `{ access_token (JWT), issued_token_type: "urn:ietf:params:oauth:toke
 - Tests unitaires et de route : `__tests__/lib/mcp/`. Contrôle : `__tests__/contrat/` (un compte de service ne voit
   jamais un espace hors de son organisation).
 - Un sabotage par grant : PKCE faux, code expiré, mauvais secret, audience étrangère, compte d'une autre organisation.
+
+## 10. Comptes de sonde
+
+Une sonde de prod (Academy, Mail `orphelins-e2e`…) se connecte avec un compte dédié, jamais avec celui d'une personne.
+
+**Livré** :
+- Portée `sonde`, RÉSERVÉE à un compte de service PLATEFORME (refus pour une organisation, `invalid_scope`). Sa création
+  dépend du point ouvert du §6.4 (aucune route branchée).
+- Garde d'adresse (`lib/mcp/sonde.ts`, `adresseSondeValide`) : une sonde n'a qu'une adresse `sonde-…@test.veridian.site`
+  (préfixe `sonde-`, domaine exact, minuscules). Contrôle : `__tests__/contrat/comptes-sonde.test.ts`.
+
+**Pas encore livré (à trancher avant de l'écrire)** :
+- L'échange `mcps_` → cookie de session Hub (`requested_token_type=urn:veridian:token-type:session-sonde`) : il faut
+  encoder une session Auth.js avec `AUTH_SECRET`, ce qui touche au secret de session. Et la création à la volée d'un compte
+  `provisionne_max` sous `sonde-…@test.veridian.site` doit passer par le chemin de provisionnement du Hub.
+- `veridian sonde session <adresse>` (impression du cookie), l'audit par session de sonde, et la classification « sonde »
+  dans `hub reconcile` (aujourd'hui une sonde serait lue comme reste de test).
+- Garde de contrat « aucune session de sonde hors du domaine » : à écrire avec l'échange, pas avant.
