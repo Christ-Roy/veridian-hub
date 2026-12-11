@@ -1,0 +1,193 @@
+/**
+ * Comptes de service (VER-283, docs/CONTRAT-CLI.md §6) et échange RFC 8693 (§3 à §5) : secret, révocation, portées, audience, sujet, admin.
+ */
+import { randomUUID } from 'node:crypto';
+
+import { exportJWK, generateKeyPair, jwtVerify, importJWK } from 'jose';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { creerCompte, echangerClientCredentials, espaceAutorise, portesValides, revoquerCompte, verifierJetonService } from '@/lib/mcp/comptes-service';
+import { echangerPourApp, portesPersonne } from '@/lib/mcp/echange';
+import { mcpResource } from '@/lib/mcp/config';
+import { empreinte, jetonAleatoire } from '@/lib/mcp/crypto';
+import { OauthErreur, verifierAcces } from '@/lib/mcp/oauth';
+
+import { fausseBase, type FausseBase } from './fausse-base';
+
+const HUB_USER = '11111111-2222-3333-4444-555555555555';
+const ORG = 'aaaaaaaa-0000-4000-8000-000000000001';
+const AUTRE_ORG = 'aaaaaaaa-0000-4000-8000-000000000002';
+
+let env: NodeJS.ProcessEnv;
+let db: FausseBase;
+
+beforeAll(async () => {
+  const { privateKey } = await generateKeyPair('ES256', { extractable: true });
+  const jwk = await exportJWK(privateKey);
+  env = { MCP_SIGNING_JWK: JSON.stringify({ ...jwk, kid: 'test-kid', alg: 'ES256', use: 'sig' }), AUTH_URL: 'https://app.veridian.site' };
+});
+
+beforeEach(async () => {
+  db = fausseBase();
+  await db.mcpApp.create({ data: { appKey: 'notifuse', label: 'Notifuse', mcpUrl: 'https://notifuse.example/mcp', acces: 'tous', enabled: true } });
+  await db.mcpApp.create({ data: { appKey: 'crm', label: 'CRM', mcpUrl: 'https://crm.example/mcp', acces: 'tous', enabled: true } });
+});
+
+afterEach(() => {
+  delete process.env.PLATFORM_ADMINS;
+});
+
+async function compteOrg(scopes = ['apps:lecture:notifuse', 'apps:ecriture:notifuse']) {
+  return creerCompte(db as never, { tenantId: ORG, nom: 'Synchro staging', scopes, creePar: HUB_USER });
+}
+
+/** Vérifie comme le ferait une app : clé publique seule (JWKS), aud = notifuse, iss du Hub. */
+async function verifierAvecCle(jeton: string) {
+  const { d: _d, ...pub } = JSON.parse(env.MCP_SIGNING_JWK!);
+  const cle = await importJWK(pub, 'ES256');
+  return jwtVerify(jeton, cle, { audience: 'notifuse', issuer: 'https://app.veridian.site' });
+}
+
+describe('portées', () => {
+  it.each([
+    [['apps:lecture:notifuse'], true],
+    [['apps:ecriture:crm', 'apps:lecture:notifuse'], true],
+    [['apps:admin:notifuse'], false],
+    [['mcp'], false],
+    [['apps:lecture:notifuse', 'apps:lecture:notifuse'], false],
+    [[], false],
+  ])('%j → %s', (portees, attendu) => {
+    expect(portesValides(portees) !== null).toBe(attendu);
+  });
+});
+
+describe('compte de service d\'organisation', () => {
+  it('le secret n\'est rendu qu\'une fois, seule son empreinte est stockée, et la création est tracée', async () => {
+    const c = await compteOrg();
+    expect(c.client_secret.startsWith('mcpx_')).toBe(true);
+    const ligne = db.oauthServiceAccount.lignes[0];
+    expect(ligne.secretHash).toBe(empreinte(c.client_secret));
+    expect(JSON.stringify(ligne)).not.toContain(c.client_secret);
+    expect(db.auditLog.lignes.some((l) => l.action === 'oauth.service.create')).toBe(true);
+  });
+
+  it('une portée d\'app inconnue ou coupée est refusée à la création', async () => {
+    await db.mcpApp.create({ data: { appKey: 'coupee', label: 'C', mcpUrl: 'https://c', acces: 'tous', enabled: false } });
+    await expect(creerCompte(db as never, { tenantId: ORG, nom: 'x', scopes: ['apps:lecture:coupee'], creePar: HUB_USER })).rejects.toThrow(OauthErreur);
+    await expect(creerCompte(db as never, { tenantId: ORG, nom: 'x', scopes: ['apps:lecture:inconnue'], creePar: HUB_USER })).rejects.toThrow(OauthErreur);
+  });
+
+  it('client_credentials : bon secret → jeton mcps_ d\'une heure', async () => {
+    const c = await compteOrg();
+    const j = await echangerClientCredentials(db as never, { client_id: c.client_id, client_secret: c.client_secret });
+    expect(j.access_token.startsWith('mcps_')).toBe(true);
+    expect(j.expires_in).toBe(3600);
+    expect(j.scope).toBe('apps:lecture:notifuse apps:ecriture:notifuse');
+  });
+
+  it('client_credentials : mauvais secret refusé', async () => {
+    const c = await compteOrg();
+    await expect(echangerClientCredentials(db as never, { client_id: c.client_id, client_secret: 'mcpx_faux' })).rejects.toMatchObject({ code: 'invalid_client' });
+  });
+
+  it('client_credentials : compte révoqué refusé, et ses jetons ne passent plus', async () => {
+    const c = await compteOrg();
+    const j = await echangerClientCredentials(db as never, { client_id: c.client_id, client_secret: c.client_secret });
+    expect(await revoquerCompte(db as never, { id: c.id, tenantId: ORG, acteur: HUB_USER })).toBe(true);
+    await expect(echangerClientCredentials(db as never, { client_id: c.client_id, client_secret: c.client_secret })).rejects.toMatchObject({ code: 'invalid_client' });
+    expect(await verifierJetonService(db as never, j.access_token)).toBeNull();
+  });
+
+  it('client_credentials : une portée non déclarée est refusée', async () => {
+    const c = await compteOrg(['apps:lecture:notifuse']);
+    await expect(echangerClientCredentials(db as never, { client_id: c.client_id, client_secret: c.client_secret, scope: 'apps:ecriture:notifuse' })).rejects.toMatchObject({ code: 'invalid_scope' });
+  });
+
+  it('révoquer un compte d\'une autre organisation ne fait rien', async () => {
+    const c = await compteOrg();
+    expect(await revoquerCompte(db as never, { id: c.id, tenantId: AUTRE_ORG, acteur: HUB_USER })).toBe(false);
+  });
+
+  it('échange RFC 8693 : JWT pour l\'app, sujet service, org du compte, sans adresse ni rôle', async () => {
+    const c = await compteOrg();
+    const j = await echangerClientCredentials(db as never, { client_id: c.client_id, client_secret: c.client_secret });
+    const r = await echangerPourApp(db as never, { subject_token: j.access_token, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'notifuse' }, env);
+    const { payload } = await verifierAvecCle(r.access_token);
+    expect(payload.veridian_sujet).toBe('service');
+    expect(payload.veridian_org).toBe(ORG);
+    expect(payload.veridian_compte).toBe(c.id);
+    expect(payload.email).toBeUndefined();
+    expect(payload.veridian_role).toBeUndefined();
+    expect(payload.sub).toBe(c.id);
+    expect(r.expires_in).toBeLessThanOrEqual(900);
+  });
+
+  it('échange : une audience hors des portées du compte est refusée (pas de repli)', async () => {
+    const c = await compteOrg();
+    const j = await echangerClientCredentials(db as never, { client_id: c.client_id, client_secret: c.client_secret });
+    await expect(echangerPourApp(db as never, { subject_token: j.access_token, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'crm' }, env)).rejects.toMatchObject({ code: 'invalid_scope' });
+  });
+
+  it('échange : une application coupée ou inconnue est refusée', async () => {
+    const c = await compteOrg();
+    const j = await echangerClientCredentials(db as never, { client_id: c.client_id, client_secret: c.client_secret });
+    await expect(echangerPourApp(db as never, { subject_token: j.access_token, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'fantome' }, env)).rejects.toMatchObject({ code: 'invalid_target' });
+  });
+});
+
+describe('compte de service plateforme', () => {
+  it('sans tenant : aucun veridian_org dans le JWT', async () => {
+    const c = await creerCompte(db as never, { tenantId: null, nom: 'Synchro Mail', scopes: ['apps:ecriture:notifuse'], creePar: HUB_USER });
+    const j = await echangerClientCredentials(db as never, { client_id: c.client_id, client_secret: c.client_secret });
+    const r = await echangerPourApp(db as never, { subject_token: j.access_token, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'notifuse' }, env);
+    const { payload } = await verifierAvecCle(r.access_token);
+    expect(payload.veridian_sujet).toBe('service');
+    expect(payload.veridian_org).toBeUndefined();
+    expect(payload.veridian_role).toBeUndefined();
+  });
+});
+
+describe('échange pour une personne', () => {
+  async function jetonPersonne() {
+    await db.user.create({ data: { id: 'u1', supabaseUserId: HUB_USER, email: 'client@exemple.fr', name: 'Client', emailVerified: new Date() } });
+    await db.oauthClient.create({ data: { clientId: 'mcpc_cli', name: 'CLI', redirectUris: [] } });
+    const brut = jetonAleatoire('mcpt');
+    await db.oauthToken.create({
+      data: { tokenHash: empreinte(brut), kind: 'access', familyId: randomUUID(), clientId: 'mcpc_cli', hubUserId: HUB_USER, scope: 'veridian', resource: mcpResource(), orgs: [ORG], expiresAt: new Date(Date.now() + 3600_000) },
+    });
+    return brut;
+  }
+
+  it('JWT personne : email, orgs prouvées, pas de rôle admin', async () => {
+    const brut = await jetonPersonne();
+    expect(await verifierAcces(db as never, brut)).not.toBeNull();
+    const r = await echangerPourApp(db as never, { subject_token: brut, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'notifuse', client_id: 'mcpc_cli' }, env);
+    const { payload } = await verifierAvecCle(r.access_token);
+    expect(payload.veridian_sujet).toBe('personne');
+    expect(payload.email).toBe('client@exemple.fr');
+    expect(payload.orgs).toEqual([ORG]);
+    expect(payload.veridian_role).toBeUndefined();
+    expect(payload.scope).toBe(portesPersonne('notifuse'));
+  });
+
+  it('veridian_role = admin_plateforme seulement pour un identifiant de PLATFORM_ADMINS', async () => {
+    const brut = await jetonPersonne();
+    process.env.PLATFORM_ADMINS = HUB_USER;
+    const r = await echangerPourApp(db as never, { subject_token: brut, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'notifuse' }, env);
+    const { payload } = await verifierAvecCle(r.access_token);
+    expect(payload.veridian_role).toBe('admin_plateforme');
+  });
+
+  it('jeton client différent de celui qui l\'a émis : refusé', async () => {
+    const brut = await jetonPersonne();
+    await expect(echangerPourApp(db as never, { subject_token: brut, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'notifuse', client_id: 'autre' }, env)).rejects.toMatchObject({ code: 'invalid_grant' });
+  });
+});
+
+describe('isolation par organisation', () => {
+  it('un compte d\'organisation ne voit jamais un espace hors de la sienne, ni un compte plateforme aucun espace', () => {
+    expect(espaceAutorise({ tenantId: ORG }, ORG)).toBe(true);
+    expect(espaceAutorise({ tenantId: ORG }, AUTRE_ORG)).toBe(false);
+    expect(espaceAutorise({ tenantId: null }, ORG)).toBe(false);
+  });
+});

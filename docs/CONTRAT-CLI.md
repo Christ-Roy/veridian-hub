@@ -94,8 +94,10 @@ parce qu'il a un `sub` UUID.
 
 ### 6.1 Compte d'organisation (VER-283)
 
-- Créé et révoqué par un propriétaire ou un admin de l'organisation : `POST|GET|DELETE /api/organisations/comptes-service`
+- Créé et révoqué par un propriétaire ou un admin de l'organisation : `GET /api/organisations/comptes-service?tenant=<uuid>`,
+  `POST /api/organisations/comptes-service` (corps JSON `{ tenant_id, nom, scopes }`), `DELETE /api/organisations/comptes-service/{id}?tenant=<uuid>`
   (session Hub). Le `tenant_id` est celui de l'organisation, jamais un paramètre libre.
+- Compte plateforme : mêmes routes, sans `tenant` (`{ plateforme: true }` au POST, `?plateforme=1` au GET), administrateur de plateforme seulement.
 - Sujet : le compte. Il ne voit jamais un espace hors de son organisation (`veridian_org`).
 - Le secret est affiché UNE fois à la création. Stocké en empreinte seulement.
 - Chaque création, révocation et émission de jeton écrit une ligne `audit_log`.

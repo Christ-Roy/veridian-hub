@@ -139,7 +139,7 @@ export async function creerCode(db: Db, d: DemandeAutorisation, hubUserId: strin
   return code;
 }
 
-async function emettre(db: Db, c: { clientId: string; hubUserId: string; scope: string; resource: string; orgs: string[]; services?: boolean; familyId?: string }) {
+export async function emettre(db: Db, c: { clientId: string; hubUserId: string; scope: string; resource: string; orgs: string[]; services?: boolean; familyId?: string }) {
   const familyId = c.familyId ?? randomUUID();
   const access = jetonAleatoire('mcpt');
   const refresh = jetonAleatoire('mcpr');
@@ -152,7 +152,7 @@ async function emettre(db: Db, c: { clientId: string; hubUserId: string; scope: 
 }
 
 /** Compte encore valable : existe, et n'a pas été « déconnecté partout » après `depuis`. */
-async function compteValable(db: Db, hubUserId: string, depuis: Date): Promise<boolean> {
+export async function compteValable(db: Db, hubUserId: string, depuis: Date): Promise<boolean> {
   const u = await db.user.findUnique({ where: { supabaseUserId: hubUserId }, select: { sessionsValidAfter: true, emailVerified: true } });
   if (!u || !u.emailVerified) return false;
   return !u.sessionsValidAfter || u.sessionsValidAfter <= depuis;

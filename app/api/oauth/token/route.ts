@@ -4,6 +4,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { extractClientIp, mcpTokenLimiter } from '@/lib/auth/rate-limit';
 import { CORS } from '@/lib/mcp/config';
 import { lireParams, preflight, reponseErreur } from '@/lib/mcp/http';
+import { echangerClientCredentials } from '@/lib/mcp/comptes-service';
+import { echangerPourApp } from '@/lib/mcp/echange';
 import { OauthErreur, echangerCode, renouveler } from '@/lib/mcp/oauth';
 import { prisma } from '@/lib/prisma';
 
@@ -18,7 +20,9 @@ export async function POST(request: NextRequest) {
     let jetons;
     if (p.grant_type === 'authorization_code') jetons = await echangerCode(prisma, p);
     else if (p.grant_type === 'refresh_token') jetons = await renouveler(prisma, p);
-    else throw new OauthErreur('unsupported_grant_type', 'authorization_code ou refresh_token');
+    else if (p.grant_type === 'client_credentials') jetons = await echangerClientCredentials(prisma, p);
+    else if (p.grant_type === 'urn:ietf:params:oauth:grant-type:token-exchange') jetons = await echangerPourApp(prisma, p);
+    else throw new OauthErreur('unsupported_grant_type', 'authorization_code, refresh_token, device_code, client_credentials ou token-exchange');
     return NextResponse.json(jetons, { headers: { ...CORS, 'Cache-Control': 'no-store', Pragma: 'no-cache' } });
   } catch (err) {
     return reponseErreur(err);
