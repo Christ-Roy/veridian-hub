@@ -1,10 +1,10 @@
 /**
- * Coffre d'organisation, un secret (VER-284). PUT : faire tourner (nouvelle valeur, jamais renvoyée). DELETE : supprimer.
- * Propriétaire ou administrateur seulement ; l'identifiant est toujours cherché DANS le tenant demandé.
+ * Coffre clients, un secret (VER-284). PUT : faire tourner (nouvelle valeur, jamais renvoyée). DELETE : supprimer.
+ * Propriétaire ou admin seulement : le refus vient de l'émission du jeton, pas d'ici.
  */
 import { NextRequest, NextResponse } from 'next/server';
 
-import { accesOrganisation, erreurCoffre } from '@/lib/coffre/acces';
+import { erreurCoffre, UUID } from '@/lib/coffre/acces';
 import { portsParDefaut } from '@/lib/coffre/magasin-prisma';
 import { supprimer, tourner } from '@/lib/coffre/service';
 import { contexteUtilisateur } from '@/lib/ia/contexte';
@@ -20,14 +20,13 @@ export async function PUT(req: NextRequest, { params }: Params) {
   if (croisee) return croisee;
   const { id } = await params;
   const corps = (await req.json().catch(() => null)) as { tenant?: unknown; valeur?: unknown } | null;
-  if (!corps || typeof corps.valeur !== 'string') return NextResponse.json({ error: 'requete_invalide' }, { status: 400 });
+  if (!corps || typeof corps.valeur !== 'string' || typeof corps.tenant !== 'string' || !UUID.test(corps.tenant) || !UUID.test(id)) {
+    return NextResponse.json({ error: 'requete_invalide' }, { status: 400 });
+  }
   const c = await contexteUtilisateur();
   if (c instanceof NextResponse) return c;
-  const p = portsParDefaut();
-  const a = await accesOrganisation(p.espaces, c.hubUserId, c.email, corps.tenant, true);
-  if (a instanceof NextResponse) return a;
   try {
-    const secret = await tourner(p, { tenantId: a.tenantId, id, valeur: corps.valeur, auteur: a.email });
+    const secret = await tourner(portsParDefaut(), { tenantId: corps.tenant, hubUserId: c.hubUserId, id, valeur: corps.valeur });
     return NextResponse.json({ secret }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     return erreurCoffre(err);
@@ -38,14 +37,13 @@ export async function DELETE(req: NextRequest, { params }: Params) {
   const croisee = refusSiCroisee(req);
   if (croisee) return croisee;
   const { id } = await params;
+  const tenant = req.nextUrl.searchParams.get('tenant') ?? '';
+  if (!UUID.test(tenant) || !UUID.test(id)) return NextResponse.json({ error: 'requete_invalide' }, { status: 400 });
   const c = await contexteUtilisateur();
   if (c instanceof NextResponse) return c;
-  const p = portsParDefaut();
-  const a = await accesOrganisation(p.espaces, c.hubUserId, c.email, req.nextUrl.searchParams.get('tenant'), true);
-  if (a instanceof NextResponse) return a;
   try {
-    const supprime = await supprimer(p, { tenantId: a.tenantId, id, auteur: a.email });
-    if (!supprime) return NextResponse.json({ error: 'introuvable' }, { status: 404 });
+    const ok = await supprimer(portsParDefaut(), { tenantId: tenant, hubUserId: c.hubUserId, id });
+    if (!ok) return NextResponse.json({ error: 'introuvable' }, { status: 404 });
     return NextResponse.json({ supprime: true });
   } catch (err) {
     return erreurCoffre(err);

@@ -1,63 +1,38 @@
 /**
- * Ports du coffre d'organisation (VER-284). Le service ne parle qu'à ces interfaces, jamais à Prisma : un magasin ne voit
- * que des SCELLÉS (jamais une valeur en clair), le chiffrement reste au-dessus, dans lib/coffre/service.ts.
- * Implémentations : `magasin-prisma.ts` (par défaut, injectée), `magasin-memoire.ts` (tests).
+ * Ports du coffre clients côté Hub (VER-284, séparation de la clé et du chiffré). Le stockage et le chiffrement sont
+ * au Worker `coffre-clients` ; le Hub ne tient ni la clé ni le chiffré. Implémentation : `magasin-cloudflare.ts`.
+ * Les tests passent par le Worker lui-même, en processus (__tests__/coffre-clients/harnais.ts).
  */
 
-/** Une ligne telle que stockée. `scelle` et `empreinte` ne sortent jamais d'ici vers une liste. */
-export type Scelle = {
+/** Une ligne de liste : jamais de valeur, ni de scellé, ni d'empreinte. */
+export type Meta = {
   id: string;
-  tenantId: string;
   nom: string;
   genre: string;
   app: string | null;
-  scelle: string;
-  empreinte: string;
   fin: string;
-  creeLe: Date;
-  tourneLe: Date | null;
-  dernierUsage: Date | null;
+  creeLe: string;
+  tourneLe: string | null;
+  dernierUsage: string | null;
   auteur: string;
 };
 
-/** Ce qu'une liste peut porter : la ligne sans son scellé ni son empreinte. */
-export type Meta = Omit<Scelle, 'scelle' | 'empreinte'>;
+export type LigneAudit = { id: number; quand: string; qui: string; org: string; nom: string | null; app: string | null; action: string };
 
-export type NouveauScelle = Omit<Scelle, 'id' | 'creeLe' | 'tourneLe' | 'dernierUsage'>;
-
-/** Filtre : `tenantId` est toujours là ; `id`, `app`, `nom` restreignent quand ils sont donnés. */
-export type FiltreScelle = { tenantId: string; id?: string; app?: string; nom?: string };
-
-/** Le nom est déjà pris dans ce tenant. Le magasin le lève ; le service le traduit en refus (409). */
-export class DoublonNom extends Error {
-  constructor() {
-    super('nom_pris');
-    this.name = 'DoublonNom';
-  }
+/** Le Worker, vu du Hub. Chaque appel porte le jeton déjà émis par `jeton-coffre.ts` : le Worker décide, pas le Hub. */
+export interface CoffreClients {
+  lister(jeton: string): Promise<Meta[]>;
+  poser(jeton: string, n: { nom: string; genre: string; app: string | null; valeur: string }): Promise<{ id: string; fin: string }>;
+  tourner(jeton: string, id: string, valeur: string): Promise<{ id: string; fin: string }>;
+  supprimer(jeton: string, id: string): Promise<boolean>;
+  /** La valeur, pour une app ou un compte de service. Jamais pour une personne (le Worker le refuse). */
+  valeur(jeton: string, nom: string): Promise<{ nom: string; genre: string; app: string | null; valeur: string } | null>;
+  audit(jeton: string, limite: number): Promise<LigneAudit[]>;
 }
 
-export interface MagasinCoffre {
-  /** Lève DoublonNom si (tenantId, nom) existe déjà. */
-  inserer(n: NouveauScelle): Promise<Meta>;
-  trouver(f: FiltreScelle): Promise<Scelle | null>;
-  /** Sans scellé ni empreinte, trié par nom. */
-  lister(tenantId: string): Promise<Meta[]>;
-  mettreAJour(id: string, tenantId: string, champs: { scelle: string; empreinte: string; fin: string; tourneLe: Date }): Promise<Meta>;
-  supprimer(id: string, tenantId: string): Promise<boolean>;
-  marquerUsage(id: string, tenantId: string, quand: Date): Promise<void>;
-}
-
-/** Journal d'audit, sans valeur. Une écriture qui échoue lève : une lecture sans trace ne rend rien. */
-export interface JournalCoffre {
-  ecrire(e: { action: string; actor: string; tenantId: string; payload: Record<string, string | null> }): Promise<void>;
-}
-
+/** Espace et rôle, lus dans la base du Hub (Prisma, adaptateur `magasin-prisma.ts`). */
 export type RoleCoffre = 'owner' | 'admin' | 'member';
-
-/** L'espace : vivant ou non, et le rôle de la personne dedans (null : pas à elle). */
 export interface EspacesCoffre {
   tenantVivant(tenantId: string): Promise<boolean>;
   role(tenantId: string, hubUserId: string): Promise<RoleCoffre | null>;
 }
-
-export type PortsCoffre = { magasin: MagasinCoffre; journal: JournalCoffre; espaces: EspacesCoffre };

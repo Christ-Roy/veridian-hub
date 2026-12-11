@@ -1,4 +1,4 @@
-// /dashboard/coffre : les secrets de l'organisation active (VER-284). Une liste sans valeur ; les valeurs ne se montrent jamais après la saisie.
+// /dashboard/coffre : les secrets de l'organisation active (VER-284). Une liste sans valeur ; le journal vient du Worker.
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 
@@ -9,7 +9,7 @@ import { DashboardPageHeader } from '@/components/dashboard/PageHeader';
 import { Card } from '@/components/ui/card';
 import { getCurrentUser, userUuid } from '@/lib/auth/get-user';
 import { portsParDefaut } from '@/lib/coffre/magasin-prisma';
-import { lister } from '@/lib/coffre/service';
+import { auditer, lister } from '@/lib/coffre/service';
 import { preuveDeSession } from '@/lib/federation/obligation';
 import { prisma } from '@/lib/prisma';
 import { COOKIE_ACTIF, organisationActive } from '@/lib/tenants/actif';
@@ -34,13 +34,28 @@ export default async function PageCoffre() {
     );
   }
   const p = portsParDefaut();
-  const role = await p.espaces.role(active, moi);
+  const role = await p.jetons.espaces.role(active, moi);
   if (!role) redirect('/dashboard/organisation');
-  const secrets = await lister(p, active);
+  const secrets = await lister(p, active, moi);
+  const journal = role === 'owner' || role === 'admin' ? await auditer(p, { tenantId: active, hubUserId: moi, limite: 20 }) : [];
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-6">
       <DashboardPageHeader title="Coffre" icon={KeyRoundIcon} description="Les clés et jetons de votre organisation, rangés en un seul endroit. Chiffrés, jamais réaffichés." />
       <Coffre tenantId={active} role={role} secrets={secrets} />
+      {journal.length > 0 ? (
+        <Card className="p-6">
+          <h2 className="mb-3 font-medium">Dernières opérations</h2>
+          <ul className="divide-y divide-border text-sm">
+            {journal.map((l) => (
+              <li key={l.id} className="py-2">
+                {new Date(l.quand).toLocaleString('fr-FR')} · {l.action.replace('coffre.', '')}
+                {l.nom ? ` · ${l.nom}` : ''}
+                {l.app ? ` · ${l.app}` : ''}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
     </div>
   );
 }
