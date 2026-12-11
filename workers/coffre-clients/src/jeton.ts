@@ -72,7 +72,11 @@ export async function verifierJeton(jeton: string, o: OptionsJeton): Promise<Rev
   if (rev.exp - rev.iat > DUREE_MAX_S || rev.exp <= rev.iat) throw new JetonRefuse('duree');
   if (typeof rev.veridian_org !== 'string' || !UUID.test(rev.veridian_org)) throw new JetonRefuse('organisation');
   if (typeof rev.sub !== 'string' || rev.sub === '') throw new JetonRefuse('sujet');
-  if (!Array.isArray(rev.scope) || !rev.scope.every((x) => typeof x === 'string' && SCOPES.indexOf(x as Scope) >= 0)) throw new JetonRefuse('portee');
+  // Les deux formes existent : tableau (jetons du Hub pour le coffre) et chaîne séparée par espaces (RFC 8693, échange VER-283).
+  const brutes: unknown = rev.scope;
+  const portees: unknown[] = typeof brutes === 'string' ? brutes.split(' ').filter(Boolean) : Array.isArray(brutes) ? brutes : [];
+  if (portees.length === 0 || !portees.every((x) => typeof x === 'string' && SCOPES.indexOf(x as Scope) >= 0)) throw new JetonRefuse('portee');
+  rev.scope = portees as Scope[];
   if (rev.veridian_sujet !== 'personne' && rev.veridian_sujet !== 'service') throw new JetonRefuse('type_sujet');
   if (rev.app !== undefined && (typeof rev.app !== 'string' || rev.app === '')) throw new JetonRefuse('app');
   return rev as Revendications;

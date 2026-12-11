@@ -5,7 +5,7 @@ import { exportJWK, decodeJwt, jwtVerify, createLocalJWKSet } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { clientCoffreCloudflare } from '@/lib/coffre/magasin-cloudflare';
-import { EchangeNonRaccordee, jetonServiceParEchange, type ComptesService, type PortsJeton } from '@/lib/coffre/jeton-coffre';
+import { jetonServiceParEchange, type ComptesService, type EchangeurRfc8693, type PortsJeton } from '@/lib/coffre/jeton-coffre';
 import { lister, poser, tourner, supprimer, auditer, jetonPourApp, ErreurCoffre, type Ports } from '@/lib/coffre/service';
 import { ErreurJeton } from '@/lib/coffre/jeton-coffre';
 import type { RoleCoffre } from '@/lib/coffre/magasin';
@@ -168,10 +168,21 @@ describe('Hub : jetons', () => {
     expect(await erreurDe(emettreJetonCoffre(p.jetons, { kind: 'service', compte: 'absent', tenantId: ORG }, ['coffre:lecture']))).toEqual({ raison: 'compte_inactif', statut: 403 });
   });
 
-  it('l\'échange RFC 8693 n\'est pas raccordé : aucun jeton de compte de service sans lui', async () => {
+  it('l\'échange RFC 8693 n\'est appelé qu\'après les droits du compte, avec l\'audience coffre', async () => {
     const p = ports();
-    await expect(jetonServiceParEchange(p.jetons, { jetonSujet: 'x', tenantId: ORG, compte: 'compte-test', portees: ['coffre:lecture'] })).rejects.toBeInstanceOf(EchangeNonRaccordee);
-    await expect(jetonServiceParEchange(p.jetons, { jetonSujet: 'x', tenantId: ORG, compte: 'absent', portees: ['coffre:lecture'] })).rejects.toMatchObject({ raison: 'compte_inactif' });
+    const appels: Array<{ audience: string; tenantId: string }> = [];
+    const echangeur: EchangeurRfc8693 = {
+      async echanger(a) {
+        appels.push({ audience: a.audience, tenantId: a.tenantId });
+        return 'jeton-echange';
+      },
+    };
+    expect(await jetonServiceParEchange(p.jetons, { jetonSujet: 'mcps_x', tenantId: ORG, compte: 'compte-test', portees: ['coffre:lecture'] }, echangeur)).toBe('jeton-echange');
+    expect(appels).toEqual([{ audience: 'coffre', tenantId: ORG }]);
+    // Compte refusé : l'échangeur n'est jamais appelé.
+    appels.length = 0;
+    await expect(jetonServiceParEchange(p.jetons, { jetonSujet: 'mcps_x', tenantId: ORG, compte: 'absent', portees: ['coffre:lecture'] }, echangeur)).rejects.toMatchObject({ raison: 'compte_inactif' });
+    expect(appels).toEqual([]);
   });
 });
 

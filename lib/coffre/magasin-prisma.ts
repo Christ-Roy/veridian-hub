@@ -12,7 +12,9 @@ import { prisma } from '@/lib/prisma';
 
 import { clientCoffreCloudflare } from './magasin-cloudflare';
 import type { EspacesCoffre } from './magasin';
-import type { ComptesService, PortsJeton } from './jeton-coffre';
+import type { ComptesService, EchangeurRfc8693, Portee, PortsJeton } from './jeton-coffre';
+import { PORTEES_COFFRE } from '@/lib/mcp/echange';
+import { echangerPourApp, TYPE_JETON_ACCES } from '@/lib/mcp/echange';
 import type { Ports } from './service';
 
 export function espacesPrisma(db: Pick<PrismaClient, 'tenant' | 'tenantMember'>): EspacesCoffre {
@@ -28,14 +30,28 @@ export function espacesPrisma(db: Pick<PrismaClient, 'tenant' | 'tenantMember'>)
 }
 
 /**
- * Comptes de service (VER-283) : aucun tant que VER-283 n'est pas fusionné. Sans compte, aucun jeton de service n'est
- * émis : le refus est le comportement sûr par défaut.
+ * Comptes de service (VER-283) : portées coffre d'un compte d'ORGANISATION (jamais un compte plateforme), tirées de la base.
+ * Compte inconnu, révoqué, d'une autre organisation : null (aucun jeton).
  */
-export const comptesServiceAbsents: ComptesService = {
-  async portees() {
-    return null;
-  },
-};
+export function comptesServicePrisma(db: Pick<PrismaClient, 'oauthServiceAccount'>): ComptesService {
+  return {
+    async portees(tenantId, compte) {
+      const c = await db.oauthServiceAccount.findUnique({ where: { id: compte } });
+      if (!c || c.revokedAt || c.tenantId === null || c.tenantId !== tenantId) return null;
+      return c.scopes.filter((s): s is Portee => (PORTEES_COFFRE as readonly string[]).includes(s));
+    },
+  };
+}
+
+/** L'échange RFC 8693 réel (lib/mcp/echange.ts), audience `coffre`. */
+export function echangeurCoffrePrisma(db: Parameters<typeof echangerPourApp>[0]): EchangeurRfc8693 {
+  return {
+    async echanger(a) {
+      const r = await echangerPourApp(db, { subject_token: a.jetonSujet, subject_token_type: TYPE_JETON_ACCES, audience: a.audience, scope: a.portees.join(' '), veridian_org: a.tenantId });
+      return r.access_token;
+    },
+  };
+}
 
 /** Lecture de l'ancien coffre chiffré par le Hub (table `coffre_secrets`), pour la migration seulement. */
 export async function lireAncienCoffre(db: Pick<PrismaClient, 'coffreSecret'>): Promise<Array<{ id: string; tenantId: string; nom: string; genre: string; app: string | null; scelle: string }>> {
@@ -50,6 +66,6 @@ export async function effacerAncienCoffre(db: Pick<PrismaClient, 'coffreSecret'>
 export function portsParDefaut(): Ports {
   return {
     clients: clientCoffreCloudflare(process.env.COFFRE_WORKER_URL ?? ''),
-    jetons: { espaces: espacesPrisma(prisma), comptes: comptesServiceAbsents } satisfies PortsJeton,
+    jetons: { espaces: espacesPrisma(prisma), comptes: comptesServicePrisma(prisma) } satisfies PortsJeton,
   };
 }

@@ -126,12 +126,15 @@ export async function signerJetonEchange(
     clientId: string;
     scope: string;
     ttlS: number;
+    /** Organisation visée (coffre, VER-284) : `veridian_org`. Un compte de service la porte déjà par son espace. */
+    organisation?: string;
   },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
   const cle = await cleSignature(env);
   if (!cle) throw new Error('MCP_SIGNING_JWK absente');
   const claims: Record<string, unknown> = { scope: c.scope, client_id: c.clientId };
+  if (c.organisation) claims.veridian_org = c.organisation;
   if (c.personne) {
     claims.veridian_sujet = 'personne';
     claims.email = c.personne.email;

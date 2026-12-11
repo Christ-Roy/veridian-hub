@@ -15,13 +15,15 @@ import { PORTEE_SONDE } from './sonde';
 type Db = Pick<PrismaClient, 'oauthServiceAccount' | 'oauthServiceToken' | 'mcpApp' | 'auditLog'>;
 
 export const PORTEE_APP = /^apps:(lecture|ecriture):([a-z0-9_-]{1,64})$/;
+/** Portées du coffre clients (VER-284) : réservées à un compte d'organisation (veridian_org obligatoire au jeton). */
+export const PORTEE_COFFRE = /^coffre:(lecture|ecriture|gestion)$/;
 export const NOM_MAX = 80;
 const MAX_PORTEES = 50;
 
 /** Une portée par app, sous la forme `apps:lecture:<app>` ou `apps:ecriture:<app>`. Doublon ou forme inconnue : refus. */
 export function portesValides(brut: unknown): string[] | null {
   if (!Array.isArray(brut) || brut.length === 0 || brut.length > MAX_PORTEES) return null;
-  if (!brut.every((p) => typeof p === 'string' && (PORTEE_APP.test(p) || p === PORTEE_SONDE))) return null;
+  if (!brut.every((p) => typeof p === 'string' && (PORTEE_APP.test(p) || PORTEE_COFFRE.test(p) || p === PORTEE_SONDE))) return null;
   const uniques = Array.from(new Set(brut as string[]));
   return uniques.length === brut.length ? uniques : null;
 }
@@ -60,6 +62,11 @@ export async function creerCompte(
     // Sonde : plateforme seulement, et aucune app à vérifier (docs/CONTRAT-CLI.md, « Comptes de sonde »).
     if (s === PORTEE_SONDE) {
       if (p.tenantId !== null) throw new OauthErreur('invalid_scope', 'la portée sonde est réservée à un compte plateforme');
+      continue;
+    }
+    if (PORTEE_COFFRE.test(s)) {
+      // Le coffre d'une organisation : jamais pour un compte plateforme, qui n'a aucune organisation à lire.
+      if (p.tenantId === null) throw new OauthErreur('invalid_scope', 'les portées du coffre sont réservées à un compte d\'organisation');
       continue;
     }
     const app = appDePortee(s)!;
