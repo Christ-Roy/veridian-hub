@@ -12,6 +12,8 @@ import { z } from 'zod';
 
 import { writeAuditLog } from '@/lib/admin/audit-log';
 import { fetchGarde } from '@/lib/federation/sortie';
+import { secretsHubCourant, type SecretsHub } from '@/lib/coffre/secrets';
+import { empreinte, oublier, ouvrir, sceller as sceller_coffre, type Emplacement } from '@/lib/coffre/versions';
 import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
 
 import { APP_ADMIN, APPS_FOURNISSEURS, FOURNISSEURS, porteesDe, type Fournisseur } from './registre';
@@ -28,6 +30,31 @@ export class ErreurFournisseur extends Error {
   constructor(public readonly raison: string, public readonly statut: number = 400) {
     super(raison);
   }
+}
+
+/** Où vivent les jetons d'une connexion au Worker (VER-284) : l'organisation de l'espace, un nom d'empreinte (ni espace ni fournisseur en clair). */
+export const TABLE_CONNEXION = 'fournisseur_connexions';
+export const GENRE_CONNEXION = 'jeton-fournisseur';
+export const emplacementConnexion = (tenantId: string, fournisseur: string): Emplacement => ({
+  table: TABLE_CONNEXION,
+  organisation: tenantId,
+  base: `fx-${empreinte(tenantId, fournisseur)}`,
+  genre: GENRE_CONNEXION,
+});
+export type JetonsConnexion = { acces: string | null; refresh: string };
+type Colonnes = { tenantId: string; fournisseur: string; accesChiffre: string | null; refreshChiffre: string };
+
+/** Les jetons d'une ligne : le Worker d'abord (marque dans la colonne), sinon l'ancienne colonne chiffrée (`[coffre][legacy]`). */
+export const jetonsDe = (secrets: SecretsHub, l: Colonnes): Promise<JetonsConnexion | null> =>
+  ouvrir<JetonsConnexion>(secrets, emplacementConnexion(l.tenantId, l.fournisseur), l.refreshChiffre || l.accesChiffre, () => ({
+    acces: l.accesChiffre ? dechiffrer(l.accesChiffre) : null,
+    refresh: l.refreshChiffre ? dechiffrer(l.refreshChiffre) : '',
+  }));
+
+/** Ce qu'il faut écrire dans les deux colonnes : une marque (Worker), ou les scellés d'avant (Worker absent). */
+async function colonnesDe(secrets: SecretsHub, tenantId: string, fournisseur: string, acces: string, refresh: string): Promise<{ accesChiffre: string; refreshChiffre: string }> {
+  const m = await sceller_coffre(secrets, emplacementConnexion(tenantId, fournisseur), { acces, refresh });
+  return m ? { accesChiffre: m, refreshChiffre: refresh ? m : '' } : { accesChiffre: chiffrer(acces), refreshChiffre: refresh ? chiffrer(refresh) : '' };
 }
 
 const base64url = (b: Buffer): string => b.toString('base64url');
@@ -178,7 +205,7 @@ export type Retour = 'connecte' | 'refus' | 'echec';
  * on ne sait pas où la renvoyer, la route répond alors sans redirection. Consentement incrémental : les portées accordées s'ajoutent à celles
  * déjà gardées pour cet espace, jamais ne les remplacent.
  */
-export async function terminer(i: { f: Fournisseur; query: URLSearchParams; db: Db; base: URL }, d: Deps = {}): Promise<{ statut: Retour; retour: string }> {
+export async function terminer(i: { f: Fournisseur; query: URLSearchParams; db: Db; base: URL }, d: Deps = {}, secrets: SecretsHub = secretsHubCourant()): Promise<{ statut: Retour; retour: string }> {
   const e = ouvrirEtat(i.query.get('state'), d.now);
   if (!e || e.f !== i.f.cle) throw new ErreurFournisseur('etat_invalide');
   if (i.query.get('error')) return { statut: 'refus', retour: e.retour };
@@ -207,7 +234,7 @@ export async function terminer(i: { f: Fournisseur; query: URLSearchParams; db: 
   // Un autre compte que celui déjà relié : on repart de zéro, ses portées et son refresh token ne valent rien pour le nouveau.
   const memeCompte = existant?.compteId === id.compteId;
   // Sans refresh token neuf, celui du même compte reste ; sinon rien (Infomaniak sans offline) : la connexion dure ce que dure le jeton d'accès.
-  const refresh = jeton.r.refresh_token ?? (memeCompte && existant?.refreshChiffre ? dechiffrer(existant.refreshChiffre) : '');
+  const refresh = jeton.r.refresh_token ?? (memeCompte && existant?.refreshChiffre ? ((await jetonsDe(secrets, existant))?.refresh ?? '') : '');
   if (!refresh && !jeton.r.access_token) return { statut: 'echec', retour: e.retour };
   // Incrémental : les portées déjà gardées pour l'espace restent, les nouvelles s'ajoutent.
   const accordees = Array.from(new Set([...(memeCompte && existant?.scopes ? existant.scopes.split(' ') : []), ...porteesAccordees(i.f, portees, jeton.r.scope)]));
@@ -215,8 +242,7 @@ export async function terminer(i: { f: Fournisseur; query: URLSearchParams; db: 
     compteId: id.compteId,
     compte: id.compte,
     etat: 'active',
-    refreshChiffre: refresh ? chiffrer(refresh) : '',
-    accesChiffre: chiffrer(jeton.r.access_token),
+    ...(await colonnesDe(secrets, e.tenantId, i.f.cle, jeton.r.access_token, refresh)),
     expireLe: new Date(now + jeton.r.expires_in * 1000),
     scopes: accordees.join(' '),
   };
@@ -225,6 +251,10 @@ export async function terminer(i: { f: Fournisseur; query: URLSearchParams; db: 
     create: { tenantId: e.tenantId, fournisseur: i.f.cle, ...donnees },
     update: donnees,
   });
+  // L'ancienne version n'a plus de lien : elle part du Worker.
+  if (existant) {
+    await oublier(secrets, emplacementConnexion(e.tenantId, i.f.cle), existant.refreshChiffre || existant.accesChiffre);
+  }
   await writeAuditLog(i.db as PrismaClient, { action: 'fournisseur.branche', actor: 'systeme:fournisseurs', targetType: 'tenant', targetId: e.tenantId, payload: { fournisseur: i.f.cle, app: e.app, usages: e.usages } as never });
   return { statut: 'connecte', retour: e.retour };
 }
@@ -237,7 +267,7 @@ export type JetonPour =
  * Le jeton d'accès frais d'un espace pour un fournisseur et UN usage. Refusé si l'usage n'a pas été accordé à cet espace (consentement incrémental).
  * Mis en cache chiffré tant qu'il vaut plus de deux minutes ; sinon renouvelé par le refresh token, qui TOURNE. `invalid_grant` : à rebrancher.
  */
-export async function jetonPour(i: { f: Fournisseur; tenantId: string; usage: string | null; db: Pick<Db, 'fournisseurConnexion' | 'auditLog'> }, d: Deps = {}): Promise<JetonPour> {
+export async function jetonPour(i: { f: Fournisseur; tenantId: string; usage: string | null; db: Pick<Db, 'fournisseurConnexion' | 'auditLog'> }, d: Deps = {}, secrets: SecretsHub = secretsHubCourant()): Promise<JetonPour> {
   const l = await i.db.fournisseurConnexion.findUnique({ where: { tenantId_fournisseur: { tenantId: i.tenantId, fournisseur: i.f.cle } } });
   if (!l) return { statut: 'absent' };
   if (l.etat !== 'active') return { statut: 'a_rebrancher' };
@@ -247,14 +277,15 @@ export async function jetonPour(i: { f: Fournisseur; tenantId: string; usage: st
   const accordees = l.scopes.split(' ');
   if (!portees.every((p) => accordees.includes(p))) return { statut: 'usage_non_accorde' };
   const now = d.now ?? Date.now();
-  if (l.accesChiffre && l.expireLe && l.expireLe.getTime() - now > MARGE_MS) {
-    return { statut: 'ok', access_token: dechiffrer(l.accesChiffre), expire_le: l.expireLe, compte: l.compte, scopes: l.scopes };
+  const jetons = await jetonsDe(secrets, l);
+  if (jetons?.acces && l.expireLe && l.expireLe.getTime() - now > MARGE_MS) {
+    return { statut: 'ok', access_token: jetons.acces, expire_le: l.expireLe, compte: l.compte, scopes: l.scopes };
   }
   // Pas de refresh token gardé (fournisseur sans offline) : le jeton fini, la personne reconsent.
   if (!l.refreshChiffre) return { statut: 'a_rebrancher' };
   const c = clientDe(i.f, d.env);
   if (!c) return { statut: 'indisponible' };
-  const r = await parlerAuJeton(i.f, { grant_type: 'refresh_token', refresh_token: dechiffrer(l.refreshChiffre), client_id: c.id, client_secret: c.secret, ...(i.f.renouvelerSansScope ? {} : { scope: portees.join(' ') }) }, d);
+  const r = await parlerAuJeton(i.f, { grant_type: 'refresh_token', refresh_token: jetons?.refresh ?? '', client_id: c.id, client_secret: c.secret, ...(i.f.renouvelerSansScope ? {} : { scope: portees.join(' ') }) }, d);
   if (!r.ok) {
     if (r.erreur === 'invalid_grant' || r.erreur === 'interaction_required' || r.erreur === 'consent_required') {
       await i.db.fournisseurConnexion.updateMany({ where: { id: l.id }, data: { etat: 'a_rebrancher' } });
@@ -265,10 +296,13 @@ export async function jetonPour(i: { f: Fournisseur; tenantId: string; usage: st
   }
   const expireLe = new Date(now + r.r.expires_in * 1000);
   // Le refresh token tourne : on garde le neuf s'il vient, sinon l'actuel. Écriture conditionnelle : un autre renouvellement a pu passer.
-  await i.db.fournisseurConnexion.updateMany({
+  const colonnes = await colonnesDe(secrets, i.tenantId, i.f.cle, r.r.access_token, r.r.refresh_token ?? jetons?.refresh ?? '');
+  const { count } = await i.db.fournisseurConnexion.updateMany({
     where: { id: l.id, refreshChiffre: l.refreshChiffre },
-    data: { refreshChiffre: chiffrer(r.r.refresh_token ?? dechiffrer(l.refreshChiffre)), accesChiffre: chiffrer(r.r.access_token), expireLe, etat: 'active' },
+    data: { ...colonnes, expireLe, etat: 'active' },
   });
+  // Gagné : l'ancienne version part. Perdu (un autre renouvellement est passé) : c'est la nôtre qui part.
+  await oublier(secrets, emplacementConnexion(i.tenantId, i.f.cle), count ? l.refreshChiffre || l.accesChiffre : colonnes.refreshChiffre || colonnes.accesChiffre);
   await writeAuditLog(i.db as PrismaClient, { action: 'fournisseur.rafraichi', actor: 'systeme:fournisseurs', targetType: 'tenant', targetId: i.tenantId, payload: { fournisseur: i.f.cle, usage: i.usage, expire_le: expireLe.toISOString() } as never });
   return { statut: 'ok', access_token: r.r.access_token, expire_le: expireLe, compte: l.compte, scopes: l.scopes };
 }

@@ -9,6 +9,8 @@ vi.mock('@/lib/mcp/cache', () => ({ oublierUtilisateur: (...a: unknown[]) => m.o
 import { connexionsDe, couper, couperToutes, garder, jetonDe, reglerEcriture, trancher } from '@/lib/connecteurs/coffre';
 import { connecteur } from '@/lib/connecteurs/registre';
 
+import { definirSecretsHub } from '@/lib/coffre/secrets';
+import { secretsAbsent } from '../coffre/secrets-memoire';
 import { fausseBaseConnexions } from './fausse-base';
 
 const N = connecteur('notion')!;
@@ -22,6 +24,7 @@ const poser = (j: object = {}, u = 'h', cle = 'notion') => garder(db, u, cle, J(
 const jeton = (o: object = {}, u = 'h') => jetonDe(db, u, N, R, { now: NOW, ...o });
 const revoques = () => m.revoquer.mock.calls.flatMap((c) => c[2] as string[]);
 beforeEach(() => {
+  definirSecretsHub(secretsAbsent);
   vi.clearAllMocks();
   vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
   vi.spyOn(console, 'error').mockReturnValue();
