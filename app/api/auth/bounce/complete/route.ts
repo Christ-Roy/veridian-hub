@@ -43,6 +43,7 @@ import { COOKIE_ACTIF, organisationActive } from '@/lib/tenants/actif';
 import { journaliserRefus, journaliserReussite } from '@/lib/auth/bounce-refus';
 import { ensureAcademyWorkspace } from '@/lib/academy/provision';
 import { ESPACE_APPS, ensureAppWorkspace } from '@/lib/apps/espace-app';
+import { appsOidc } from '@/lib/apps/lien-app';
 import { ensureCrmWorkspace } from '@/lib/crm/provision';
 import { appAccessible } from '@/lib/tenant-apps/acces';
 import { isEmailProvenInDb } from '@/lib/auth/email-proof-provider';
@@ -159,6 +160,19 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return r;
   }
   const ouverte = (id: string) => !closes.some((f) => f.tenantId === id);
+
+  // VER-275 : une app passée en OIDC (APPS_OIDC) ouvre sa session elle-même (`prompt=none`) et peut couper son rebond (410). Un ancien
+  // lien `/login?next=<app>` (favori, mail, invitation) l'envoie donc à l'adresse demandée, sans lien signé ; avant, il appelait son
+  // `issue-magic-link` coupé et finissait sur la page d'erreur. L'emprunt garde le rebond : l'opérateur entre comme le client.
+  // Academy : sa coupure explicite reste lue au Hub (même règle que le rebond), un compte non activé va sur la page d'erreur.
+  if (
+    !enEmprunt &&
+    appsOidc().includes(parsed.app) &&
+    (parsed.app !== 'academy' || (await appAccessible(prisma, userUuid(user), 'academy', 'action', { espace: 'peut_naitre', sauf: closes.map((f) => f.tenantId) })))
+  ) {
+    journaliserReussite({ app: parsed.app, code: 'oidc', hubUserId: userUuid(user) });
+    return wipeCookies(NextResponse.redirect(parsed.url));
+  }
 
   // Consomme le cookie AVANT l'appel downstream pour garantir l'idempotence
   // côté navigation (refresh = pas de double-bounce).

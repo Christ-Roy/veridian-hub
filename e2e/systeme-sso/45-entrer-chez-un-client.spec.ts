@@ -45,7 +45,7 @@ async function clientAvecCrm(browser: Parameters<typeof creerCompteProuve>[0], e
 cas(null, 'entrer chez un client par le lien : chaque app dit vrai, aucun geste au Hub, journal complet', async ({ browser }) => {
   const C = await clientAvecCrm(browser, 'emprclient');
   const etats = (await ouvrir(C.email)).apps;
-  expect(etats.map((a) => a.app).sort(), 'les six, toujours').toEqual(['academy', 'analytics', 'crm', 'hub', 'notifuse', 'prospection']);
+  expect(etats.map((a) => a.app).sort(), 'les sept, toujours (Builder depuis le 30/11)').toEqual(['academy', 'analytics', 'builder', 'crm', 'hub', 'notifuse', 'prospection']);
   expect(etats.filter((a) => !a.entrable && !a.detail), 'une app fermée dit pourquoi').toEqual([]);
   const ouvertes = etats.filter((a) => a.entrable && a.app !== 'hub').map((a) => a.app);
   if (!ouvertes.includes('crm')) throw new Error(`le CRM du client devait être ouvert : ${JSON.stringify(etats)}`);

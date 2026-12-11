@@ -74,4 +74,22 @@ describe('rebond pendant un emprunt', () => {
     expect(corps().emprunt).toBeUndefined();
     expect(journal()).toEqual([]);
   });
+  describe('app passée en OIDC (APPS_OIDC, règle du 12/12) : l\'emprunt garde la route signée, l\'entrée ordinaire n\'y passe plus', () => {
+    it('en emprunt, le Hub appelle toujours issue-magic-link avec `emprunt` (seule porte que l\'app laisse ouverte après sa coupure)', async () => {
+      process.env.APPS_OIDC = 'crm';
+      m.auth.mockResolvedValue(emprunt());
+      const res = await go();
+      delete process.env.APPS_OIDC;
+      expect(res.headers.get('location')).toBe('https://crm.app.veridian.site/verify?t=1');
+      expect(corps()).toMatchObject({ emprunt: { id: 'e-1', par: ADMIN } });
+    });
+    it('témoin : de sa propre session, le client va droit à l\'app (elle fait prompt=none), sans aucun appel signé', async () => {
+      process.env.APPS_OIDC = 'crm';
+      m.auth.mockResolvedValue({ user: { id: 'u-client', authAt: debut() } });
+      const res = await go();
+      delete process.env.APPS_OIDC;
+      expect(res.headers.get('location')).toBe('https://crm.app.veridian.site/');
+      expect(m.fetch).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -158,6 +158,33 @@ describe('GET /api/auth/bounce/complete', () => {
     expect(loc).toContain(encodeURIComponent('notifuse.veridian.site'));
   });
 
+  describe('app passée en OIDC (APPS_OIDC) : plus de rebond signé, l\'app ouvre sa session elle-même', () => {
+    const personne = { id: 'user-1', email: 'a@b.c', name: null, image: null, supabaseUserId: 'uuid-oidc-1' };
+
+    it('une app de APPS_OIDC est ouverte à l\'adresse demandée, sans appeler son issue-magic-link (rebond coupé chez elle)', async () => {
+      process.env.APPS_OIDC = 'academy,notifuse';
+      getCurrentUserMock.mockResolvedValue(personne);
+      const cookie = signNextCookie('https://notifuse.veridian.site/leads', TEST_SECRET);
+      const { GET } = await import('@/app/api/auth/bounce/complete/route');
+      const res = await GET(makeReq({ cookie }));
+      delete process.env.APPS_OIDC;
+      expect(res.headers.get('location')).toBe('https://notifuse.veridian.site/leads');
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(res.cookies.get(NEXT_COOKIE_NAME_SECURE)?.value).toBe('');
+    });
+
+    it('une adresse non prouvée n\'est pas envoyée à l\'app OIDC (aucun lien hors adresse prouvée)', async () => {
+      process.env.APPS_OIDC = 'notifuse';
+      getCurrentUserMock.mockResolvedValue(personne);
+      mockDenyUnlessEmailProven.mockResolvedValueOnce({ refus: true });
+      const cookie = signNextCookie('https://notifuse.veridian.site/leads', TEST_SECRET);
+      const { GET } = await import('@/app/api/auth/bounce/complete/route');
+      const res = await GET(makeReq({ cookie }));
+      delete process.env.APPS_OIDC;
+      expect(res.headers.get('location')).toContain('/dashboard');
+    });
+  });
+
   it('cookie OK + session OK + downstream 200 → 302 magic_link_url, cookies vidés', async () => {
     getCurrentUserMock.mockResolvedValue({
       id: 'user-1',

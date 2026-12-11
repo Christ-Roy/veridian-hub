@@ -3134,6 +3134,18 @@ au Hub.
 - Journal du Hub : `admin.impersonate.start` (avant l'entrée, sans trace pas d'entrée), `.consume`, `.app` (app, résultat, `app_journalise`), `.end`.
 - **État (25/11)** : servi par le Hub, lu par aucune app. Chacune accepte le champ sans le connaître.
 
+**Emprunt après la coupure du rebond (règle unique, 12/12).** Une app passée en OIDC (inscrite dans `APPS_OIDC`, §6bis.8.0) coupe son
+rebond, mais **jamais l'emprunt** : `hub open` reste la seule porte de l'assistance, et elle passe par cette même route.
+- `issue-magic-link` reste en place. Il vérifie toujours la signature (v2, §6.1) : sans signature valide, 401.
+- Corps signé **avec** `emprunt` valide (`id`, `par`, `expire_le` lisible et futur) : le lien est émis comme avant, borné à `expire_le`,
+  journalisé. Corps signé **sans** `emprunt` : 410 `rebond_coupe`. Exception : une sonde déclarée par l'app.
+- Le Hub n'envoie plus d'entrée ordinaire à une app de `APPS_OIDC` : `bounce/complete` l'ouvre à l'adresse demandée, et c'est l'app qui
+  fait `prompt=none`. L'emprunt seul continue d'appeler la route.
+- L'OIDC avec un claim `act` (RFC 8693) n'est pas retenu : il demanderait un flux d'emprunt neuf dans chaque app, sans rien prouver de plus
+  que la signature et le journal actuels.
+- **Avant de couper**, l'app fait passer le cas de batterie « emprunt après coupure » (68) : ordinaire refusé en 410, emprunt entré sans
+  écran de connexion, une ligne d'emprunt au journal de l'app.
+
 #### 6bis.8.4 Cas particuliers
 
 - **Adresse non prouvée** : aucun appel à l'app, retour au tableau de bord et envoi
