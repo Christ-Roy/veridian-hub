@@ -13,7 +13,7 @@ vi.mock('@/lib/auth/recent-auth', () => ({ PREUVE_COMPTE_S: 1, isAuthRecent: (a:
 vi.mock('@/lib/delegation/interrupteur', () => ({ roleAuHub: () => m.role() }));
 vi.mock('@/lib/federation/depart', () => ({ partir: (...a: unknown[]) => m.partir(...a) }));
 vi.mock('@/lib/federation/idp', async (o) => ({ ...(await o<object>()), poserIdp: (...a: unknown[]) => m.poser(...a), reglerIdpLibre: (...a: unknown[]) => m.regler(...a), idpEssai: () => m.essai() }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 vi.mock('@/lib/federation/session', () => ({ fermeeIci: async () => m.fermee?.() ?? false, preuveIci: async () => ({ par: 'session' }), reponseFermee: () => new Response(null, { status: 403 }) }));
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
 

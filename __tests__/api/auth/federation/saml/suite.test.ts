@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({ idp: vi.fn(), ouvrir: vi.fn(), conclure: vi.fn() }));
 vi.mock('@/lib/federation/conclure', () => ({ idpDe: () => m.idp(), conclure: (...a: unknown[]) => m.conclure(...a), sortieDe: () => ({ refus: (c: string) => ({ headers: new Headers({ location: `refus:${c}` }) }) }) }));
 vi.mock('@/lib/federation/saml', async (o) => ({ ...(await o<object>()), ouvrirSuite: () => m.ouvrir() }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 
 import { GET } from '@/app/api/auth/federation/saml/suite/route';
 

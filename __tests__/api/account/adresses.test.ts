@@ -13,7 +13,7 @@ vi.mock('@/lib/adresses', () => ({ demanderCode: (...a: unknown[]) => m.demander
 vi.mock('@/lib/adresses/federation', () => ({ fournisseurPour: (...a: unknown[]) => m.pour(...a) }));
 vi.mock('@/lib/adresses/promotion', () => ({ promouvoir: (...a: unknown[]) => m.promouvoir(...a) }));
 vi.mock('@/lib/federation/oidc', () => ({ CHEMIN_RETOUR: '/api/auth/federation/callback', COOKIE_FEDERATION: 'veridian-federation', TRANSACTION_S: 600, demarrer: (...a: unknown[]) => m.demarrer(...a) }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 
 import { GET, POST } from '@/app/api/account/adresses/route';
 

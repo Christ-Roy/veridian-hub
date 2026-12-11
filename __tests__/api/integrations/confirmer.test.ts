@@ -9,7 +9,7 @@ vi.mock('@/lib/auth/impersonation', () => ({ isImpersonatedSession: () => m.empr
 vi.mock('@/lib/auth/recent-auth', () => ({ isAuthRecent: (...a: unknown[]) => m.recent(...a), PREUVE_COMPTE_S: 1 }));
 vi.mock('@/lib/delegation/interrupteur', () => ({ lireDemande: async () => ({ tenantId: 'T' }), confirmerDemande: (...a: unknown[]) => m.confirmer(...a), reglerIntegration: (...a: unknown[]) => m.regler(...a) }));
 vi.mock('@/lib/evenements/allumage', () => ({ suivreAbonnement: (...a: unknown[]) => m.abonner(...a) }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 vi.mock('@/lib/federation/session', () => ({ fermeeIci: async () => m.fermee?.() ?? false, preuveIci: async () => ({ par: 'session' }), reponseFermee: () => new Response(null, { status: 403 }) }));
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
 

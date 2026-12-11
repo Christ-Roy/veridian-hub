@@ -12,7 +12,7 @@ vi.mock('@/lib/auth/recent-auth', () => ({ PREUVE_COMPTE_S: 1, isAuthRecent: (a:
 vi.mock('@/lib/connecteurs/coffre', () => ({ couper: (...a: unknown[]) => m.couper(...a), reglerEcriture: (...a: unknown[]) => m.regler(...a), trancher: (...a: unknown[]) => m.trancher(...a) }));
 vi.mock('@/lib/connecteurs/oauth', () => ({ CHEMIN_RETOUR_CONNECTEUR: '/api/connecteurs/retour', COOKIE_CONNECTEUR: 'veridian-connecteur', TRANSACTION_CONNECTEUR_S: 600, partir: (...a: unknown[]) => m.partir(...a) }));
 vi.mock('@/lib/connecteurs/porte', () => ({ retourConnecteur: () => 'https://app.veridian.site/api/connecteurs/retour' }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
 
 import { POST } from '@/app/api/connecteurs/route';

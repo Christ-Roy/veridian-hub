@@ -113,8 +113,8 @@ pg-saas). Ops le relève avec la requête indiquée, avant toute migration.
 
 | Table, colonne | Module qui chiffre | Nature | Migré par | Statut |
 |---|---|---|---|---|
-| `ia_branchements.cle_scellee` | `lib/ia/branchements.ts` | clé d'IA d'un client | à porter vers le Worker (genre `cle-ia`) | **non porté** |
-| `tenant_idp.secret_chiffre` | `lib/federation/idp.ts` | secret du fournisseur d'identité d'une organisation | à porter (genre `autre`) | **non porté** |
+| `ia_branchements.cle_scellee` | `lib/ia/branchements.ts` | clé d'IA d'une PERSONNE (pas d'organisation) | `scripts/coffre-migrer/ia_branchements.ts` ; Worker sous `plateforme`, nom `ia-<sha256(hubUserId, fournisseur)>`, genre `cle-ia` ; empreinte et fin restent en base | **porté (11/12), repli sur la colonne tant que le Worker n'est pas câblé** |
+| `tenant_idp.secret_chiffre` | `lib/federation/idp.ts` | secret client OIDC du fournisseur d'identité d'une organisation (SAML : aucun secret) | `scripts/coffre-migrer/tenant_idp.ts` ; Worker sous l'organisation, nom `idp-<sha256(tenantId)>`, genre `secret-idp` | **porté (11/12), repli sur la colonne tant que le Worker n'est pas câblé** |
 | `connecteur_clients.secret_chiffre`, `gestion_chiffre` | `lib/connecteurs/oauth.ts` | notre client OAuth chez un service (Google, Microsoft, Infomaniak), et notre jeton de gestion | à porter ; Veridian est propriétaire, migré par prudence (CASA) | **non porté** |
 | `connexion_externe.acces_chiffre`, `refresh_chiffre`, `attente_chiffre` | `lib/connecteurs/coffre.ts` | jetons personnels Gmail, Microsoft, Infomaniak | à porter (CASA, priorité) | **non porté** |
 | `fournisseur_connexions.acces_chiffre`, `refresh_chiffre` | `lib/fournisseurs/connexion.ts` | jetons du tenant chez Microsoft, Google, Infomaniak (cœur de CASA) | à porter (CASA, priorité) | **non porté** |
@@ -133,6 +133,10 @@ UNION ALL SELECT 'fournisseur_connexions', count(*) FROM hub_app.fournisseur_con
 UNION ALL SELECT 'evenement_abonnement', count(*) FROM hub_app.evenement_abonnement
 UNION ALL SELECT 'oidc_clients', count(*) FROM hub_app.oidc_clients
 ```
+
+**Deux règles apprises au portage de `ia_branchements` et `tenant_idp`** :
+- Un secret qui appartient à une personne et non à un espace (clé d'IA) va sous `plateforme`, nom dérivé de la personne et de l'objet. Limite : le Worker ne cloisonne plus par organisation pour ces clés, seul le jeton `hub` les lit.
+- Une révocation efface aussi le secret du Worker (`SecretsHub.supprimer`, facultatif). `coffreIndisponible` couvre aussi `cle_absente` (le Hub sans clé de signature ne peut pas atteindre le Worker : repli, pas erreur). Restes : `oublierCompte` et la suppression d'un tenant ne purgent pas encore le secret IdP au Worker (inerte, la ligne n'existe plus).
 
 ### Les clients OIDC du Hub (`oidc_clients`) : décision à prendre
 
