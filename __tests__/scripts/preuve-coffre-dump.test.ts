@@ -26,16 +26,18 @@ describe('preuve du coffre : épreuve rouge puis verte', () => {
 
   it('VERTE : le même dump, sans scellé déchiffrable avec les clés restantes, donne zéro', () => {
     const scelle = scelleV1('cle-ia-du-client', VAULT_AUTRE, INFO_LEGACY);
-    const r = preuve({ dump: dumpAvec([`x1\t${scelle}`]), vaultAncienne: VAULT_TEST, authSecret: AUTH_TEST });
+    // Hors des anciennes colonnes : seul le déchiffrement compte (dans une ancienne colonne, toute valeur compte, voir plus bas).
+    const r = preuve({ dump: dumpAvec([`x1\t${scelle}`], 'autre_table', 'id, valeur'), vaultAncienne: VAULT_TEST, authSecret: AUTH_TEST });
     expect(r.etat).toBe('zero');
     expect(r.dechiffrables).toBe(0);
   });
 
-  it('ROUGE : un secret d\'organisation chiffré par AUTH_SECRET (clé OIDC) est compté aussi', () => {
+  it('oidc_clients (décision du 12/12 : reste au Hub) : compté à part, ce n\'est pas un échec', () => {
     const scelle = chiffrerSecret('secret-client-oidc', { AUTH_SECRET: AUTH_TEST } as NodeJS.ProcessEnv);
     const r = preuve({ dump: dumpAvec([`app-x\t${scelle}`], 'oidc_clients', 'client_id, secret_chiffre'), vaultAncienne: VAULT_TEST, authSecret: AUTH_TEST });
-    expect(r.etat).toBe('trouve');
-    expect(r.trouves).toEqual({ 'oidc_clients_auth_secret:dechiffrable': 1 });
+    expect(r.etat).toBe('zero');
+    expect(r.dechiffrables).toBe(0);
+    expect(r.horsCoffre).toEqual({ oidc_clients: 1 });
   });
 
   it('un scellé v3 (chiffré dans le Worker) n\'est pas déchiffrable avec nos clés : zéro', () => {
@@ -55,5 +57,26 @@ describe('preuve du coffre : non abouti, jamais un zéro vide', () => {
     const r = preuve({ dump: '', vaultAncienne: VAULT_TEST });
     expect(r.etat).toBe('zero');
     expect(r.epreuves).toEqual([{ cle: 'VAULT_ENC_KEY_ANCIENNE', ok: true }]);
+  });
+});
+
+describe('anciennes colonnes chiffrées (décision du 12/12) : 0 valeur non nulle exigée', () => {
+  it('ROUGE : une valeur restée dans une ancienne colonne, même illisible avec nos clés, fait échouer la preuve', () => {
+    const scelle = scelleV1('jeton-gmail', VAULT_AUTRE, INFO_LEGACY);
+    const r = preuve({ dump: dumpAvec([`c1\t${scelle}\t\\N\t\\N`], 'connexion_externe', 'id, acces_chiffre, refresh_chiffre, attente_chiffre'), vaultAncienne: VAULT_TEST, authSecret: AUTH_TEST });
+    expect(r.etat).toBe('trouve');
+    expect(r.dechiffrables).toBe(0);
+    expect(r.colonnesNonVides).toEqual({ 'connexion_externe.acces_chiffre': 1 });
+  });
+
+  it('VERTE : colonnes à NULL ou vides (abonnement : chaîne vide), ou supprimées du dump : zéro', () => {
+    const dump = [
+      dumpAvec(['c1\t\\N\t\\N\t\\N'], 'connexion_externe', 'id, acces_chiffre, refresh_chiffre, attente_chiffre'),
+      dumpAvec(['a1\tT\t'], 'evenement_abonnement', 'id, tenant_id, secret_chiffre'),
+      dumpAvec(['i1\tT'], 'ia_branchements', 'id, tenant_id'),
+    ].join('\n');
+    const r = preuve({ dump, vaultAncienne: VAULT_TEST, authSecret: AUTH_TEST });
+    expect(r.etat).toBe('zero');
+    expect(r.colonnesNonVides).toEqual({});
   });
 });

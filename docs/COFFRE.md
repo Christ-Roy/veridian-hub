@@ -118,8 +118,8 @@ pg-saas). Ops le relève avec la requête indiquée, avant toute migration.
 | `connecteur_clients.secret_chiffre`, `gestion_chiffre` | `lib/connecteurs/oauth.ts` | notre client OAuth chez un service (Google, Microsoft, Infomaniak), et notre jeton de gestion | à porter ; Veridian est propriétaire, migré par prudence (CASA) | **non porté** |
 | `connexion_externe.acces_chiffre`, `refresh_chiffre`, `attente_chiffre` | `lib/connecteurs/coffre.ts` | jetons personnels Gmail, Microsoft, Infomaniak | à porter (CASA, priorité) | **non porté** |
 | `fournisseur_connexions.acces_chiffre`, `refresh_chiffre` | `lib/fournisseurs/connexion.ts` | jetons du tenant chez Microsoft, Google, Infomaniak (cœur de CASA) | à porter (CASA, priorité) | **non porté** |
-| `evenement_abonnement.secret_chiffre` | `lib/evenements/abonnement.ts` | secret Standard Webhooks d'une source d'événements | à porter | **non porté** |
-| `oidc_clients.secret_chiffre` | `lib/oidc/secrets-clients.ts` | secrets des clients OIDC du Hub (nos apps) | **ne suit pas** (voir ci-dessous) | décision requise |
+| `evenement_abonnement.secret_chiffre` | `lib/evenements/abonnement.ts` | secret Standard Webhooks d'une source d'événements | `scripts/coffre-migrer/evenement_abonnement.ts` | **porté, dormant** (repli tant que le Worker n'est pas câblé) |
+| `oidc_clients.secret_chiffre` | `lib/oidc/secrets-clients.ts` | secrets des clients OIDC du Hub (nos apps) | **reste au Hub** (décision du 12/12, ci-dessous) | hors coffre |
 | Cookies : flux OIDC, SAML, connecteurs, premier accès | `lib/federation/{oidc,saml,premiere}.ts`, `lib/connecteurs/oauth.ts` | état de flux de quelques minutes, **dans des cookies**, pas en base | aucune migration : ils ne sont pas dans le dump | à re-clé avant le retrait de `VAULT_ENC_KEY` |
 
 Requête de comptage pour ops (lecture seule) :
@@ -134,16 +134,19 @@ UNION ALL SELECT 'evenement_abonnement', count(*) FROM hub_app.evenement_abonnem
 UNION ALL SELECT 'oidc_clients', count(*) FROM hub_app.oidc_clients
 ```
 
-### Les clients OIDC du Hub (`oidc_clients`) : décision à prendre
+### Décision du 12/12 (parente) : `oidc_clients` reste au Hub
 
-Ils **ne suivent pas** vers le Worker dans cette passe, pour une raison : ce sont des secrets de NOS apps (CRM, Notifuse, etc.),
-pas de clients, et le Hub les lit à chaque échange de jeton OIDC. Les mettre chez le Worker ferait dépendre la connexion de tous les
-utilisateurs d'un service de plus sur le chemin critique.
-**Conséquence pour la preuve** : ils sont chiffrés par `AUTH_SECRET`, qui reste sur nos serveurs. La preuve les comptera donc
-comme déchiffrables tant que `AUTH_SECRET` est sur les mêmes machines que le dump. **Deux options, à trancher par Robert :**
-1. séparer ces secrets d'`AUTH_SECRET` (une clé dédiée, hors du dump) : la preuve reste à zéro ;
-2. admettre qu'ils restent déchiffrables, et que la preuve est « zéro secret de CLIENT ».
-Ma reco : (1), ce sont des secrets de Veridian mais un vol de la base les rendrait utilisables pour se faire passer pour nos apps.
+Les secrets des clients OIDC sont les NÔTRES (CRM, Notifuse, Prospection…), pas ceux des clients. Qui tient la machine du Hub tient
+déjà le fournisseur d'identité : les déporter n'apporte rien, et chaque échange de jeton dépendrait de Cloudflare.
+La preuve sur le dump les **compte à part** (`horsCoffre`), sans les compter comme un échec ; tout autre secret déchiffrable, si.
+
+### Décision du 12/12 (parente) : le repli n'est qu'une étape
+
+Une fois la migration des données prouvée en prod :
+1. retirer le repli du code (`lireAvecRepli`, l'écriture `[coffre][legacy]` de chaque module porté) ;
+2. vider les anciennes colonnes, puis les supprimer par migration Prisma (corps du commit : « Existing tenants: »).
+Sans cela, le dump pg-saas garde des secrets déchiffrables. La preuve le vérifie explicitement : `COLONNES_LEGACY` de
+`scripts/preuve-coffre-dump.mjs` doit compter **0 valeur non nulle** (une colonne supprimée du dump compte pour 0).
 
 ## Ce qui reste (et pourquoi la clé n'est pas encore retirée)
 
@@ -155,7 +158,7 @@ Ordre proposé, chaque étape mesurée avant la suivante :
 2. Porter `connexion_externe` et `fournisseur_connexions` (CASA), puis `tenant_idp`, `ia_branchements`, `connecteur_clients`, `evenement_abonnement`.
 3. Re-clé des cookies de flux sur une clé dédiée (pas `VAULT_ENC_KEY`).
 4. Migration des données (`scripts/coffre-migrer.ts`, étendue à chaque table), puis preuve à zéro.
-5. Migration Prisma séparée, « à appliquer après la migration des données » : suppression des colonnes chiffrées (la table `coffre_secrets` du premier dessin n'a jamais été déployée : retirée de la branche le 11/12).
+5. Retrait du repli dans le code, puis migration Prisma séparée, « à appliquer après la migration des données » : vidage et suppression des colonnes chiffrées (la table `coffre_secrets` du premier dessin n'a jamais été déployée : retirée de la branche le 11/12).
 6. Retrait de `VAULT_ENC_KEY` du job Nomad (ops).
 
 L'étape 5 n'est pas écrite : elle serait fausse aujourd'hui.

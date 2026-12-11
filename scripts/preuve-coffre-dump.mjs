@@ -4,7 +4,8 @@
 // compter : aucune valeur n'est affichée, écrite ni journalisée.
 //
 // Usage : node scripts/preuve-coffre-dump.mjs <dump.sql>
-// Sorties : 0 = 0 secret déchiffrable ; 1 = au moins un déchiffrable ; 2 = non abouti (canari KO, aucune clé, dump illisible).
+// Sorties : 0 = 0 secret déchiffrable ET 0 valeur dans les anciennes colonnes ; 1 = l'un ou l'autre ; 2 = non abouti (canari KO, aucune
+// clé, dump illisible). `oidc_clients` reste au Hub (décision du 12/12, docs/COFFRE.md) : compté à part (`horsCoffre`), pas un échec.
 //
 // Un 0 n'a de sens que si le mécanisme a d'abord déchiffré un canari fabriqué avec la même clé (épreuve de la méthode).
 
@@ -72,6 +73,20 @@ export function lignesCopy(dump) {
   return blocs;
 }
 
+/**
+ * Anciennes colonnes chiffrées (docs/COFFRE.md, décision du 12/12) : une fois la migration faite, elles sont vidées puis supprimées.
+ * La preuve exige 0 valeur ni NULL ni vide, même illisible avec nos clés : un reste dit que la migration n'est pas finie.
+ * Une colonne absente du dump (supprimée par migration) compte pour 0.
+ */
+export const COLONNES_LEGACY = {
+  ia_branchements: ['cle_scellee'],
+  tenant_idp: ['secret_chiffre'],
+  connecteur_clients: ['secret_chiffre', 'gestion_chiffre'],
+  connexion_externe: ['acces_chiffre', 'refresh_chiffre', 'attente_chiffre'],
+  fournisseur_connexions: ['acces_chiffre', 'refresh_chiffre'],
+  evenement_abonnement: ['secret_chiffre'],
+};
+
 const TOKEN = /\bv[123]\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]{8,})?/g;
 
 export function preuve({ dump, vaultAncienne, authSecret }) {
@@ -110,17 +125,28 @@ export function preuve({ dump, vaultAncienne, authSecret }) {
     if (vaultAncienne && !ok && v === 'v2') ok = GENRES.some((g) => ouvre(t, vaultAncienne, infoGenre(g)));
     trouves.push({ categorie: v === 'v2' ? 'v2_coffre' : v === 'v1' ? 'v1_hub' : 'inconnu', dechiffrable: ok });
   }
+  // Hors coffre par décision : comptés à part. Le format OIDC n'a pas de préfixe de version, la recherche par motif ne le voit pas.
+  const horsCoffre = {};
+  const colonnesNonVides = {};
   for (const b of lignesCopy(dump)) {
-    if (b.table !== 'oidc_clients' || !authSecret) continue;
-    const idx = b.colonnes.indexOf('secret_chiffre');
-    if (idx < 0) continue;
-    for (const r of b.rows) {
-      if (!r[idx] || r[idx] === '\\N') continue;
-      trouves.push({ categorie: 'oidc_clients_auth_secret', dechiffrable: ouvreOidc(r[idx], authSecret) });
+    if (b.table === 'oidc_clients') {
+      const idx = b.colonnes.indexOf('secret_chiffre');
+      if (idx < 0) continue;
+      const n = b.rows.filter((r) => r[idx] && r[idx] !== '\\N').length;
+      if (n > 0) horsCoffre.oidc_clients = (horsCoffre.oidc_clients ?? 0) + n;
+      continue;
+    }
+    for (const col of COLONNES_LEGACY[b.table] ?? []) {
+      const idx = b.colonnes.indexOf(col);
+      if (idx < 0) continue;
+      const n = b.rows.filter((r) => r[idx] && r[idx] !== '\\N').length;
+      if (n > 0) colonnesNonVides[`${b.table}.${col}`] = (colonnesNonVides[`${b.table}.${col}`] ?? 0) + n;
     }
   }
+  // Un scellé d'oidc_clients reconnu par la recherche de motif (aucun aujourd'hui) ne compte pas non plus : il est hors coffre.
   const dechiffrables = trouves.filter((x) => x.dechiffrable).length;
-  return { etat: dechiffrables === 0 ? 'zero' : 'trouve', epreuves, trouves: resume(trouves), dechiffrables };
+  const restes = Object.values(colonnesNonVides).reduce((a, n) => a + n, 0);
+  return { etat: dechiffrables === 0 && restes === 0 ? 'zero' : 'trouve', epreuves, trouves: resume(trouves), dechiffrables, colonnesNonVides, horsCoffre };
 }
 
 function resume(trouves) {
@@ -152,7 +178,7 @@ function principal() {
     console.log(JSON.stringify({ etat: 'non_abouti', raison: r.raison, epreuves: r.epreuves.map((e) => ({ cle: e.cle, ok: e.ok })) }));
     process.exit(2);
   }
-  console.log(JSON.stringify({ etat: r.etat, dechiffrables: r.dechiffrables, epreuves: r.epreuves.map((e) => ({ cle: e.cle, ok: e.ok })), trouves: r.trouves }));
+  console.log(JSON.stringify({ etat: r.etat, dechiffrables: r.dechiffrables, colonnesNonVides: r.colonnesNonVides, horsCoffre: r.horsCoffre, epreuves: r.epreuves.map((e) => ({ cle: e.cle, ok: e.ok })), trouves: r.trouves }));
   process.exit(r.etat === 'zero' ? 0 : 1);
 }
 
