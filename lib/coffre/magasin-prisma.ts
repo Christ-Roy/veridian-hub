@@ -1,8 +1,7 @@
 /**
  * Adaptateurs Prisma du coffre clients (VER-284). Seul fichier de lib/coffre/ qui parle à Prisma, avec magasin*.ts
- * (contrat : __tests__/contrat/coffre-sans-prisma.test.ts). Trois usages :
+ * (contrat : __tests__/contrat/coffre-sans-prisma.test.ts). Deux usages :
  * - espaces et rôles (le Hub garde les droits) ;
- * - lecture de l'ancien coffre chiffré par le Hub, pour la migration seulement (scripts/coffre-migrer.ts) ;
  * - les ports par défaut des routes.
  */
 import type { PrismaClient } from '@prisma/client';
@@ -51,15 +50,6 @@ export function echangeurCoffrePrisma(db: Parameters<typeof echangerPourApp>[0])
       return r.access_token;
     },
   };
-}
-
-/** Lecture de l'ancien coffre chiffré par le Hub (table `coffre_secrets`), pour la migration seulement. */
-export async function lireAncienCoffre(db: Pick<PrismaClient, 'coffreSecret'>): Promise<Array<{ id: string; tenantId: string; nom: string; genre: string; app: string | null; scelle: string }>> {
-  return db.coffreSecret.findMany({ select: { id: true, tenantId: true, nom: true, genre: true, app: true, scelle: true }, orderBy: { creeLe: 'asc' } });
-}
-
-export async function effacerAncienCoffre(db: Pick<PrismaClient, 'coffreSecret'>, id: string): Promise<void> {
-  await db.coffreSecret.delete({ where: { id } });
 }
 
 /** Les ports par défaut des routes : le Worker (URL par variable) et la base du Hub pour les espaces. */

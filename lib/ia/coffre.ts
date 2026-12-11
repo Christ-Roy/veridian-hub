@@ -2,7 +2,7 @@
  * Coffre des clés d'IA (ROB-188, « Mon IA », docs/MON-IA.md). Façade sur le module commun `lib/coffre/` (VER-284).
  *
  * Les scellés existants restent en format `v1` avec le contexte historique : aucune donnée n'est migrée de force
- * (docs/COFFRE.md). Les nouveaux secrets d'organisation passent par `lib/coffre/service.ts`, en format `v2`.
+ * (docs/COFFRE.md). Les nouveaux secrets d'organisation vont au Worker coffre-clients (`lib/coffre/secrets.ts`).
  *
  * Une clé en clair ne quitte jamais la mémoire du serveur le temps d'un appel : jamais renvoyée au navigateur,
  * jamais journalisée. `masquer` retire toute clé connue d'un texte avant qu'il parte dans un journal ou une réponse.

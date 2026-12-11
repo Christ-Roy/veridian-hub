@@ -63,7 +63,7 @@ Le Hub émet, Worker vérifie. Module : `lib/coffre/jeton-coffre.ts`.
 ### Patron de portage d'une table (lire ceci avant de porter un module)
 
 1. Le module n'appelle que `lireSecret` / `ecrireSecret`, via le port `SecretsHub` (lib/coffre/secrets.ts). Jamais Prisma pour une valeur.
-2. Lecture : `lireAvecRepli({ table, worker, legacy })` (lib/coffre/bascule.ts). Le Worker d'abord ; le repli journalise `[coffre][legacy]`.
+2. Lecture : `lireAvecRepli({ table, worker, legacy })` (lib/coffre/bascule.ts). Le Worker d'abord ; le repli journalise `[coffre][legacy]`. Worker non câblé ou injoignable (`coffre_indisponible`, et lui seul) : la lecture retombe sur la colonne et l'écriture y garde le secret chiffré, pour que le code puisse partir en prod avant le Worker (11/12, gabarit `evenement_abonnement`).
 3. Écriture : `secrets.ecrire(org, nom, genre, valeur)` seulement. La colonne chiffrée n'est plus écrite (on met `''`).
 4. Organisation : `tenantId` si le secret appartient à un espace ; `plateforme` sinon (décision B).
 5. Nom du secret : déterministe et sans caractère libre (ex. `abo-<sha256 tronqué>`, lib/evenements/abonnement.ts).
@@ -113,7 +113,6 @@ pg-saas). Ops le relève avec la requête indiquée, avant toute migration.
 
 | Table, colonne | Module qui chiffre | Nature | Migré par | Statut |
 |---|---|---|---|---|
-| `coffre_secrets.scelle` | `lib/coffre/service.ts` (ancien) | coffre clients posé par l'écran (VER-284, branche non déployée) | `scripts/coffre-migrer.ts` (vérifié, idempotent) | prêt, **bloqué par VER-283** (jeton de service) |
 | `ia_branchements.cle_scellee` | `lib/ia/branchements.ts` | clé d'IA d'un client | à porter vers le Worker (genre `cle-ia`) | **non porté** |
 | `tenant_idp.secret_chiffre` | `lib/federation/idp.ts` | secret du fournisseur d'identité d'une organisation | à porter (genre `autre`) | **non porté** |
 | `connecteur_clients.secret_chiffre`, `gestion_chiffre` | `lib/connecteurs/oauth.ts` | notre client OAuth chez un service (Google, Microsoft, Infomaniak), et notre jeton de gestion | à porter ; Veridian est propriétaire, migré par prudence (CASA) | **non porté** |
@@ -133,7 +132,6 @@ UNION ALL SELECT 'connexion_externe', count(*) FROM hub_app.connexion_externe
 UNION ALL SELECT 'fournisseur_connexions', count(*) FROM hub_app.fournisseur_connexions
 UNION ALL SELECT 'evenement_abonnement', count(*) FROM hub_app.evenement_abonnement
 UNION ALL SELECT 'oidc_clients', count(*) FROM hub_app.oidc_clients
-UNION ALL SELECT 'coffre_secrets', count(*) FROM hub_app.coffre_secrets;
 ```
 
 ### Les clients OIDC du Hub (`oidc_clients`) : décision à prendre
@@ -157,7 +155,7 @@ Ordre proposé, chaque étape mesurée avant la suivante :
 2. Porter `connexion_externe` et `fournisseur_connexions` (CASA), puis `tenant_idp`, `ia_branchements`, `connecteur_clients`, `evenement_abonnement`.
 3. Re-clé des cookies de flux sur une clé dédiée (pas `VAULT_ENC_KEY`).
 4. Migration des données (`scripts/coffre-migrer.ts`, étendue à chaque table), puis preuve à zéro.
-5. Migration Prisma séparée, « à appliquer après la migration des données » : suppression des colonnes chiffrées et de `coffre_secrets`.
+5. Migration Prisma séparée, « à appliquer après la migration des données » : suppression des colonnes chiffrées (la table `coffre_secrets` du premier dessin n'a jamais été déployée : retirée de la branche le 11/12).
 6. Retrait de `VAULT_ENC_KEY` du job Nomad (ops).
 
 L'étape 5 n'est pas écrite : elle serait fausse aujourd'hui.

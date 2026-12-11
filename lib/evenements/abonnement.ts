@@ -7,9 +7,9 @@ import { createHash } from 'node:crypto';
 
 import type { PrismaClient } from '@prisma/client';
 
-import { lireAvecRepli } from '@/lib/coffre/bascule';
+import { coffreIndisponible, lireAvecRepli } from '@/lib/coffre/bascule';
 import { secretsHubCourant, type SecretsHub } from '@/lib/coffre/secrets';
-import { dechiffrer } from '@/lib/ia/coffre';
+import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
 
 /** Nom de la table (migrateur, journaux). */
 export const TABLE_ABONNEMENT = 'evenement_abonnement';
@@ -25,15 +25,24 @@ type Db = Pick<PrismaClient, 'evenementAbonnement'>;
 export async function poserAbonnement(
   db: Db,
   d: { tenantId: string; source: string; cleExterne: string; secret: string },
-  _env?: NodeJS.ProcessEnv,
+  env?: NodeJS.ProcessEnv,
   secrets: SecretsHub = secretsHubCourant(),
 ): Promise<void> {
-  await secrets.ecrire(d.tenantId, nomAbonnement(d.source, d.cleExterne), GENRE_ABONNEMENT, d.secret);
-  // La colonne chiffrée reste vide : le secret n'est plus écrit à la base du Hub.
+  // La colonne chiffrée reste vide : le secret n'est plus écrit à la base du Hub. Seule exception : le Worker n'est pas
+  // encore câblé ou ne répond pas ; l'ancienne colonne chiffrée garde alors le secret (le migrateur le portera ensuite),
+  // pour qu'un allumage de Notifuse ne casse pas en attendant.
+  let secretChiffre = '';
+  try {
+    await secrets.ecrire(d.tenantId, nomAbonnement(d.source, d.cleExterne), GENRE_ABONNEMENT, d.secret);
+  } catch (e) {
+    if (!coffreIndisponible(e)) throw e;
+    secretChiffre = chiffrer(d.secret, env);
+    console.warn(JSON.stringify({ tag: '[coffre][legacy]', table: TABLE_ABONNEMENT, msg: 'Worker indisponible : écrit dans la colonne chiffrée' }));
+  }
   await db.evenementAbonnement.upsert({
     where: { source_cleExterne: { source: d.source, cleExterne: d.cleExterne } },
-    create: { tenantId: d.tenantId, source: d.source, cleExterne: d.cleExterne, secretChiffre: '' },
-    update: { tenantId: d.tenantId, secretChiffre: '' },
+    create: { tenantId: d.tenantId, source: d.source, cleExterne: d.cleExterne, secretChiffre },
+    update: { tenantId: d.tenantId, secretChiffre },
   });
 }
 
