@@ -10,7 +10,10 @@ updates:
     schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
     open-pull-requests-limit: 5
     groups:
+      # UN groupe pour toutes les montées non majeures : chaque PR npm touche pnpm-lock.yaml, et la fusion n'en passe
+      # qu'une par vague (une PR en retard sans conflit n'est jamais rebasée). Une vague = une ou deux PR.
       mineures-et-correctifs:
+        patterns: ["*"]
         update-types: [minor, patch]
       # Sans ce groupe, chaque vulnérabilité ouvre SA PR et SA CI (09/12/2026, AVSE : 9 PR, 62 jobs en file).
       securite:

@@ -19,4 +19,7 @@ jobs:
     uses: Christ-Roy/fusion-dependabot/.github/workflows/fusion-dependances.yml@main
     with:
       ci_workflow: hub-ci.yml
-      runs_on: '["self-hosted", "veridian-jit"]'
+      # Runner GitHub (11/12, validé par la session infra) : la loi 7 n'interdit ubuntu-* que sur un dépôt PRIVÉ ; ce dépôt
+      # est public (minutes gratuites, aucun blocage de compte possible) et ce job n'exécute aucun code de PR, sans secret.
+      # Sur veridian-jit, les fusions attendaient plus d'une heure derrière la file pleine de ci-broker.
+      runs_on: '["ubuntu-latest"]'
