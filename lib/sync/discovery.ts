@@ -22,6 +22,7 @@
  *             `docs/CONTRAT-HUB.md` §5.12 (à enrichir avec by-email).
  */
 import { entetesSignature } from '@/lib/hmac/signature-hub';
+import { ANCIENS_NOMS, secretsEntrants } from '@/lib/hmac/secrets-entrants';
 import type {
   DiscoveryAppResult,
   DiscoveryResult,
@@ -49,7 +50,7 @@ const APP_ENV_MAPPING: Record<
   prospection: {
     urlEnv: 'PROSPECTION_API_URL',
     secretEnv: 'PROSPECTION_HUB_API_SECRET',
-    legacySecretEnv: 'PROSPECTION_TENANT_API_SECRET',
+    legacySecretEnv: ANCIENS_NOMS.PROSPECTION_HUB_API_SECRET,
   },
   analytics: {
     urlEnv: 'ANALYTICS_API_URL',
@@ -104,9 +105,7 @@ export function readAppSecret(app: SyncApp): string | null {
  * VER-251). Pour signer, `readAppSecret` : le courant seul. Un secret vide ne vérifie jamais rien.
  */
 export function readAppSecrets(app: SyncApp): string[] {
-  const m = APP_ENV_MAPPING[app];
-  const l = [process.env[m.secretEnv], m.legacySecretEnv ? process.env[m.legacySecretEnv] : undefined];
-  return Array.from(new Set(l.filter((s): s is string => Boolean(s && s.trim()))));
+  return secretsEntrants(APP_ENV_MAPPING[app].secretEnv);
 }
 
 /** Lit l'URL de base d'une app (sans trailing slash). */

@@ -23,7 +23,7 @@
  * Pour billing-state, on aligne directement sur le canonique §6.1.
  */
 
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { secretsEntrantsApp, signatureHexValide } from '@/lib/hmac/secrets-entrants';
 
 const MAX_DRIFT_MS = 5 * 60 * 1000;
 
@@ -110,8 +110,8 @@ export function verifyBillingStateHmac(
     };
   }
 
-  const secret = resolveBillingStateSecret(appHeader, options.envOverride);
-  if (!secret) {
+  const secrets = secretsEntrantsApp(appHeader, options.envOverride);
+  if (secrets.length === 0) {
     return {
       ok: false,
       reason: `${appHeader.toUpperCase()}_HUB_API_SECRET not configured`,
@@ -119,21 +119,8 @@ export function verifyBillingStateHmac(
     };
   }
 
-  const expected = createHmac('sha256', secret)
-    .update(`${timestamp}.${rawBody}`)
-    .digest('hex');
-
-  try {
-    const a = Buffer.from(signature, 'hex');
-    const b = Buffer.from(expected, 'hex');
-    if (a.length !== b.length) {
-      return { ok: false, reason: 'invalid signature', status: 401 };
-    }
-    if (!timingSafeEqual(a, b)) {
-      return { ok: false, reason: 'invalid signature', status: 401 };
-    }
-  } catch {
-    return { ok: false, reason: 'invalid signature encoding', status: 401 };
+  if (!signatureHexValide(signature, `${timestamp}.${rawBody}`, secrets)) {
+    return { ok: false, reason: 'invalid signature', status: 401 };
   }
 
   return { ok: true, app: appHeader };

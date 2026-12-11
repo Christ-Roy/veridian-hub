@@ -416,6 +416,13 @@ NOTIFUSE_WEBHOOK_TOKEN={{ .NOTIFUSE_WEBHOOK_TOKEN }}
 # Rotation sans coupure (VER-251) : le Hub signe avec HUB_API_SECRET dès qu'il est posé, et vérifie encore l'ancien nom.
 {{ with .PROSPECTION_HUB_API_SECRET }}PROSPECTION_HUB_API_SECRET={{ .Value }}{{ end }}
 {{ with .PROSPECTION_TENANT_API_SECRET }}PROSPECTION_TENANT_API_SECRET={{ .Value }}{{ end }}
+{{/* Seconds secrets, acceptés en ENTRÉE seulement pendant un renouvellement (lib/hmac/secrets-entrants.ts, 32 caractères au moins). */}}
+{{ with .NOTIFUSE_HUB_API_SECRET_SECOND }}NOTIFUSE_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
+{{ with .PROSPECTION_HUB_API_SECRET_SECOND }}PROSPECTION_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
+{{ with .ANALYTICS_HUB_API_SECRET_SECOND }}ANALYTICS_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
+{{ with .ACADEMY_HUB_API_SECRET_SECOND }}ACADEMY_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
+{{ with .BUILDER_HUB_API_SECRET_SECOND }}BUILDER_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
+{{ with .CRM_HUB_API_SECRET_SECOND }}CRM_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
 PROSPECTION_WEBHOOK_TOKEN={{ .PROSPECTION_WEBHOOK_TOKEN }}
 ANALYTICS_HUB_API_SECRET={{ .ANALYTICS_HUB_API_SECRET }}
 BREVO_API_KEY={{ .BREVO_API_KEY }}

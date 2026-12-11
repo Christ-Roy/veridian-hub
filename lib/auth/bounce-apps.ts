@@ -31,6 +31,7 @@
  */
 
 import { entetesSignature } from '@/lib/hmac/signature-hub';
+import { ANCIENS_NOMS } from '@/lib/hmac/secrets-entrants';
 
 const ISSUE_MAGIC_LINK_PATH = '/api/sso/issue-magic-link';
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -121,7 +122,7 @@ const APP_ENV_MAP: Record<
     // et lib/sync/discovery.ts. En prod seul PROSPECTION_TENANT_API_SECRET est
     // posé — sans ce fallback, resolveAppConfig retourne null et le bounce
     // OAuth échoue en `not_configured`.
-    legacySecretVar: 'PROSPECTION_TENANT_API_SECRET',
+    legacySecretVar: ANCIENS_NOMS.PROSPECTION_HUB_API_SECRET,
   },
   cms: {
     urlVar: 'CMS_API_URL',

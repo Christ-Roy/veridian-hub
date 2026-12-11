@@ -3,7 +3,7 @@
  * (CONTRAT-HUB §6.1) : `x-veridian-app`, `x-veridian-timestamp` (ms), `x-veridian-hub-signature` = HMAC-SHA256(secret de l'app, `${timestamp}.${corps}`)
  * en hexadécimal, dérive de cinq minutes au plus. Le secret est celui de l'app (`<APP>_HUB_API_SECRET`), jamais celui d'un autre.
  */
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { secretsEntrants, signatureHexValide } from '@/lib/hmac/secrets-entrants';
 
 import { APPS_FOURNISSEURS } from './registre';
 
@@ -21,11 +21,9 @@ export function verifierAppelSigne(entetes: Headers, corps: string, env: NodeJS.
   const t = Number(ts);
   if (!Number.isFinite(t)) return { ok: false, statut: 400, raison: 'horodatage_invalide' };
   if (Math.abs(now - t) > DERIVE_MAX_MS) return { ok: false, statut: 401, raison: 'derive' };
-  const secret = env[cfg.secret] ?? '';
+  const secrets = secretsEntrants(cfg.secret, env);
   // Secret absent : un déploiement incomplet, pas une signature fausse.
-  if (secret.trim() === '') return { ok: false, statut: 503, raison: 'secret_absent' };
-  const attendu = createHmac('sha256', secret).update(`${ts}.${corps}`).digest();
-  const recu = Buffer.from(sig, 'hex');
-  if (recu.length !== attendu.length || !timingSafeEqual(recu, attendu)) return { ok: false, statut: 401, raison: 'signature_invalide' };
+  if (secrets.length === 0) return { ok: false, statut: 503, raison: 'secret_absent' };
+  if (!signatureHexValide(sig, `${ts}.${corps}`, secrets)) return { ok: false, statut: 401, raison: 'signature_invalide' };
   return { ok: true, app, appKey: cfg.appKey };
 }
