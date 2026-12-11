@@ -20,3 +20,8 @@ it('APPS_OIDC : Mail et Prospection ouvrent leur entrée OIDC, le CRM reste au r
 it('APPS_OIDC vide ou absent : le rebond partout', () => {
   expect(lienApp('notifuse', { ...(env as object), APPS_OIDC: '' } as never)).toBe(`/login?next=${encodeURIComponent('https://mail.test/console/')}`);
 });
+
+it('APPS_OIDC : Academy s\'ouvre à sa racine, qui relance prompt=none', () => {
+  const e = { ...(env as object), ACADEMY_API_URL: 'https://academy.test/', APPS_OIDC: 'academy' } as never;
+  expect(lienApp('academy', e)).toBe('https://academy.test/');
+});

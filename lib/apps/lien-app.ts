@@ -19,6 +19,8 @@ const ENTREES_OIDC: Record<string, (e: NodeJS.ProcessEnv) => string | undefined>
   notifuse: (e) => (e.NOTIFUSE_API_URL ? `${e.NOTIFUSE_API_URL.replace(/\/+$/, '')}/veridian/oidc/start?prompt=none` : undefined),
   prospection: (e) => (e.NEXT_PUBLIC_PROSPECTION_URL ? `${e.NEXT_PUBLIC_PROSPECTION_URL.replace(/\/+$/, '')}/` : undefined),
   builder: (e) => (e.BUILDER_API_URL ? `${e.BUILDER_API_URL.replace(/\/+$/, '')}/` : undefined),
+  // Academy (6a86050) : sa racine relance prompt=none.
+  academy: (e) => (e.ACADEMY_API_URL ? `${e.ACADEMY_API_URL.replace(/\/+$/, '')}/` : undefined),
 };
 
 export function appsOidc(env: NodeJS.ProcessEnv = process.env): string[] {
