@@ -20,16 +20,20 @@ import { liensInstallation } from '@/lib/mcp/liens-installation';
 import { preuveDeSession } from '@/lib/federation/obligation';
 import { prisma } from '@/lib/prisma';
 
-import { ConnecterAssistant } from './ConnecterAssistant';
 import { ConnexionsIa } from './ConnexionsIa';
 import { ConnecterClaude, type EtatClaude } from './ConnecterClaude';
 import { MonIa } from './MonIa';
+import { OngletsIa, ongletDepuisUrl } from './OngletsIa';
+import { PanneauCli } from './PanneauCli';
+import { PanneauMcp } from './PanneauMcp';
 
 export const dynamic = 'force-dynamic';
 
 const NOMS_APPS: Record<string, string> = { crm: 'Le CRM', twenty: 'Le CRM', academy: 'Academy', builder: 'Veridian Builder', notifuse: 'Mail', prospection: 'Atlas', analytics: 'Analytics' };
 
-type Params = { connecter?: string | string[]; app?: string | string[]; retour?: string | string[]; cle?: string | string[] };
+// `?tenant=<hub_tenant_id>` (lien « Mon IA » des apps) : l'espace montré, s'il est à l'utilisateur ; sinon le premier ouvert.
+// `?onglet=mcp|cli` : l'onglet des branchements externes (MCP ou terminal).
+type Params = { connecter?: string | string[]; app?: string | string[]; retour?: string | string[]; cle?: string | string[]; tenant?: string | string[]; onglet?: string | string[] };
 const un = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 // Props requises (contrainte PageProps de Next) : un paramètre facultatif ou une valeur par défaut fait échouer le build.
@@ -66,7 +70,10 @@ export default async function AssistantsIaPage(props: { searchParams: Promise<Pa
   const apps = Object.keys(espacesParApp);
   // « Connecter Claude » : l'atelier de l'espace (un par tenant) naît du clic de l'utilisateur, plus de liste à la main.
   const ids = espaces.map((e) => e.id);
-  const tenantClaude = ids.length ? ((await premierEspaceOuvert(prisma as never, ids)) ?? ids[0]) : null;
+  const tenantDemande = un(params.tenant);
+  const tenantClaude = tenantDemande && ids.includes(tenantDemande)
+    ? tenantDemande
+    : ids.length ? ((await premierEspaceOuvert(prisma as never, ids)) ?? ids[0]) : null;
   const abonnementBranche = branchements.some((b) => b.fournisseur === FOURNISSEUR_ABONNEMENT);
   const atelier = tenantClaude ? await etatAtelier(prisma as never, tenantClaude, (id) => adresseAtelierDuTenant(id)) : 'rien';
   const etatClaude: EtatClaude = atelier === 'coupe' ? 'coupe' : atelier === 'ne' ? (abonnementBranche ? 'connecte' : 'a_connecter') : atelier;
@@ -91,20 +98,12 @@ export default async function AssistantsIaPage(props: { searchParams: Promise<Pa
         </Card>
       )}
       <Card className="p-6 space-y-4">
-        <h2 className="text-lg font-medium">Utiliser Veridian depuis votre assistant</h2>
-        <p className="text-sm text-muted-foreground">
-          Un seul branchement, sans clé : connectez-vous, autorisez, et votre IA travaille dans toutes vos apps. Rien d&apos;autre à régler.
-        </p>
-        {appsPorte.length > 0 && (
-          <ul className="flex flex-wrap gap-2" aria-label="Apps ouvertes à votre IA">
-            {appsPorte.map((a) => (
-              <li key={a.appKey} className="rounded-md border border-border px-2 py-1 text-xs">
-                {a.label}
-              </li>
-            ))}
-          </ul>
-        )}
-        <ConnecterAssistant liens={liensInstallation()} />
+        <h2 className="text-lg font-medium">Utiliser Veridian ailleurs</h2>
+        <OngletsIa
+          ongletInitial={ongletDepuisUrl(params.onglet)}
+          mcp={<PanneauMcp liens={liensInstallation()} appsPorte={appsPorte} />}
+          cli={<PanneauCli />}
+        />
       </Card>
       <Card className="p-6 space-y-4">
         <h2 className="text-lg font-medium">Assistants connectés</h2>

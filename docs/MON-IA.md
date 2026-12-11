@@ -283,6 +283,26 @@ Toute app Veridian qui a une fonction d'IA (CRM, Academy, Mail, Atlas, Analytics
 - Une fonction d'IA de l'app ne part que d'une action de l'utilisateur ; une automatisation de l'app (assertion
   `initiative: "automatique"`) n'a jamais le moteur abonnement.
 
+## Lien Mon IA dans le menu d'une app (VER-284)
+
+Adresse stable, à mettre dans le menu de chaque app qui a une fonction d'IA, pour ouvrir l'écran « Assistants IA » sur la
+bonne organisation :
+
+```
+https://app.veridian.site/dashboard/ia?app=<app>&tenant=<hub_tenant_id>
+```
+
+- `<app>` : la clé de l'app au registre (`crm`, `academy`, `notifuse`, `prospection`, `analytics`…).
+- `<hub_tenant_id>` : l'identifiant Hub de l'espace affiché dans l'app (celui du `tenant_id` signé). L'écran le choisit
+  s'il appartient à l'utilisateur ; sinon il prend son premier espace ouvert, jamais celui d'un autre.
+- **Retour vers l'app** : l'app ajoute son propre `&retour=<url encodée>` (adresse d'une page de l'app, origine déclarée
+  seulement, même règle que `parseNext`). Sans `retour`, l'écran n'affiche pas de lien de retour : le Hub ne connaît pas
+  l'adresse de chaque app, et n'en invente pas.
+- Le lien ouvre l'écran sans rien créer : « Connecter Claude » reste un clic de l'utilisateur.
+- Pour un branchement externe, l'écran garde deux onglets : `&onglet=mcp` (assistant IA, adresse de la porte) et
+  `&onglet=cli` (programme `veridian` dans un terminal). Une app qui veut un lien direct vers le CLI ajoute `&onglet=cli`.
+- Les apps n'ont pas à recopier les procédures : elles renvoient vers cet écran.
+
 ## Le chemin d'une question
 
 1. La fenêtre de chat (composant servi par le Hub, inséré dans l'app) lit le fil par l'API de l'app, puis envoie la question
