@@ -83,7 +83,9 @@ jobs:
           umask 077
           k="$RUNNER_TEMP/cle-shared"; kh="$RUNNER_TEMP/github-hote"
           printf '%s\n' "$CLE" > "$k"
-          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$kh"
+          # Clés d'hôte publiées par GitHub, lues en HTTPS (une clé écrite en dur ferait sonner check-no-secrets).
+          curl -fsS --max-time 20 https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$kh"
+          [ -s "$kh" ] || { echo "::error::clés d'hôte GitHub illisibles"; exit 1; }
           GIT_SSH_COMMAND="ssh -i $k -o IdentitiesOnly=yes -o UserKnownHostsFile=$kh -o StrictHostKeyChecking=yes" \
             git -c url."git@github.com:Christ-Roy/veridian-infra".insteadOf=https://github.com/Christ-Roy/veridian-infra \
             submodule update --init --recursive

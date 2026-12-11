@@ -20,6 +20,10 @@ updates:
     directory: /
     target-branch: main
     schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
+    # Une majeure de Node se choisit (LTS seulement, 22 → 24) : Dependabot proposait 25, version impaire sans LTS (11/12).
+    ignore:
+      - dependency-name: node
+        update-types: [version-update:semver-major]
     groups:
       images:
         update-types: [minor, patch]
