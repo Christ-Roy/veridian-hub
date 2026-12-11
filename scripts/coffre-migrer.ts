@@ -11,11 +11,15 @@
  */
 import { migrerTable, type RapportTable } from './coffre-migrer/moteur';
 import { evenementAbonnement } from './coffre-migrer/evenement_abonnement';
+import { iaBranchements } from './coffre-migrer/ia_branchements';
+import { tenantIdp } from './coffre-migrer/tenant_idp';
 import { secretsHubParDefaut, type SecretsHub } from '@/lib/coffre/secrets';
 
 /** Une entrée par table : son nom et la façon de la migrer. Chaque table garde son type de ligne. */
 const REGISTRE: Array<{ table: string; migrer: (s: SecretsHub, o: { dryRun: boolean }) => Promise<RapportTable> }> = [
   { table: evenementAbonnement.table, migrer: (s, o) => migrerTable(evenementAbonnement, s, o) },
+  { table: iaBranchements.table, migrer: (s, o) => migrerTable(iaBranchements, s, o) },
+  { table: tenantIdp.table, migrer: (s, o) => migrerTable(tenantIdp, s, o) },
 ];
 
 async function principal(argv: string[]): Promise<number> {
