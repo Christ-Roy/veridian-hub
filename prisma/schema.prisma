@@ -510,6 +510,7 @@ model Tenant {
   subscription     Subscription?     @relation(fields: [subscriptionId], references: [id])
   provisioningLogs ProvisioningLog[]
   usageMetrics     UsageMetric[]
+  coffreSecrets    CoffreSecret[]
 
   @@index([userId])
   @@index([slug])
@@ -1554,5 +1555,30 @@ model OidcClient {
 
   @@index([app])
   @@map("oidc_clients")
+  @@schema("hub_app")
+}
+
+/// Coffre d'organisation (VER-284, docs/COFFRE.md) : un secret par ligne, à UN tenant. Chiffré au repos (lib/coffre/chiffre.ts).
+/// La valeur n'est jamais renvoyée en liste ; `scelle` ne sort jamais de lib/coffre/service.ts.
+model CoffreSecret {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  nom          String
+  genre        String
+  /// App propriétaire (facultative) : seule cette app peut lire le secret, par appel signé.
+  app          String?
+  scelle       String
+  empreinte    String
+  fin          String
+  creeLe       DateTime  @default(now()) @map("cree_le") @db.Timestamptz(6)
+  tourneLe     DateTime? @map("tourne_le") @db.Timestamptz(6)
+  dernierUsage DateTime? @map("dernier_usage") @db.Timestamptz(6)
+  auteur       String
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, nom])
+  @@index([tenantId, app])
+  @@map("coffre_secrets")
   @@schema("hub_app")
 }

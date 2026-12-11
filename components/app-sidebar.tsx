@@ -5,6 +5,7 @@ import Link from "next/link"
 import {
   BotIcon,
   Building2Icon,
+  KeyRoundIcon,
   Link2Icon,
   FileIcon,
   LayoutDashboardIcon,
@@ -42,6 +43,11 @@ const navMain = [
     title: "Organisation",
     url: "/dashboard/organisation",
     icon: Building2Icon,
+  },
+  {
+    title: "Coffre",
+    url: "/dashboard/coffre",
+    icon: KeyRoundIcon,
   },
   {
     title: "Liaisons",
