@@ -45,11 +45,6 @@ const navMain = [
     icon: Building2Icon,
   },
   {
-    title: "Coffre",
-    url: "/dashboard/coffre",
-    icon: KeyRoundIcon,
-  },
-  {
     title: "Liaisons",
     url: "/dashboard/liaisons",
     icon: Link2Icon,
@@ -71,10 +66,15 @@ const navMain = [
   },
 ];
 
+const ENTREE_COFFRE = { title: "Coffre", url: "/dashboard/coffre", icon: KeyRoundIcon };
+/** Juste après « Organisation ». */
+const IDX_COFFRE = navMain.findIndex((e) => e.url === "/dashboard/organisation") + 1;
+
 export function AppSidebar({
   user,
   workspaceName,
   admin = false,
+  coffre = false,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
   user: {
@@ -90,7 +90,10 @@ export function AppSidebar({
   workspaceName?: string | null;
   /** Administrateur de plateforme : le lien vers l'administration. */
   admin?: boolean;
+  /** Coffre clients câblé (COFFRE_WORKER_URL posée) : sinon pas d'entrée, jamais un menu mort (VER-284). */
+  coffre?: boolean;
 }) {
+  const entrees = coffre ? [...navMain.slice(0, IDX_COFFRE), ENTREE_COFFRE, ...navMain.slice(IDX_COFFRE)] : navMain;
   return (
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader>
@@ -122,7 +125,7 @@ export function AppSidebar({
         </div>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={admin ? [...navMain, { title: "Administration", url: "/dashboard/admin/clients", icon: ShieldIcon }] : navMain} />
+        <NavMain items={admin ? [...entrees, { title: "Administration", url: "/dashboard/admin/clients", icon: ShieldIcon }] : entrees} />
       </SidebarContent>
       <SidebarFooter>
         <NavUser user={user} />

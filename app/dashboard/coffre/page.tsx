@@ -1,6 +1,6 @@
 // /dashboard/coffre : les secrets de l'organisation active (VER-284). Une liste sans valeur ; le journal vient du Worker.
 import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 
 import { KeyRoundIcon } from 'lucide-react';
 
@@ -19,6 +19,8 @@ import { Coffre } from './Coffre';
 export const dynamic = 'force-dynamic';
 
 export default async function PageCoffre() {
+  // Worker pas encore câblé : la page n'existe pas (pas d'entrée de menu non plus, app-sidebar.tsx), plutôt qu'une erreur 503.
+  if (!process.env.COFFRE_WORKER_URL) notFound();
   const session = await auth();
   const user = session ? await getCurrentUser() : null;
   if (!user) redirect('/login?callbackUrl=/dashboard/coffre');

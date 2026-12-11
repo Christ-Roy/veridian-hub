@@ -34,7 +34,6 @@ export async function cleSignature(env: NodeJS.ProcessEnv = process.env): Promis
 /** L'audience de la passerelle des programmes (programme/passerelle.mjs). */
 export const AUDIENCE_PROGRAMME = 'hub-programme';
 
-/** Jeton d'ouverture d'un programme : 30 s, usage unique (jti), sans identité d'utilisateur (la passerelle n'en a pas besoin). */
 /**
  * Jeton du coffre clients (VER-284) : ES256, `aud` = coffre, durée courte fixée par l'appelant (5 min au plus, le Worker
  * refuse au-delà). Signé ici, avec les autres jetons du Hub : une seule source de signature.
@@ -53,6 +52,7 @@ export async function signerJetonCoffre(c: { sub: string; claims: Record<string,
     .sign(cle.privee);
 }
 
+/** Jeton d'ouverture d'un programme : 30 s, usage unique (jti), sans identité d'utilisateur (la passerelle n'en a pas besoin). */
 export async function signerPourProgramme(programme: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
   const cle = await cleSignature(env);
   if (!cle) throw new Error('MCP_SIGNING_JWK absente');
