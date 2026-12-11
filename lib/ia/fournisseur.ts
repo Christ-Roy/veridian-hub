@@ -20,12 +20,29 @@ import { masquer } from './coffre';
 export const MODELE_VERIDIAN = 'veridian-auto';
 export const AUDIENCE_FOURNISSEUR = 'https://app.veridian.site/api/ia/v1';
 export const EMETTEUR_CRM = 'veridian-crm';
+export const EMETTEUR_BUILDER = 'veridian-builder';
 const FIL = /^[A-Za-z0-9_-]{1,128}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DUREE_MAX_S = 60;
 
-export type Identite = { workspaceId: string; hubUserId: string; fil: string };
-export type RefusAppel = { refus: string };
+/**
+ * Les apps qui peuvent passer par le relais : chacune a sa clé d'instance (Bearer) et son secret de signature du JWT
+ * d'identité, et son émetteur (`iss`). Un JWT ne vaut que pour l'émetteur dont il porte le secret et l'iss.
+ */
+export const EMETTEURS = {
+  crm: { iss: EMETTEUR_CRM, cleVar: 'IA_FOURNISSEUR_CLE', secretVar: 'IA_IDENTITE_SECRET' },
+  builder: { iss: EMETTEUR_BUILDER, cleVar: 'IA_FOURNISSEUR_CLE_BUILDER', secretVar: 'IA_IDENTITE_SECRET_BUILDER' },
+} as const;
+export type AppIA = keyof typeof EMETTEURS;
+
+/**
+ * `initiative` : qui a déclenché l'appel, signé par l'app (Robert, 29/11 : « je peux utiliser Claude dans mon SaaS avec l'abo de
+ * mes users […] si c'est le user qui est à l'initiative et pas l'app »). Absent = inconnu, traité comme automatique.
+ */
+export type Initiative = 'utilisateur' | 'automatique' | null;
+export type Identite = { app: AppIA; workspaceId: string; hubUserId: string; fil: string; initiative: Initiative };
+/** Refus nommé. `app` n'est renseigné que si la clé d'instance a désigné un émetteur (pour l'audit). */
+export type RefusAppel = { refus: string; app?: AppIA };
 
 // ── Authentification ──
 
@@ -54,27 +71,47 @@ export async function consommerJtiIa(db: Pick<PrismaClient, 'delegationNonce'>, 
   }
 }
 
+/** Un émetteur est utilisable si sa clé d'instance ET son secret de signature sont posés (32 caractères au moins). */
+export function emetteurConfigure(app: AppIA, env: NodeJS.ProcessEnv = process.env): boolean {
+  const e = EMETTEURS[app];
+  return (env[e.cleVar] ?? '').length >= 32 && (env[e.secretVar] ?? '').length >= 32;
+}
+
+/**
+ * L'app dont la clé d'instance (Bearer) est donnée, comparée à temps constant à chacune des clés configurées ; null si
+ * aucune ne correspond. Sert à l'appel du relais et à la liste des modèles.
+ */
+export function appDeLaCle(porteur: string, env: NodeJS.ProcessEnv = process.env): AppIA | null {
+  if (!porteur) return null;
+  for (const app of Object.keys(EMETTEURS) as AppIA[]) {
+    if (emetteurConfigure(app, env) && egal(porteur, env[EMETTEURS[app].cleVar] ?? '')) return app;
+  }
+  return null;
+}
+
 export async function verifierAppel(
   entetes: Headers,
   consommer: ConsommerJti,
   env: NodeJS.ProcessEnv = process.env,
   maintenant: number = Date.now(),
 ): Promise<Identite | RefusAppel> {
-  const cle = env.IA_FOURNISSEUR_CLE ?? '';
-  const secret = env.IA_IDENTITE_SECRET ?? '';
-  if (cle.length < 32 || secret.length < 32) return { refus: 'fournisseur_non_configure' };
+  const configures = (Object.keys(EMETTEURS) as AppIA[]).filter((a) => emetteurConfigure(a, env));
+  if (!configures.length) return { refus: 'fournisseur_non_configure' };
 
   const auth = entetes.get('authorization') ?? '';
   const porteur = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-  if (!porteur || !egal(porteur, cle)) return { refus: 'cle_instance' };
+  // L'émetteur se choisit par la clé d'instance : le JWT est ensuite vérifié avec LE secret de cet émetteur et son iss.
+  const app = appDeLaCle(porteur, env);
+  if (!app) return { refus: 'cle_instance' };
+  const refus = (r: string): RefusAppel => ({ refus: r, app });
 
   const jeton = entetes.get('x-veridian-ia-identite') ?? '';
-  if (!jeton) return { refus: 'identite_absente' };
+  if (!jeton) return refus('identite_absente');
   let p: Record<string, unknown>;
   try {
-    ({ payload: p } = await jwtVerify(jeton, new TextEncoder().encode(secret), {
+    ({ payload: p } = await jwtVerify(jeton, new TextEncoder().encode(env[EMETTEURS[app].secretVar] ?? ''), {
       algorithms: ['HS256'],
-      issuer: EMETTEUR_CRM,
+      issuer: EMETTEURS[app].iss,
       audience: AUDIENCE_FOURNISSEUR,
       currentDate: new Date(maintenant),
       // Âge du jeton borné par jose (il exige le champ d'émission) ; l'échéance ne peut pas dépasser 60 s.
@@ -82,19 +119,21 @@ export async function verifierAppel(
       requiredClaims: ['exp', 'jti'],
     }));
   } catch {
-    return { refus: 'identite_invalide' };
+    return refus('identite_invalide');
   }
-  if (!(Number(p.exp) * 1000 <= maintenant + DUREE_MAX_S * 1000)) return { refus: 'identite_duree' };
+  if (!(Number(p.exp) * 1000 <= maintenant + DUREE_MAX_S * 1000)) return refus('identite_duree');
   const { workspace_id: ws, hub_user_id: qui, fil: filBrut, jti } = p as Record<string, unknown>;
   // Un agent de Twenty sans humain derrière n'a pas de membre : il n'a pas d'IA à lui (refus nommé).
-  if (qui === null || qui === undefined) return { refus: 'agent_sans_membre' };
+  if (qui === null || qui === undefined) return refus('agent_sans_membre');
   // Génération simple, hors fil de discussion : la session se dérive d'un fil « sans-fil ».
   const fil = filBrut === null || filBrut === undefined ? 'sans-fil' : filBrut;
   if (typeof ws !== 'string' || !UUID.test(ws) || typeof qui !== 'string' || !UUID.test(qui) || typeof fil !== 'string' || !FIL.test(fil)) {
-    return { refus: 'identite_incomplete' };
+    return refus('identite_incomplete');
   }
-  if (!(await consommer(String(jti), Number(p.exp) * 1000))) return { refus: 'identite_rejouee' };
-  return { workspaceId: ws, hubUserId: qui, fil };
+  if (!(await consommer(String(jti), Number(p.exp) * 1000))) return refus('identite_rejouee');
+  const init = (p as Record<string, unknown>).initiative;
+  const initiative: Initiative = init === 'utilisateur' || init === 'automatique' ? init : null;
+  return { app, workspaceId: ws, hubUserId: qui, fil, initiative };
 }
 
 /** Session du moteur pour ce fil : dérivée du triplet et du fil (menace 7), jamais choisie par Twenty seul. */

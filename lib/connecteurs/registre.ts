@@ -69,14 +69,15 @@ export const CANDIDATS: readonly Connecteur[] = [
 ];
 
 /**
- * Fermé par défaut (parente, 25/11) : brancher et servir attendent la relecture et l'accord de Robert. Couper reste toujours possible.
- * `1` : ouvert à tous. `@<hub_user_id>[,@…]` : ouvert à ces personnes seulement (27/11 : d'abord Robert, le temps de relire les outils de chaque
- * service avec ses comptes ; une connexion appartient à une personne, jamais à une organisation). Personne inconnue : fermé.
+ * OUVERT par défaut (Robert, 29/11, VER-279 : « tout doit etre natif et ouvert completement » ; remplace le « fermé par défaut » du
+ * 25/11). Variable absente ou vide, ou `1` : ouvert à tous. `0` : fermé à tous (couper reste toujours possible). `@<hub_user_id>[,@…]` :
+ * ouvert à ces personnes seulement (une connexion appartient à une personne, jamais à une organisation). Toute autre valeur : fermé,
+ * une faute de frappe ne doit pas ouvrir. Ouvrir ne sert aucun outil : seuls les outils relus au registre le sont (`outils.ts`).
  */
 export const connecteursOuverts = (qui?: string | null, env: NodeJS.ProcessEnv = process.env): boolean => {
   const v = (env.CONNECTEURS_OUVERTS ?? '').trim();
-  if (v === '1') return true;
-  if (!qui) return false;
+  if (v === '' || v === '1') return true;
+  if (v === '0' || !qui) return false;
   return v.split(',').map((x) => x.trim()).some((x) => x.startsWith('@') && x.slice(1) === qui);
 };
 

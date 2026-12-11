@@ -30,6 +30,9 @@ vi.mock('@/lib/admin/authenticate', () => ({
   authenticateAdmin: (...args: unknown[]) => authenticateAdminMock(...args),
 }));
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
+// La provision en max (VER-279) a son épreuve : create-provisionne.test.ts.
+vi.mock('@/lib/plans/provisionner', () => ({ provisionnerCompteMax: vi.fn(async () => ({ tenantId: 't', origine: 'admin', plans: {}, apps: {} })) }));
+vi.mock('@/lib/notifuse/admin-helpers', () => ({ buildNotifuseClient: () => ({ updatePlan: vi.fn() }) }));
 
 const ORIG_SECRET = process.env.ADMIN_SECRET;
 

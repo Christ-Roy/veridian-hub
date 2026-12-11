@@ -3,6 +3,9 @@ import { createHash, createHmac } from 'node:crypto';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const n = vi.hoisted(() => ({ naissance: vi.fn() }));
+vi.mock('@/lib/plans/plan-naissance', () => ({ poserPlanALaNaissance: (...a: unknown[]) => n.naissance(...a) }));
+
 import { provisionnerAnalytics } from '@/lib/analytics/provision';
 
 const ENV = { NODE_ENV: 'test', ANALYTICS_API_URL: 'https://analytics.test', ANALYTICS_HUB_API_SECRET: 's3cret', HMAC_V2_APPS: 'analytics' } as NodeJS.ProcessEnv;
@@ -17,7 +20,17 @@ const db = {
 } as never;
 const qui = { hubUserId: 'h-1', email: 'a@x.fr', name: 'A' };
 
-beforeEach(() => { meta = { crm: { workspace_id: 'c' } }; vi.clearAllMocks(); });
+beforeEach(() => { meta = { crm: { workspace_id: 'c' } }; vi.clearAllMocks(); n.naissance.mockResolvedValue('non_concerne'); });
+
+it('VER-279 : l\'organisation créée, son plan à la naissance est demandé (un compte en max ne reste pas en free) ; jamais sur un refus', async () => {
+  meta = { plan_offert: 'provisionne_max' };
+  await provisionnerAnalytics(db, qui, 'T', { env: ENV, fetchImpl: (async () => Response.json({ organization_id: 'org-42' })) as never });
+  expect(n.naissance).toHaveBeenCalledTimes(1);
+  expect(n.naissance.mock.calls[0][1]).toMatchObject({ id: 'T', metadata: { plan_offert: 'provisionne_max' } });
+  expect(n.naissance.mock.calls[0][2]).toBe('analytics');
+  await provisionnerAnalytics(db, qui, 'T', { env: ENV, fetchImpl: (async () => new Response('{}', { status: 500 })) as never });
+  expect(n.naissance).toHaveBeenCalledTimes(1);
+});
 
 // 26/11 (Analytics) : un nouveau client ne pouvait pas entrer sans site ; le Hub crée désormais l'organisation dès le provisionnement.
 describe('provisionnerAnalytics', () => {

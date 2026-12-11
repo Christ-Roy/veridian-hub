@@ -124,7 +124,8 @@ describe('listSupportedApps', () => {
     expect(apps).toContain('crm');
     expect(apps).toContain('analytics-rybbit');
     expect(apps).toContain('academy');
-    expect(apps).toHaveLength(7);
+    expect(apps).toContain('builder');
+    expect(apps).toHaveLength(8);
   });
 });
 

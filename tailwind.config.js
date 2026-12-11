@@ -6,7 +6,9 @@ module.exports = {
   content: [
     'app/**/*.{ts,tsx}',
     'components/**/*.{ts,tsx}',
-    'pages/**/*.{ts,tsx}'
+    'pages/**/*.{ts,tsx}',
+    // Classes du rendu Markdown de la fenêtre « Mon IA » (components/ai-elements/message.tsx).
+    './node_modules/streamdown/dist/*.js'
   ],
   theme: {
     container: {

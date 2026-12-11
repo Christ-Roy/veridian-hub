@@ -26,8 +26,18 @@ if (!STRIPE_SECRET_KEY || !DATABASE_URL) {
   process.exit(0);
 }
 
+// Plafond global (11/12, Hub staging figé 10 min au démarrage pendant le redémarrage de sa base) : la
+// synchronisation n'est pas vitale (une erreur sortait déjà en 0), elle ne doit jamais retenir server.js.
+const PLAFOND_MS = Number(process.env.STRIPE_INIT_PLAFOND_MS) || 120_000;
+setTimeout(() => {
+  console.error(`[Stripe Init] plafond de ${PLAFOND_MS} ms dépassé, démarrage sans synchronisation`);
+  process.exit(0);
+}, PLAFOND_MS).unref();
+
 const stripe = new Stripe(STRIPE_SECRET_KEY, {
   apiVersion: '2024-12-18.acacia',
+  timeout: 20_000,
+  maxNetworkRetries: 2,
 });
 
 function detectStripeMode() {

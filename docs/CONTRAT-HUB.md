@@ -381,6 +381,12 @@ Tout app doit supporter **AU MINIMUM ces 3 plans non-Stripe** :
 | `lifetime_partner` | Partenaire bizdev qui doit accéder à l'app gratuitement | Équivalent à `pro` ou `enterprise` selon l'accord |
 | `internal` | Comptes internes Veridian (Robert, démo prospect, tests E2E) | Quota illimité — **ne PAS appliquer de paywall** |
 
+**`provisionne_max` (Robert, 29/11/2026, VER-279)** : compte créé par Robert ou à sa demande (route admin, CLI `hub users:create`).
+Ses mots : « si je demande de provisionner un compte c'est qu'il doit etre en max et les curieux que je ne connais pas doivent avoir
+tout dans la limite du freemium ». C'est une marque du HUB (`metadata.plan_offert`), jamais une valeur du fil : l'app reçoit
+`enterprise` + `grant_manual` (Academy : `entreprise` + `grant_manual`), donc rien à coder chez elle. Distinct d'`internal`
+(équipe Veridian). Détail : `PRICING-VERIDIAN.md` « Plans offerts » ; règle : `lib/plans/provisionne.ts`.
+
 **Critique** : ces plans sont **immune aux webhooks Stripe**. Si une subscription
 Stripe expire ou est canceled pour un tenant qui a `plan IN (lifetime_*, internal)`,
 le webhook **ne doit pas** downgrade le tenant à `free`. C'est ce que Notifuse a
@@ -827,6 +833,10 @@ le plan, sans aucune limite (générosité maximale) ; seule la marque blanche e
 Le Hub le pose par `hub plan --app analytics|crm`, à l'activation (`app-access`, première ouverture du
 CRM) et à chaque abonnement Stripe d'un bundle (`lib/plans/app-plan.ts`), et le retient dans
 `metadata.<app>_plan`. La découverte de l'app le rend, `hub reconcile` compare. Un refus n'écrit rien.
+**Plan à la naissance d'un espace (29/11, VER-279, remplace « aucun plan par défaut » du 22/11)** : compte provisionné, son
+plan offert (`enterprise`/`grant_manual`, Academy `entreprise`) ; curieux, `free`, que l'app a reçu au provisionnement et que le
+Hub NOTE avec la source locale `freemium`, sans rien pousser. Jamais de `grant_manual` free sur le fil : Analytics l'immunise
+(`updatePlan.ts`), le premier abonné resterait en free (défaut du 22/11).
 
 ### 5.3 `POST /api/tenants/attach-owner`
 
@@ -2306,6 +2316,27 @@ l'abonnement ouvert dans cet espace) ; le connecteur, lui, ne la fait pas répon
   voit le cadre qui répond ; un affichage forcé sans moteur (sabotage du test) doit faire échouer le cas. Côté Hub :
   `__tests__/api/ia/etat.test.ts`, `__tests__/lib/ia/etat-fenetre.test.ts`.
 
+#### 5.24.2 « Connecter Claude » : le seul point d'entrée IA d'une app (Robert, 29/11, VER-278)
+
+Robert, 29/11 (vérifié par la parente) : « quand y'a des features ia il faut dire connecter claude. par contre anthropic est claire je peux utilise claude dans mon saas avec l'abo de mes user si je touche pas au harnais et si c'est le user qui est a l'initiative et pas l'app »
+
+1. **Un seul bouton par app**, libellé exact **« Connecter Claude »**, portant `data-veridian-ia="connecter-claude"` (marque
+   fixe, lue par la batterie ; elle ne déclenche rien au Hub). Quand un moteur répond déjà, le bouton peut redevenir « Mon IA ».
+   Les marques existantes de l'app (ex. `data-mon-ia` de Prospection) restent.
+2. **Il ouvre le parcours du Hub**, jamais un parcours local :
+   `<hub>/dashboard/ia?connecter=claude&app=<app>&retour=<url encodée>`. `app` ∈ apps déclarées (`crm`, `prospection`,
+   `academy`, `analytics`, `notifuse`). `retour` n'est suivi que vers l'origine d'une app déclarée (même règle que `next` du
+   rebond), sinon ignoré. Le Hub y crée l'atelier du tenant **au clic de l'utilisateur sur la page** (jamais au simple
+   chargement), puis enchaîne sur la connexion de son abonnement (page d'Anthropic, code collé). L'app ne crée jamais d'atelier.
+3. **La clé d'API, en option repliée** : un lien dans un `<details>` replié, libellé « Utiliser une clé d'API à la place »,
+   vers `<hub>/dashboard/ia?cle=1&app=<app>&retour=<url encodée>`. Aucun champ de clé ni mot « clé » dans l'app hors de ce
+   lien (règle de Robert du 25/11).
+4. **Initiative de l'utilisateur** : chaque appel au moteur abonnement naît d'une action de l'utilisateur. L'app le déclare
+   dans son assertion d'identité signée (champ `initiative` : `"utilisateur"` pour un chat, un bouton IA ou un workflow lancé à
+   la main ; `"automatique"` pour un déclencheur sur fiche, un planning ou un webhook). Avec le moteur abonnement, le Hub refuse
+   `"automatique"` ET un champ absent : `403 initiative_utilisateur_requise`, « Cette action automatique demande une clé
+   d'API. ». Avec une clé d'API, les deux passent. L'assertion est à usage unique (jti) et vit 60 s.
+
 ### 5.25 Activité Mail par lots vers le CRM (Mail → Hub → CRM, Robert 26/11 ; validé par Mail le 26/11)
 
 Chaque fiche CRM reçoit un dossier « Mail » : une ligne par message (envoyé, remis, ouvert, cliqué, rejeté, désinscrit, reçu), **jamais le corps**.
@@ -2935,8 +2966,44 @@ tableau de bord du Hub, lien de preuve envoyé.
 - **`hub reconcile`** (dry-run, n'écrit rien) : par app `ok`, `endpoint_missing` ou `unreachable` (jamais « aucun
   écart » sans comparaison), plus `testResidue` (comptes de test au Hub et dans les apps, workspaces de test Notifuse,
   tenants sans utilisateur). Le cron horaire alerte au-dessus de `RESIDUE_SEUIL` (0 par défaut).
-- **Coupure** : le Hub est à une instance, un déploiement le coupe 19 à 51 s (mesures du 07/11) ; les sessions d'app
-  déjà ouvertes continuent de servir, le rebond et les connexions neuves échouent le temps de la coupure.
+- **Coupure** : aucune depuis le 27/11 (VER-270). Le Hub tourne à deux copies sur deux nœuds et se met à jour une copie
+  à la fois ; une copie arrêtée est remplacée sans raté mesuré (0 sur 260 sondes à la seconde).
+
+#### 6bis.8.0.1 Connexion par le Hub seul : rebond silencieux et porte locale fermée (parente, 29/11)
+
+Règle de Robert du 06/11 : les humains entrent par le rebond, le Hub est la seule source. Mesuré le 29/11 : Mail, Analytics
+et Academy réaffichent leur page de connexion à une personne déjà connectée au Hub, et Analytics (mot de passe, code par
+mail, lien magique, Google, GitHub, Microsoft) comme Mail (code par mail) ouvrent une connexion locale qui ne lit pas la
+connexion obligatoire d'une organisation (§5.19.6). Deux obligations, pour chaque app où un humain se connecte :
+
+1. **Rebond silencieux** (**ANNULÉ le 29/11**, v1.10 : il viendra par `prompt=none` de l'OIDC du Hub). Toute page protégée, ET la page de connexion elle-même, appliquent §6bis.8.0 point 1 : sans
+   session locale, `GET <hub>/api/auth/bounce/prepare?next=<url demandée encodée>&auto=1`, avec ses exceptions (points 2 à
+   4 : déconnexion explicite, essai unique de 5 min, jamais en iframe, POST ou API). Le CRM et Prospection le font déjà.
+2. **Porte locale : le Hub dit si elle est fermée** (parente, 29/11). Avant d'ouvrir une connexion locale (code, lien, mot
+   de passe), l'app appelle `POST <hub>/api/apps/porte-locale {"email"}`, signé comme ses événements (en-têtes
+   `x-veridian-app`, `-timestamp`, `-nonce`, `-hub-signature` = HMAC-SHA256 de son secret sur `ts.nonce.corps`, nonce à usage
+   unique). Réponse `{fermee, raison}` :
+   - `adresse_prouvee` ou `connexion_obligatoire` → **fermée** : l'app répond `403 {"error":"connexion_par_le_hub"}` sans lire
+     ni vérifier le secret, n'envoie aucun mail, et sa page propose le seul bouton « Continuer avec Veridian » (rebond sans `auto`) ;
+   - `adresse_non_prouvee` (hors de toute organisation obligatoire) ou `inconnue` → **ouverte** : rien ne change ;
+   - tout autre statut que 200 (Hub injoignable, 401, 429, 503) → **fermée** par défaut.
+   Un fournisseur social qui revient sur un compte relié à adresse prouvée est refusé au retour, sans session. Ainsi
+   l'obligation d'une organisation n'a qu'une porte à tenir, le rebond, où le Hub la lit, et un client non prouvé n'est
+   jamais enfermé dehors : il garde sa porte jusqu'à sa première entrée par le Hub, qui prouve son adresse.
+
+Un compte non relié (client d'avant le Hub) garde sa porte locale jusqu'à son rattachement ; il n'en existe plus de
+nouveau, puisque le Hub crée seul les comptes. **Ordre obligatoire pour un compte existant** : l'adresse est d'abord prouvée
+au Hub (`email_verified`), puis le compte est relié, puis sa porte locale se ferme. Relié sans adresse prouvée, il serait
+enfermé dehors : le rebond ne délivre aucun lien à une adresse non prouvée (§6bis.8.0), et sa porte locale serait fermée.
+Mesuré le 29/11 : trois clients réels d'Analytics ont un compte Hub sans adresse prouvée. Tranché par la parente le 29/11 :
+aucun mail aux clients ; leur rattachement se fait à leur première entrée par le Hub (le lien qu'ils demandent prouve leur
+adresse), et la route ci-dessus leur répond « ouverte » d'ici là, puis « fermée » d'elle-même.
+
+**Mesure** : batterie, cas 61 (`e2e/systeme-sso/61-connexion-par-le-hub.spec.ts`) : A, l'adresse de l'app tapée avec une
+session Hub ouverte arrive sans écran, page protégée comme page de connexion (captures `61-<app>.png`) ; B, chaque porte
+locale d'un compte prouvé répond 403 `connexion_par_le_hub`, celle d'un compte non prouvé reste ouverte ; la route du Hub
+répond juste aux deux. Prospection sert de témoin. Règle seule : `__tests__/lib/apps/porte-locale.test.ts` (dont
+l'organisation obligatoire). Chaque app ajoute à sa CI le test du point 2 (vu échouer avant).
 
 #### 6bis.8.1 Quand la couche 4 se déclenche
 
@@ -3121,8 +3188,10 @@ pour le bounce OAuth, sa déclaration (point 4) :
    Le regex de la whitelist ne suffit pas à lui seul.
 5. App à espace par utilisateur (CRM, Academy) : une entrée dans `ESPACE_APPS`
    (`lib/apps/espace-app.ts`), qui porte provisionnement, `metadata.<app>`, activation
-   `tenant_apps`, plan initial et suppression. App réservée (Academy) : le rebond refuse
-   (`user_not_in_app`) tout compte non activé au Hub, même connu de l'app.
+   `tenant_apps`, plan initial et suppression. Depuis le 29/11 (VER-279), CRM, Analytics et
+   Academy sont ouverts à TOUT compte (`lib/tenant-apps` : défaut ouvert) ; le rebond refuse
+   (`user_not_in_app`) seulement un compte dont l'app a été coupée (`enabled=false`). Le CMS,
+   qui s'éteint, reste réservé.
 Aucune PR Hub, aucune migration Hub, aucun déploiement Hub n'est requis
 pour onboarder l'OAuth de la nouvelle app.
 
@@ -4697,6 +4766,27 @@ chaque app retry indéfiniment avec backoff plafond 1h.
 
 ## 16. Changements
 
+### v1.11 — 2026-11-29 (tout ouvert, `provisionne_max`, VER-279)
+
+- **Décision de Robert du 29/11** (vérifiée par la parente dans la transcription) : « je veux pas que ce sois ça. tout doit etre
+  natif et ouvert completement quand je créer un compte ou que tu m'aide a le faire via le cli si je demande de provisionner un
+  compte c'est qu'il doit etre en max et les curieux que je ne connais pas doivent avoir tout dans la limite du freemium ».
+- Plan offert `provisionne_max` (§3.3) ; apps réservées ouvertes par défaut, CMS excepté (§11, point 5) ; plan `free` noté pour
+  chaque curieux (§5, Analytics et CRM) ; connexions extérieures ouvertes par défaut (`CONNECTEURS.md`). Levées : « aucun plan par
+  défaut » (22/11), accès Academy à la main (22/11), connexions fermées par défaut (25/11).
+
+### v1.10 — 2026-11-29 (le Hub fournisseur OIDC)
+
+- **Décision de Robert du 29/11** (vérifiée par la parente dans la transcription de la session ODH) : « on veut tout de suite être dans les clous et utiliser des choses standards […] Il y a même du silent login […] c'est exactement ce que nous voulons. Et ça nous évite d'avoir quelque chose de non standard qui plus tard pourrait nous embêter. J'ai l'impression que ça ressemble à de la dette technique. » et « je veux que 2 possibilités ».
+  La règle de v1.8 « pas d'OIDC » est **levée** : le Hub devient fournisseur OpenID Connect (VER-275, `oidc-provider`),
+  avec discovery, code + PKCE, `prompt=none`, déconnexion back-channel et `sub` = `hub_user_id`. Deux possibilités pour
+  une app : l'OIDC du Hub, ou le rebond (§6bis.8) jusqu'à son passage. Détail : `SAAS-STANDARDS.md` §1.2.
+- **Écran (Robert, 29/11)** : « on devrait juste avoir, comme tous les autres, une option de connexion, se connecter avec SSO. Comme ça, si un client qui a une organisation décide de configurer autrement son SSO, il n'y aurait pas de 4e bouton […] Si c'est Veridian qui gère le SSO, on passe par Veridian. Si c'est un autre fournisseur tiers, dans ce cas-là, l'organisation fonctionne avec ce fournisseur tiers. » Chez chaque app, un seul bouton « Se connecter » qui ouvre l'OIDC du Hub ; au Hub,
+  l'adresse d'abord, le domaine choisit la porte (`/api/auth/methode` : fournisseur de l'organisation, sinon connexion
+  Veridian) ; session ouverte : `prompt=none`, aucun écran. Détail : `docs/OIDC-FOURNISSEUR.md`.
+- **§6bis.8.0.1** : le rebond silencieux maison (point 1) est **annulé**, la connexion silencieuse viendra par
+  `prompt=none`. Le point 2 (porte locale dite par le Hub, `POST /api/apps/porte-locale`) reste valable.
+
 ### v1.9 — 2026-11-07 (parcours d'identité tenu et mesuré)
 
 - **§6bis.8.0 réécrit** : `authAt` sur toute session fabriquée (Auth.js, One Tap, MFA, impersonation), révocation
@@ -4711,7 +4801,7 @@ chaque app retry indéfiniment avec backoff plafond 1h.
 
 ### v1.8 — 2026-11-06 (identité sans base commune)
 
-- **Décision gravée** : une base par app, identité portée par le Hub, pas d'OIDC.
+- **Décision gravée** : une base par app, identité portée par le Hub, pas d'OIDC (**levée le 29/11 par Robert, v1.10**).
   Détail dans `SAAS-STANDARDS.md` §1.1 et §1.2.
 - **§3.8 nouveau** : le Hub est la seule source de vérité des utilisateurs, et aucun
   lien vers une app sans adresse prouvée. Mesuré le 06/11 avant correctif : un compte

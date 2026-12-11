@@ -67,7 +67,7 @@ export async function POST(
   const planApp = isPlannedApp(body.app) ? body.app : null;
   if (body.app !== 'notifuse' && body.app !== 'prospection' && !planApp) {
     return NextResponse.json(
-      { error: 'app must be "notifuse", "prospection", "analytics", "crm" or "academy"' },
+      { error: 'app must be "notifuse", "prospection", "analytics", "crm", "academy" or "builder"' },
       { status: 400 },
     );
   }

@@ -14,6 +14,7 @@ import {
   getEnabledGatedApps,
   setTenantAppEnabled,
   GATED_APP_KEYS,
+  ouvertesSelonLignes,
 } from '@/lib/tenant-apps';
 
 describe('isGatedAppKey', () => {
@@ -30,69 +31,49 @@ describe('isGatedAppKey', () => {
     expect(isGatedAppKey('')).toBe(false);
   });
 
-  it('GATED_APP_KEYS contient exactement twenty/analytics/cms/academy', () => {
-    expect([...GATED_APP_KEYS].sort()).toEqual(['academy', 'analytics', 'cms', 'twenty']);
+  it('GATED_APP_KEYS contient exactement twenty/analytics/cms/academy/builder', () => {
+    expect([...GATED_APP_KEYS].sort()).toEqual(['academy', 'analytics', 'builder', 'cms', 'twenty']);
   });
 });
 
-describe('getEnabledGatedApps', () => {
-  it('renvoie uniquement les apps enabled=true', async () => {
-    const prisma = {
-      tenantApp: {
-        findMany: vi.fn().mockResolvedValue([
-          { appKey: 'twenty' },
-          { appKey: 'analytics' },
-        ]),
-      },
-    } as never;
+describe('getEnabledGatedApps : ouvert par défaut sauf coupure explicite (29/11, VER-279)', () => {
+  const avec = (lignes: unknown[]) => ({ tenantApp: { findMany: vi.fn().mockResolvedValue(lignes) } }) as never;
 
+  it('aucune ligne : CRM, Analytics et Academy ouverts ; le CMS (qui s\'éteint) non', async () => {
+    const prisma = avec([]);
     const result = await getEnabledGatedApps(prisma, 'uuid-1');
-    expect(result.has('twenty')).toBe(true);
-    expect(result.has('analytics')).toBe(true);
-    expect(result.has('cms')).toBe(false);
-    // la query filtre bien sur enabled:true + le bon user
-    expect((prisma as any).tenantApp.findMany).toHaveBeenCalledWith({
-      where: { userId: 'uuid-1', enabled: true },
-      select: { appKey: true },
-    });
+    expect(Array.from(result).sort()).toEqual(['academy', 'analytics', 'builder', 'twenty']);
+    // la requête lit toutes les lignes du compte, coupures comprises
+    expect((prisma as any).tenantApp.findMany).toHaveBeenCalledWith({ where: { userId: 'uuid-1' }, select: { appKey: true, enabled: true } });
+  });
+
+  it('une coupure explicite tient ; le CMS ne s\'ouvre que par une ligne enabled=true', async () => {
+    const result = await getEnabledGatedApps(avec([{ appKey: 'academy', enabled: false }, { appKey: 'cms', enabled: true }]), 'uuid-1');
+    expect(Array.from(result).sort()).toEqual(['analytics', 'builder', 'cms', 'twenty']);
   });
 
   it('ajoute ce que son organisation a coché ; une organisation illisible n\'ajoute rien et n\'enlève rien', async () => {
-    const p = (organisation: unknown) => ({ tenantApp: { findMany: async () => [{ appKey: 'analytics' }] }, tenantMember: { findMany: async () => [{ tenantId: 'T' }] }, tenant: { findMany: async () => [{ id: 'T' }] }, organisation }) as never;
-    expect(Array.from(await getEnabledGatedApps(p({ findMany: async () => [{ modules: ['crm'] }] }), 'u')).sort()).toEqual(['analytics', 'twenty']);
-    expect(Array.from(await getEnabledGatedApps(p({ findMany: async () => { throw new Error('x'); } }), 'u'))).toEqual(['analytics']);
+    const p = (organisation: unknown) => ({ tenantApp: { findMany: async () => [{ appKey: 'twenty', enabled: false }, { appKey: 'academy', enabled: false }] }, tenantMember: { findMany: async () => [{ tenantId: 'T' }] }, tenant: { findMany: async () => [{ id: 'T' }] }, organisation }) as never;
+    expect(Array.from(await getEnabledGatedApps(p({ findMany: async () => [{ modules: ['crm'] }] }), 'u')).sort()).toEqual(['analytics', 'builder', 'twenty']);
+    expect(Array.from(await getEnabledGatedApps(p({ findMany: async () => { throw new Error('x'); } }), 'u'))).toEqual(['analytics', 'builder']);
   });
 
   it('ignore les clés inconnues retournées par la DB', async () => {
-    const prisma = {
-      tenantApp: {
-        findMany: vi.fn().mockResolvedValue([
-          { appKey: 'twenty' },
-          { appKey: 'legacy-garbage' },
-        ]),
-      },
-    } as never;
-    const result = await getEnabledGatedApps(prisma, 'uuid-1');
-    expect(result.has('twenty')).toBe(true);
-    expect(result.size).toBe(1);
+    const result = await getEnabledGatedApps(avec([{ appKey: 'legacy-garbage', enabled: true }]), 'uuid-1');
+    expect(result.has('legacy-garbage' as never)).toBe(false);
+    expect(result.size).toBe(4);
   });
 
   it('fail-safe : Set vide sur erreur DB (jamais de fuite d\'app)', async () => {
-    const prisma = {
-      tenantApp: {
-        findMany: vi.fn().mockRejectedValue(new Error('db down')),
-      },
-    } as never;
-    const result = await getEnabledGatedApps(prisma, 'uuid-1');
-    expect(result.size).toBe(0);
+    const prisma = { tenantApp: { findMany: vi.fn().mockRejectedValue(new Error('db down')) } } as never;
+    expect((await getEnabledGatedApps(prisma, 'uuid-1')).size).toBe(0);
   });
+});
 
-  it('aucune app activée → Set vide (défaut OFF)', async () => {
-    const prisma = {
-      tenantApp: { findMany: vi.fn().mockResolvedValue([]) },
-    } as never;
-    const result = await getEnabledGatedApps(prisma, 'uuid-1');
-    expect(result.size).toBe(0);
+describe('ouvertesSelonLignes : la seule règle (tableau de bord, rebond, porte MCP, délégation)', () => {
+  it('ligne vraie ouvre, ligne fausse coupe, sans ligne le défaut ; une ligne lue sans `enabled` vaut ouverte', () => {
+    expect(Array.from(ouvertesSelonLignes(['twenty', 'cms', 'academy', 'analytics'], [{ appKey: 'twenty', enabled: false }, { appKey: 'cms' }])).sort()).toEqual(['academy', 'analytics', 'cms']);
+    expect(Array.from(ouvertesSelonLignes(['cms'], []))).toEqual([]);
   });
 });
 

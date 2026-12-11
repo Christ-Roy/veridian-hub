@@ -12,6 +12,8 @@
  * - Rybbit (Analytics) : `DELETE /api/tenants/<tenant Hub>` (27/11 ; avant, rien : organisation, membres et fils Mon IA
  *   restaient). Rybbit décide selon §3.8 : `purge` si tous les membres sont des comptes de test, sinon `conserve`
  *   (organisation suspendue, sites et rapports gardés, fils Mon IA supprimés). 200 et 404 valent « fait ».
+ * - Atelier Claude (VER-278) : s'il est vivant, la connexion Claude du compte y est effacée (`/connexion/fin`), puis il se ferme
+ *   (`/fermer`, il sort en 0). Sans quoi le job restait sous le plafond et la connexion du compte supprimé sur le volume.
  * Chaque issue est rendue : un échec ne bloque pas la suppression au Hub, `hub reconcile` le voit.
  * Le Hub est la source (parente, 27/11) : l'état Prospection (`metadata.prospection_status` = `deleted`, lu par `hub reconcile`) se pose ICI, sur la
  * réponse synchrone du soft-delete, au succès seulement. L'écho `tenant.soft_deleted` de Prospection n'est jamais arrivé (aucun planificateur ne vidait
@@ -19,6 +21,7 @@
  */
 import { resolveAppConfig } from '@/lib/auth/bounce-apps';
 import { estCompteDeTest } from '@/lib/email/compte-de-test';
+import { adresseAtelierDuTenant, appelerAtelier, fermerAtelier } from '@/lib/ia/atelier';
 import { entetesSignature } from '@/lib/hmac/signature-hub';
 import { NotifuseClient } from '@/lib/notifuse/client';
 import { createProspectionClientFromEnv } from '@/lib/prospection/client';
@@ -34,12 +37,27 @@ export type TenantADeprovisionner = {
   metadata: unknown;
 };
 
-export type IssueApp = { app: 'prospection' | 'notifuse' | 'crm' | 'academy' | 'analytics'; cible: string; ok: boolean; detail: string };
+export type IssueApp = { app: 'prospection' | 'notifuse' | 'crm' | 'academy' | 'analytics' | 'builder' | 'atelier'; cible: string; ok: boolean; detail: string };
+
+/** L'atelier Claude d'un espace, vu de la déprovision (injectable pour les tests). */
+export type AtelierDeprovision = {
+  adresse: (tenantId: string) => Promise<string | undefined>;
+  finConnexion: (tenantId: string, hubUserId: string) => Promise<boolean>;
+  fermer: (tenantId: string) => Promise<boolean>;
+};
+
+const atelierParDefaut = (env: NodeJS.ProcessEnv): AtelierDeprovision => ({
+  adresse: (tenantId) => adresseAtelierDuTenant(tenantId, env, { frais: true }),
+  finConnexion: async (tenantId, hubUserId) =>
+    (await appelerAtelier('/connexion/fin', { hubUserId }, { env, tenantId, signal: AbortSignal.timeout(15_000) })).ok,
+  fermer: (tenantId) => fermerAtelier(tenantId, { env }),
+});
 
 type Deps = {
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
   maintenant?: () => Date;
+  atelier?: AtelierDeprovision;
   /** Écrit une clé de metadata au Hub (par défaut : la base, fusion jsonb). */
   noter?: (tenantId: string, patch: Record<string, unknown>) => Promise<number | void>;
 };
@@ -49,7 +67,7 @@ function message(err: unknown): string {
 }
 
 /** Retire l'espace d'une app à espace par organisation (CRM, Academy, Analytics) : `DELETE /api/tenants/:id`. */
-async function supprimerEspace(app: 'crm' | 'academy' | 'analytics', hubTenantId: string, deps: Deps): Promise<{ ok: boolean; detail: string }> {
+async function supprimerEspace(app: 'crm' | 'academy' | 'analytics' | 'builder', hubTenantId: string, deps: Deps): Promise<{ ok: boolean; detail: string }> {
   const config = resolveAppConfig(app, deps.env ?? process.env);
   if (!config) return { ok: false, detail: `${app}_not_configured` };
   const cible = `${config.apiUrl}/api/tenants/${encodeURIComponent(hubTenantId)}`;
@@ -78,7 +96,7 @@ async function noterSupprime(tenants: TenantADeprovisionner[], le: Date, purge: 
 }
 
 export async function deprovisionnerCompte(
-  compte: { email: string; tenants: TenantADeprovisionner[] },
+  compte: { email: string; hubUserId?: string | null; tenants: TenantADeprovisionner[] },
   deps: Deps = {},
 ): Promise<IssueApp[]> {
   const env = deps.env ?? process.env;
@@ -124,7 +142,7 @@ export async function deprovisionnerCompte(
 
   for (const t of compte.tenants) {
     const meta = t.metadata && typeof t.metadata === 'object' ? (t.metadata as Record<string, unknown>) : {};
-    for (const app of ['crm', 'academy', 'analytics'] as const) {
+    for (const app of ['crm', 'academy', 'analytics', 'builder'] as const) {
       // Analytics crée aussi l'organisation à la première entrée par le rebond, sans que le Hub la note (27/11 : un compte du cas 56
       // supprimé sans appel). Sa route est idempotente (404 = absent) : appelée pour chaque organisation dès qu'Analytics est configuré.
       const toujours = app === 'analytics' && resolveAppConfig('analytics', env) !== null;
@@ -135,6 +153,20 @@ export async function deprovisionnerCompte(
       } catch (err) {
         issues.push({ app, cible: t.id, ok: false, detail: message(err) });
       }
+    }
+  }
+
+  // Atelier Claude : seulement s'il est inscrit au catalogue (aucun appel sinon). Connexion du compte effacée d'abord.
+  const atelier = deps.atelier ?? atelierParDefaut(env);
+  for (const t of compte.tenants) {
+    const adresse = await atelier.adresse(t.id).catch(() => undefined);
+    if (!adresse) continue;
+    try {
+      const fin = compte.hubUserId ? await atelier.finConnexion(t.id, compte.hubUserId).catch(() => false) : true;
+      const ferme = await atelier.fermer(t.id).catch(() => false);
+      issues.push({ app: 'atelier', cible: t.id, ok: fin && ferme, detail: `${fin ? 'connexion effacée' : 'connexion NON effacée'}, ${ferme ? 'fermé' : 'NON fermé'}` });
+    } catch (err) {
+      issues.push({ app: 'atelier', cible: t.id, ok: false, detail: message(err) });
     }
   }
   return issues;

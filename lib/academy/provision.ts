@@ -1,7 +1,7 @@
 /**
  * Academy (e-learning, `academy.app.veridian.site`) : espace par utilisateur, même contrat que le CRM
- * (`lib/apps/espace-app.ts`). App réservée : elle ne s'ouvre qu'aux comptes activés dans `tenant_apps`
- * (`hub app-access <email> --app academy --enabled true`), demande de Robert du 22/11.
+ * (`lib/apps/espace-app.ts`). Réservée le 22/11, ouverte à tout compte depuis le 29/11 (VER-279) : l'espace naît à la première
+ * ouverture ; seule une coupure explicite la ferme (`hub app-access … --enabled false`).
  */
 import type { PrismaClient } from '@prisma/client';
 

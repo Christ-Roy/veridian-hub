@@ -1,8 +1,12 @@
 # Connexions à des services extérieurs (VER-119, VER-244)
 
 Une personne relie un service qu'elle utilise déjà ; son IA en retrouve les outils à côté de ses apps Veridian. Écran : `/dashboard/connexions`.
-**FERMÉ** (`CONNECTEURS_OUVERTS` absent du job) : rien au menu, « brancher » refusé avant tout départ. Seuls les gestes qui RETIRENT un accès restent.
-Ouvrir, et inscrire Veridian chez un tiers, sont des gestes de Robert. Aucune épreuve n'appelle un service réel.
+**OUVERT par défaut** (Robert, 29/11/2026, VER-279 : « tout doit etre natif et ouvert completement […] les curieux que je ne connais pas
+doivent avoir tout dans la limite du freemium » ; remplace le « fermé par défaut » du 25/11) : `CONNECTEURS_OUVERTS` absent, vide ou `1` =
+ouvert à tous ; `0` = fermé à tous (seuls les gestes qui RETIRENT un accès restent) ; `@<hub_user_id>[,…]` = ces personnes seulement ;
+toute autre valeur = fermé (une faute de frappe n'ouvre rien). Code : `connecteursOuverts` (`lib/connecteurs/registre.ts`).
+Ouvrir ne sert aucun outil : un service relié ne sert que les outils relus au registre (aujourd'hui aucun). Inscrire Veridian chez un
+nouveau tiers reste un geste de Robert. **Aucune épreuve n'appelle un service réel** (service jetable, sabotages) : inchangé.
 
 - **Aucune application à créer** : chaque service du registre (`lib/connecteurs/registre.ts`) publie un serveur MCP protégé par OAuth et accepte qu'un
   client s'enregistre seul (RFC 7591). Coût nul. Pas d'enregistrement automatique : HubSpot, Asana. Canva enregistre puis refuse notre retour : retiré.
@@ -68,8 +72,9 @@ Les quatre clients OAuth classiques créés le 07/11 (Cloudflare, Google, Micros
 
 ## Premières connexions de Robert (une ligne par service)
 
-Préalable, ses mots : l'ouverture pour lui seul (`CONNECTEURS_OUVERTS=@53245ae1-6bf8-4ec6-870f-32d75b7c0281` dans `nomad/jobs/hub`, puis `nomad-v run hub`), et
-pour les candidats, l'inscription de Veridian chez eux. Ensuite, connecté à app.veridian.site, menu « Connexions » (`/dashboard/connexions`) :
+Préalable : depuis le 29/11, les connexions sont ouvertes à tous dès que la ligne `CONNECTEURS_OUVERTS=@…` (ouverture pour Robert seul,
+27/11) est retirée du job (`deploy/hub.nomad.hcl`) ; pour les candidats, l'inscription de Veridian chez eux. Ensuite, connecté à
+app.veridian.site, menu « Connexions » (`/dashboard/connexions`) :
 
 | Service | Ses clics | Ce que le Hub fait après |
 |---|---|---|
@@ -80,7 +85,8 @@ pour les candidats, l'inscription de Veridian chez eux. Ensuite, connecté à ap
 | Atlassian, Netlify, Cloudflare, GitLab, Airtable, Make, Supabase, PostHog, Todoist, Calendly | Brancher → écran du service : se connecter, choisir l'espace → Autoriser | idem |
 | Google Drive, Google Agenda | Même ligne, une fois l'écran vu par la sonde, après son geste dans la console | idem |
 
-Le Hub ouvre à tous (`CONNECTEURS_OUVERTS=1`) seulement quand les outils d'un service sont relus. Couper reste possible à tout moment.
+Ouvert à tous depuis le 29/11 (décision de Robert ci-dessus) : chaque service ne sert ses outils qu'une fois relus. Couper reste possible à
+tout moment (`CONNECTEURS_OUVERTS=0`, puis `nomad-v run hub`).
 
 ## Google et Microsoft (27/11/2026)
 

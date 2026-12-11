@@ -30,6 +30,7 @@ const NOM_APP: Record<string, string> = {
   cms: APPS.cms.display_name,
   crm: 'Veridian CRM',
   academy: 'Veridian Academy',
+  builder: 'Veridian Builder',
 };
 
 const SUPPORT = 'contact@veridian.site';

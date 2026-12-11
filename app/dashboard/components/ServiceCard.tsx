@@ -22,6 +22,8 @@ import {
   Globe,
   Activity,
   GraduationCap,
+  FolderOpen,
+  CalendarDays,
   type LucideIcon,
 } from 'lucide-react';
 import { AppIdentity, type AppKey } from './AppIdentity';
@@ -40,6 +42,9 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Globe,
   Activity,
   GraduationCap,
+  FolderOpen,
+  CalendarDays,
+  ExternalLink,
 };
 
 export type ServiceCardIcon = keyof typeof ICON_MAP;

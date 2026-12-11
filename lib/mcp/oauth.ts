@@ -226,6 +226,8 @@ export type Appelant = {
   services?: boolean;
   /** Ce qui dit quelles organisations lui sont ouvertes (lib/federation/obligation.ts). */
   preuve: Preuve;
+  /** Question de l'utilisateur dont naît cet appel (atelier, 30/11) : portée aux apps dans le jeton (`initiative`, `tour`). */
+  tour?: string;
 };
 
 /** La dernière utilisation n'est réécrite qu'au plus toutes les 5 min : une écriture par appel coûterait. */

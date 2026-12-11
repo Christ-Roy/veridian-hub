@@ -11,7 +11,7 @@ import { readAppSecrets } from '@/lib/sync/discovery';
 import type { SyncApp } from '@/lib/sync/types';
 import { signerAction } from '@/lib/mcp/identite';
 import { estFermee, type DbObligation } from '@/lib/federation/obligation';
-import { appsParOrganisation } from '@/lib/tenant-apps/organisation';
+import { appAccessible } from '@/lib/tenant-apps/acces';
 
 import { liaisonActive, noterPassage } from './etat';
 import { listerIntegrations } from './interrupteur';
@@ -96,10 +96,9 @@ export async function echanger(db: Db, app: AppPaire, d: Demande, env: NodeJS.Pr
 
   const cibleMcp = await db.mcpApp.findUnique({ where: { appKey: CLE_MCP[p.cible] }, select: { mcpUrl: true, enabled: true, acces: true } });
   if (!cibleMcp?.enabled) return { statut: 503, error: 'target_not_registered' };
-  // Une app réservée, que l'utilisateur n'a pas : la délégation ne l'y fait pas entrer.
-  const aLui = async () => Boolean(await db.tenantApp.findFirst({ where: { userId: g.hubUserId, appKey: CLE_MCP[p.cible], enabled: true }, select: { appKey: true } }));
-  const parOrg = async () => (await appsParOrganisation(db, g.hubUserId, g.tenantId)).has(CLE_MCP[p.cible] as never);
-  if (cibleMcp.acces !== 'tous' && !(await aLui()) && !(await parOrg())) return refuser('app_not_open');
+  // Usage « action » (lib/tenant-apps/acces.ts, 30/11), dans CETTE organisation : ouverte par défaut seulement si son espace y est noté et
+  // qu'elle est vivante ; une coupure explicite ou une app réservée refusent ; l'activation ou l'organisation qui a coché l'app ouvrent (cas 23).
+  if (cibleMcp.acces !== 'tous' && !(await appAccessible(db, g.hubUserId, CLE_MCP[p.cible], 'action', { tenantId: g.tenantId }))) return refuser('app_not_open');
   const url = adresseAction(p.cible, cibleMcp.mcpUrl);
   const jti = randomUUID();
   const jeton = await signerAction({ audience: url, hubUserId: g.hubUserId, email: u.email, tenantId: g.tenantId, app, scope: portees, jti, ttlS: TTL_ACTION_S }, env);

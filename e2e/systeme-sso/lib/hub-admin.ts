@@ -171,15 +171,30 @@ export const supprimerNotifuse = (tenantId: string) =>
 const SCRIPT_RYBBIT =
   process.env.RYBBIT_COMPTE_E2E || path.join(os.homedir(), '.claude/skills/rybbit/scripts/compte-e2e-rybbit.sh');
 
+/**
+ * Délai par appel : connexion opérateur (jusqu'à 3 × 60 s d'attente sur un 429) puis plusieurs `nomad alloc exec`, chacun avec son jeton.
+ * 90 s ne suffisaient pas sur un bastion saturé (27/11 : « sortie null », le script tué par le délai, deux comptes Rybbit restés).
+ * Un délai dépassé se rejoue une fois : le script est idempotent (création refusée si l'organisation existe, retrait d'un absent = rien).
+ */
+const DELAI_RYBBIT_MS = Number(process.env.SSO_DELAI_RYBBIT_MS) || 300_000;
+
 export function rybbitCompte(action: 'creer' | 'supprimer' | 'lier', email: string, hubUserId?: string) {
   if (!existsSync(SCRIPT_RYBBIT)) {
     throw new NonAbouti(`script de compte Rybbit introuvable (${SCRIPT_RYBBIT}, ou RYBBIT_COMPTE_E2E)`);
   }
-  try {
-    execFileSync(SCRIPT_RYBBIT, hubUserId ? [action, email, hubUserId] : [action, email], { encoding: 'utf8', timeout: 90_000, stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch (e) {
-    const err = e as { status?: number; stderr?: string };
-    throw new NonAbouti(`compte Rybbit ${action} ${email} : sortie ${err.status} ${String(err.stderr ?? '').slice(0, 160)}`);
+  const args = hubUserId ? [action, email, hubUserId] : [action, email];
+  for (let essai = 1; ; essai += 1) {
+    try {
+      execFileSync(SCRIPT_RYBBIT, args, { encoding: 'utf8', timeout: DELAI_RYBBIT_MS, killSignal: 'SIGTERM', stdio: ['ignore', 'pipe', 'pipe'] });
+      return;
+    } catch (e) {
+      const err = e as { status?: number | null; signal?: string | null; stderr?: string };
+      // Tué par le délai : pas de code de sortie, un signal. Jamais « sortie null ».
+      const tue = err.status == null && Boolean(err.signal);
+      if (tue && essai < 2) continue;
+      const cause = tue ? `délai de ${DELAI_RYBBIT_MS / 1000} s dépassé ${essai} fois (signal ${err.signal})` : `sortie ${err.status}`;
+      throw new NonAbouti(`compte Rybbit ${action} ${email} : ${cause} ${String(err.stderr ?? '').slice(0, 160)}`);
+    }
   }
 }
 

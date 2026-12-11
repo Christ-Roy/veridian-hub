@@ -40,7 +40,7 @@ vi.mock('@/lib/crm/provision', () => ({ ensureCrmWorkspace: (...a: unknown[]) =>
 const ensureAcademyMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/academy/provision', () => ({ ensureAcademyWorkspace: (...a: unknown[]) => ensureAcademyMock(...a) }));
 const appsActiveesMock = vi.hoisted(() => vi.fn(async (): Promise<Set<string>> => new Set()));
-vi.mock('@/lib/tenant-apps', () => ({ getEnabledGatedApps: (...a: unknown[]) => appsActiveesMock(...(a as [])) }));
+vi.mock('@/lib/tenant-apps/acces', () => ({ appAccessible: async (_db: unknown, _u: unknown, cle: string) => (await appsActiveesMock()).has(cle) }));
 const mockDenyUnlessEmailProven = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
 vi.mock('@/lib/auth/email-proof', () => ({
   denyUnlessEmailProven: mockDenyUnlessEmailProven,

@@ -77,7 +77,7 @@ export async function jwksPublic(env: NodeJS.ProcessEnv = process.env): Promise<
 }
 
 export async function signerPourApp(
-  c: { audience: string; hubUserId: string; email: string; clientId: string; clientName?: string; scope: string; tenantId?: string; orgRole?: string },
+  c: { audience: string; hubUserId: string; email: string; clientId: string; clientName?: string; scope: string; tenantId?: string; orgRole?: string; tour?: string },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
   const cle = await cleSignature(env);
@@ -93,6 +93,8 @@ export async function signerPourApp(
     ...(c.tenantId ? { tenant_id: c.tenantId } : {}),
     // Information : le rôle dans l'organisation choisie (CONTRAT-HUB §5.22). Les droits restent ceux du rôle natif de l'app.
     ...(c.tenantId && c.orgRole ? { org_role: c.orgRole } : {}),
+    // L'appel naît d'une question de l'utilisateur (atelier) : l'app peut y ouvrir son tour d'écriture (Builder, 30/11).
+    ...(c.tour ? { initiative: 'utilisateur', tour: c.tour } : {}),
   };
   return new SignJWT(claims)
     .setProtectedHeader({ alg: 'ES256', kid: cle.kid, typ: 'JWT' })

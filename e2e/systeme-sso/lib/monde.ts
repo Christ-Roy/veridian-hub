@@ -68,15 +68,17 @@ export function noterArrivee(app: AppKey, ok: boolean, atterrissage: Atterrissag
  * `lier: false` : le compte reste relié à rien, pour être relié à un AUTRE compte Hub (cas 09) ; le script ne relie qu'un compte libre.
  */
 export function assurerRybbit(c: Compte, { lier = true }: { lier?: boolean } = {}) {
-  const m = lire();
-  if ((m.rybbit ?? []).includes(c.email)) return;
-  m.rybbit = [...(m.rybbit ?? []), c.email];
-  ecrire(m);
-  noterRybbit(c.email); // noté AVANT la création : un crash ne doit pas orpheliner le compte
+  if ((lire().rybbit ?? []).includes(c.email)) return;
+  noterRybbit(c.email); // noté AVANT la création, pour le ménage : un crash ne doit pas orpheliner le compte
   rybbitCompte('creer', c.email);
   // Analytics reconnaît l'utilisateur par son hub_user_id (HUB_USER_ID_APPS), pas par l'adresse : un compte créé sans
   // ce lien répond « ne connaît pas ce compte » au rebond (23/11). Le vrai parcours le pose (app-access → lierAuHub).
   if (lier && c.hubUserId) rybbitCompte('lier', c.email, c.hubUserId);
+  // « Fait » seulement après réussite (29/11) : marqué avant, un échec (script absent sous lourd) faisait sauter la création aux cas
+  // suivants, qui mesuraient alors un compte Analytics inexistant et passaient à tort.
+  const m = lire();
+  m.rybbit = [...(m.rybbit ?? []), c.email];
+  ecrire(m);
 }
 
 export function reconcileBase() {

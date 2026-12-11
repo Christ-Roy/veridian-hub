@@ -1,0 +1,37 @@
+# Réglages pnpm (11/12/2026). Ils vivaient dans le champ « pnpm » de package.json, que le pnpm de Dependabot
+# ignore : ses PR régénéraient un lockfile SANS les overrides de sécurité (Trivy rouge : deepmerge-ts, effect, postcss).
+# Ce fichier est lu par pnpm 10 et 11, par la CI, par l'image (Dockerfile) et par Dependabot. Un override de
+# sécurité s'ajoute ICI, jamais dans package.json.
+onlyBuiltDependencies:
+  - '@prisma/client'
+  - '@prisma/engines'
+  - 'husky'
+  - 'prisma'
+  - '@playwright/test'
+auditConfig:
+  ignoreGhsas:
+    - 'GHSA-vfj7-8cjw-p6xm'
+    - 'GHSA-fc5q-39xc-vjpf'
+overrides:
+  '@auth/core@<0.41.3': '0.41.3'
+  'esbuild@<0.28.1': '>=0.28.1'
+  'ws@>=8.0.0 <8.23.0': '>=8.23.0'
+  'cross-spawn@<7.1.1': '>=7.1.1'
+  'vite': '8.3.6'
+  'qs@<6.16.1': '>=6.16.1 <7'
+  'postcss@<8.5.18': '>=8.5.18'
+  'hono@<4.13.16': '>=4.13.16 <5'
+  '@hono/node-server@<2.1.6': '>=2.1.6 <3'
+  'valibot@<=1.4.1': '>=1.4.2'
+  'deepmerge-ts@<8.0.0': '>=8.0.1'
+  'js-yaml@<4.3.0': '>=4.3.0'
+  '@babel/core@<7.29.6': '>=7.29.6'
+  'browserslist@<4.28.7': '>=4.28.7'
+  'mysql2@<3.22.0': '>=3.22.0'
+  'fast-uri': '>=4.2.3 <5'
+  'brace-expansion': '>=5.0.11'
+  'nanoid@<3.3.17': '>=3.3.17 <4'
+  'sharp@<0.35.5': '>=0.35.5'
+  'source-map-js@<1.2.2': '>=1.2.2'
+  'effect@<3.22.1': '>=3.22.1 <4'
+  'postcss-selector-parser@<6.1.5': '>=6.1.5 <7'

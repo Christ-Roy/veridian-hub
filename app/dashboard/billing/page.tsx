@@ -18,6 +18,7 @@ import { prisma } from '@/lib/prisma';
 import { getRecentInvoices } from '@/lib/stripe/invoices';
 import { PricingGrid } from '@/components/pricing/PricingGrid';
 import { getPublicPricingSections } from '@/lib/pricing/helpers';
+import { estProvisionneMax } from '@/lib/plans/provisionne';
 
 export default async function BillingPage() {
   const user = await getCurrentUser();
@@ -80,6 +81,11 @@ export default async function BillingPage() {
       }
     : null;
 
+  // Compte provisionné par Robert (VER-279, 29/11 : « il doit etre en max ») : tout est ouvert et offert. Ni grille de prix,
+  // ni essai, ni « pas encore d'abonnement » : la page dit ce qu'il a. Un abonnement Stripe vivant garde son affichage.
+  const espace = await prisma.tenant.findFirst({ where: { userId: userUuid(user), deletedAt: null }, select: { metadata: true }, orderBy: { createdAt: 'asc' } });
+  const offert = !liveSubscription && estProvisionneMax(espace?.metadata);
+
   // Catalogue de plans publics (mêmes données que veridian.site/plateforme),
   // affiché directement dans Facturation pour un user déjà connecté.
   const sections = getPublicPricingSections();
@@ -97,7 +103,21 @@ export default async function BillingPage() {
       {subscription && <BillingStatusAlert status={subscription.status} />}
 
       <div className="grid gap-6">
+        {offert && (
+          <Card data-plan-offert="provisionne_max">
+            <CardHeader>
+              <CardTitle>Veridian Max, offert</CardTitle>
+              <CardDescription>Votre compte a tout Veridian, sans limite et sans rien à payer.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-muted-foreground">
+                Toutes les apps sont ouvertes au niveau le plus haut. Aucune carte bancaire, aucune échéance.
+              </p>
+            </CardContent>
+          </Card>
+        )}
         {/* Carte plan actuel */}
+        {!offert && (
         <Card>
           <CardHeader>
             <CardTitle>Mon abonnement</CardTitle>
@@ -118,9 +138,11 @@ export default async function BillingPage() {
             </CardContent>
           )}
         </Card>
+        )}
 
         {/* Grille de plans — affichée directement ici (user connecté). Le clic
             sur une formule ouvre le checkout Stripe sans quitter l'espace. */}
+        {!offert && (
         <Card>
           <CardHeader>
             <CardTitle>
@@ -140,6 +162,7 @@ export default async function BillingPage() {
             />
           </CardContent>
         </Card>
+        )}
 
         {/* Portail Stripe — visible dès qu'une subscription existe (même
             canceled : permet de récupérer ses factures). */}
@@ -166,7 +189,8 @@ export default async function BillingPage() {
         {/* Factures recentes (rend null si liste vide) */}
         <RecentInvoicesCard invoices={invoices} />
 
-        {/* Note de réassurance */}
+        {/* Note de réassurance : rien à payer pour un compte offert, donc rien sur Stripe. */}
+        {!offert && (
         <Card className="bg-muted/50 border-muted">
           <CardContent className="p-4">
             <p className="text-sm text-muted-foreground">
@@ -176,6 +200,7 @@ export default async function BillingPage() {
             </p>
           </CardContent>
         </Card>
+        )}
       </div>
     </div>
   );

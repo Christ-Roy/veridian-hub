@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AUDIENCE_FOURNISSEUR,
+  EMETTEUR_BUILDER,
   EMETTEUR_CRM,
   type ConsommerJti,
   appelerFournisseur,
@@ -20,6 +21,10 @@ import {
 const CLE = 'i'.repeat(40);
 const SECRET = 's'.repeat(40);
 const env = { IA_FOURNISSEUR_CLE: CLE, IA_IDENTITE_SECRET: SECRET } as NodeJS.ProcessEnv;
+// Builder : sa propre clé d'instance et son propre secret, distincts de ceux du CRM.
+const CLE_B = 'b'.repeat(40);
+const SECRET_B = 'c'.repeat(40);
+const envDeux = { ...env, IA_FOURNISSEUR_CLE_BUILDER: CLE_B, IA_IDENTITE_SECRET_BUILDER: SECRET_B } as NodeJS.ProcessEnv;
 const WS = '38627be0-428f-4924-aa67-4a35884ba7b4';
 const ROBERT = '53245ae1-6bf8-4ec6-870f-32d75b7c0281';
 const NOW = 1_795_400_000_000;
@@ -55,7 +60,38 @@ beforeEach(() => {
 
 describe('verifierAppel', () => {
   it('nominal : le membre, son workspace et son fil', async () => {
-    expect(await verifierAppel(entetes(await jeton()), base, env, NOW)).toEqual({ workspaceId: WS, hubUserId: ROBERT, fil: 'fil-1' });
+    expect(await verifierAppel(entetes(await jeton()), base, env, NOW)).toEqual({ app: 'crm', workspaceId: WS, hubUserId: ROBERT, fil: 'fil-1', initiative: null });
+  });
+
+  it('initiative signée par l\'app : « utilisateur » ou « automatique » ; absente ou autre valeur = null (traité comme automatique)', async () => {
+    const lire = async (claims: Record<string, unknown>) => ((await verifierAppel(entetes(await jeton({ claims })), base, env, NOW)) as { initiative?: unknown }).initiative;
+    expect(await lire({ initiative: 'utilisateur' })).toBe('utilisateur');
+    expect(await lire({ initiative: 'automatique' })).toBe('automatique');
+    expect(await lire({})).toBeNull();
+    expect(await lire({ initiative: 'admin' })).toBeNull();
+  });
+
+  it('builder : sa clé et son secret, iss veridian-builder, app « builder »', async () => {
+    const j = await jeton({ iss: EMETTEUR_BUILDER, secret: SECRET_B });
+    expect(await verifierAppel(entetes(j, CLE_B), base, envDeux, NOW)).toEqual({ app: 'builder', workspaceId: WS, hubUserId: ROBERT, fil: 'fil-1', initiative: null });
+  });
+
+  it('un JWT du CRM ne vaut jamais pour builder, ni un JWT de builder pour le CRM', async () => {
+    const duCrm = await jeton({ iss: EMETTEUR_CRM, secret: SECRET });
+    expect(await verifierAppel(entetes(duCrm, CLE_B), base, envDeux, NOW)).toEqual({ refus: 'identite_invalide', app: 'builder' });
+    const deBuilder = await jeton({ iss: EMETTEUR_BUILDER, secret: SECRET_B });
+    expect(await verifierAppel(entetes(deBuilder, CLE), base, envDeux, NOW)).toEqual({ refus: 'identite_invalide', app: 'crm' });
+  });
+
+  it('un JWT signé par le secret du CRM mais portant l\'iss de builder : refusé avec la clé builder', async () => {
+    const j = await jeton({ iss: EMETTEUR_BUILDER, secret: SECRET });
+    expect(await verifierAppel(entetes(j, CLE_B), base, envDeux, NOW)).toEqual({ refus: 'identite_invalide', app: 'builder' });
+  });
+
+  it('clé d\'instance inconnue, ou clé builder sans builder configuré : cle_instance', async () => {
+    const j = await jeton({ iss: EMETTEUR_BUILDER, secret: SECRET_B });
+    expect(await verifierAppel(entetes(j, 'z'.repeat(40)), base, envDeux, NOW)).toEqual({ refus: 'cle_instance' });
+    expect(await verifierAppel(entetes(j, CLE_B), base, env, NOW)).toEqual({ refus: 'cle_instance' });
   });
 
   it('chaque écart est refusé', async () => {
@@ -75,23 +111,23 @@ describe('verifierAppel', () => {
   });
 
   it('fil nul (génération simple) : accepté, fil « sans-fil »', async () => {
-    expect(await verifierAppel(entetes(await jeton({ claims: { fil: null } })), base, env, NOW)).toEqual({ workspaceId: WS, hubUserId: ROBERT, fil: 'sans-fil' });
+    expect(await verifierAppel(entetes(await jeton({ claims: { fil: null } })), base, env, NOW)).toEqual({ app: 'crm', workspaceId: WS, hubUserId: ROBERT, fil: 'sans-fil', initiative: null });
   });
 
   it('agent sans membre (hub_user_id nul) : refus nommé', async () => {
-    expect(await verifierAppel(entetes(await jeton({ claims: { hub_user_id: null } })), base, env, NOW)).toEqual({ refus: 'agent_sans_membre' });
+    expect(await verifierAppel(entetes(await jeton({ claims: { hub_user_id: null } })), base, env, NOW)).toEqual({ refus: 'agent_sans_membre', app: 'crm' });
   });
 
   it('jti rejoué : refusé la seconde fois', async () => {
     const j = await jeton({ jti: 'unique-1' });
     expect('refus' in (await verifierAppel(entetes(j), base, env, NOW))).toBe(false);
-    expect(await verifierAppel(entetes(j), base, env, NOW)).toEqual({ refus: 'identite_rejouee' });
+    expect(await verifierAppel(entetes(j), base, env, NOW)).toEqual({ refus: 'identite_rejouee', app: 'crm' });
   });
 
   it('jti rejoué sur une AUTRE instance (mémoire vide, base partagée) : refusé', async () => {
     const j = await jeton({ jti: 'unique-2' });
     expect('refus' in (await verifierAppel(entetes(j), base, env, NOW))).toBe(false);
-    expect(await verifierAppel(entetes(j), base, env, NOW)).toEqual({ refus: 'identite_rejouee' });
+    expect(await verifierAppel(entetes(j), base, env, NOW)).toEqual({ refus: 'identite_rejouee', app: 'crm' });
   });
 
   it('secrets absents ou courts : fermé', async () => {

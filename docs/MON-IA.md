@@ -74,23 +74,51 @@ l'espace), jamais par le connecteur. Avant d'afficher « Mon IA », l'app lit `P
      (legal-and-compliance) ; que notre chat fasse passer ses questions par son abonnement reste la zone à faire
      confirmer par écrit (« route requests through… plan credentials on behalf of their users »).
 
-   **Ouverture (Robert, 23/11 : « on n'attend plus Anthropic », d'autres apps font cette intégration)** :
-   - `cle-api` (BYOK) : ouvert à tous les clients ;
-   - `claude-code-abonnement` : ouvert **tenant par tenant**, fermé par défaut, par `hub ia atelier ouvrir|fermer
-     <tenant_id>` (drapeau `metadata.ia_atelier.ouvert`, audit `admin.ia.atelier`). La limite est la capacité de
-     l'atelier, plus une autorisation : `ATELIER_CAPACITE` tenants ouverts au Hub (refus 409 au-delà),
-     `ATELIER_CLIENTS_MAX` clients dans l'atelier (fusible, refus `capacite_atteinte`). Fermer un tenant coupe le
-     chat sans déconnecter le compte dans l'atelier.
-   - tests : `__tests__/api/admin/ia-atelier.test.ts` (plafond), `__tests__/api/ia/abonnement.test.ts` (espace fermé
-     par défaut), `__tests__/api/ia/chat.test.ts` (abonnement dans un espace non ouvert refusé),
-     `__tests__/atelier/regles.test.ts` (capacité de l'atelier).
+   **Ouverture : libre-service (Robert, 29/11/2026, VER-278)**. Ses mots, vérifiés par la parente dans la transcription :
+   « pourquoi on ne l'a jamais mis en route je l'avais demandé on est jamais allé en bout et on la laissé comme ça c'est pas
+   bon et faut aussi que le crm et toutes les app alle dans ce sens quand y'a des features ia il faut dire connecter claude.
+   par contre anthropic est claire je peux utilise claude dans mon saas avec l'abo de mes user si je touche pas au harnais
+   et si c'est le user qui est a l'initiative et pas l'app ».
+   - `cle-api` (BYOK) : ouvert à tous, en option repliée (« Utiliser une clé d'API à la place ») ;
+   - `claude-code-abonnement` : **ouvert à tous, par le clic de l'utilisateur**. « Connecter Claude » (`POST
+     /api/ia/atelier/connecter`) crée l'atelier de son espace sans aucun geste de notre part, puis il branche son abonnement
+     par le parcours de code. « Ouvert » pour un tenant = un atelier né et vivant (au catalogue de Nomad, ou au fichier rendu
+     pour les deux ateliers statiques d'avant la bascule) ; plus de liste à la main, plus d'`ATELIER_CAPACITE`. Reste un
+     plafond de sécurité global, `ATELIERS_MAX` ateliers vivants (100 par défaut, capacité de rise), refus 503
+     `capacite_ateliers`, et un coupe-circuit admin par tenant (`hub ia atelier fermer <tenant>` →
+     `metadata.ia_atelier.coupe`). `ATELIER_CLIENTS_MAX` reste le fusible d'un atelier (un utilisateur par atelier).
+   - **Quota du dossier (parente, 29/11, avant l'ouverture aux inconnus)** : fixé au dispatch, Meta `quota_mo` (Mio),
+     `plafondAtelierMo(plan)` (`lib/ia/atelier-plafond.ts`, seule source) : freemium et sans plan 200, pro et business 1024,
+     enterprise, `provisionne_max` et `internal` 2560, plan inconnu 200 ; le tenant prend le plus généreux de ses plans
+     d'app. L'atelier le reçoit en `ATELIER_QUOTA_MO` (absent : 200), mesure son dossier (`/data/atelier`, taille réelle
+     sur disque, cache 60 s) au début de chaque `/tour` et refuse au-delà : événement `erreur` `espace_plein` (taille et
+     quota), traduit en clair par le relais (`messageEspacePlein`). Filet dur de l'infra : l'allocation échoue au-delà de
+     2 × quota. **Un changement de plan ne change pas le quota d'un atelier déjà né** : « Débrancher et fermer » puis
+     « Connecter Claude » le redispatche avec le nouveau quota.
+   - **Le cadre de Robert, gravé en tête d'`atelier/serveur.mjs` et éprouvé** :
+     (a) **binaire officiel non modifié** : au démarrage, l'atelier vérifie le paquet de plateforme, sa version, l'empreinte
+     SHA-256 du fichier `claude` et la version qu'il affiche contre `BINAIRE_ATTENDU` (`atelier/regles.mjs`, valeurs des
+     tarballs officiels npm 0.3.330 relevées le 29/11 : musl `510d57bb…`, glibc `f390eaa0…`, « 2.1.330 ») ; un écart et il
+     répond 503 à tout, santé comprise. Monter le SDK oblige à relever les nouvelles valeurs (le test compare au Dockerfile) ;
+     (b) **connexion par l'utilisateur seul** : aucun jeton d'abonnement fourni par nous, seul `claude auth login` dont il
+     ouvre la page chez Anthropic et recolle le code ;
+     (c) **chaque message vient d'une action de l'utilisateur** : `/tour` exige un jeton d'intention signé par le Hub
+     (`jetonIntention`, HMAC d'une clé dérivée d'`ATELIER_SECRET`, 60 s, `jti` à usage unique, lié à l'utilisateur, à l'espace
+     et à la session, `initiative: "utilisateur"`), émis seulement par `appelerAtelier('/tour', …)`. Le relais du CRM refuse
+     en plus le moteur abonnement si l'assertion de Twenty ne porte pas `initiative: "utilisateur"` ;
+     (d) **jamais de tâche de fond ni d'automatisme de l'app sur l'abonnement** : aucun minuteur, cron ni appel `/tour` hors
+     d'une requête d'utilisateur. L'appel serveur (`/api/hub/ia/demander`, à venir) ne passera jamais par l'abonnement.
+   - preuves : `__tests__/contrat/atelier-initiative.test.ts` (seuls points d'appel de `/tour` : `lib/ia/chat-abonnement.ts`
+     et le relais `app/api/ia/v1/chat/completions/route.ts`, aucun minuteur dans l'atelier), `__tests__/atelier/cadre.test.ts`
+     (binaire altéré refusé, `/tour` sans intention refusé, rejeu, `/fermer`), `__tests__/lib/ia/atelier-dispatch.test.ts`
+     (Nomad simulé : idempotence, plafond, catalogue), `__tests__/api/ia/atelier/connecter.test.ts` (non prouvé, non membre,
+     origine fausse, plafond).
 
    **Enfermement par processus : impossible sur nos nœuds** (mesuré par l'infra le 22/11) : le noyau Ubuntu refuse
    les espaces de noms non privilégiés (`kernel.apparmor_restrict_unprivileged_userns=1`), en plus du seccomp par
    défaut de Docker ; bubblewrap ne démarre pas, et un uid distinct par tour demanderait d'être root. Conséquence :
-   **un atelier ne sert qu'un client** (`ATELIER_CAPACITE` et `ATELIER_CLIENTS_MAX` à 1). Monter la capacité
-   demande un atelier par tenant ouvert (son groupe ou job, son volume), ou d'accepter des jetons de clients dans un
-   même conteneur : arbitrage posé à la parente le 23/11.
+   **un atelier ne sert qu'un client** (`ATELIER_CLIENTS_MAX` à 1). D'où un atelier par tenant (décision A), et depuis
+   VER-278 un job dispatché par tenant au clic de l'utilisateur.
 
 3. **`codex-forfait`** : prévu, fermé tant qu'OpenAI ne nous a pas acceptés.
 
@@ -126,7 +154,7 @@ les autres apps (Academy).
 
 - **Point d'accès** : base `https://app.veridian.site/api/ia/v1`. `POST /chat/completions` (format OpenAI, `stream:
   true` : SSE `data: {…}` puis `data: [DONE]`, `choices[0].delta.content`, `delta.tool_calls`, `finish_reason`
-  `stop` ou `tool_calls`, `usage` dans le dernier morceau) ; `GET /models` → un seul modèle, `veridian-auto`. Erreurs
+  `stop` ou `tool_calls`, `usage` dans le dernier morceau) ; `GET /models` → `veridian-auto` et les alias génériques (« Quel modèle répond », plus bas). Erreurs
   au format OpenAI (`{ error: { message, type, code } }`), jamais de détail du fournisseur ni de clé.
 - **Authentification, deux niveaux, refus 401 au moindre écart** :
   1. `Authorization: Bearer <IA_FOURNISSEUR_CLE>` : la clé de l'instance Twenty (comparaison à temps constant).
@@ -155,18 +183,46 @@ les autres apps (Academy).
   CRM, et le fil qui revient au message suivant. Tests vus échouer : jeton absent, clé d'instance fausse, signature,
   `aud`, `exp`, `jti` rejoué, workspace étranger, compte non prouvé, retrait volontaire, plafond.
 
+#### Quel modèle répond, et jamais de panne sèche (29/11)
+
+Cible de Robert : BYO key, la clé ou l'intégration du client, jamais une API intégrée par nous.
+- `model` absent ou `veridian-auto` : le modèle choisi au branchement. Tout autre `model` est honoré **s'il appartient
+  au fournisseur de la clé** : identifiant exact présent dans le `GET <base>/models` du fournisseur (appelé avec SA clé,
+  liste gardée 1 h en mémoire, indexée par l'empreinte SHA-256 fournisseur + clé : jamais la clé en clair dans une clé
+  de cache ou un journal), ou **alias générique** résolu vers le meilleur correspondant (version la plus haute, sans
+  date ni variante mini/audio/image). Sinon `409 modele_hors_branchement` (« votre IA branchée est X, ce modèle n'y est
+  pas ») ; liste du fournisseur injoignable : `503 modeles_indisponibles`. L'atelier (abonnement) ignore `model`.
+- Alias (table `ALIAS_MODELES`, `lib/ia/modeles.ts`) : `claude-opus`, `claude-sonnet`, `claude-haiku` (Anthropic,
+  OpenRouter), `gpt` (OpenAI, OpenRouter), `mistral-large` (Mistral, OpenRouter). `GET /models` les liste avec `veridian-auto`.
+- **Atelier injoignable ou non-OK** : si une clé est branchée, la même question passe par la clé (`cle-api`, même flux,
+  audit `bascule: atelier_injoignable`). Sans clé, le chat dit quoi faire (brancher son IA sur `/dashboard/ia`). Journal
+  `[ia][atelier] injoignable` (tenant, cause courte, jamais le contenu).
+
 ## Où vit l'atelier (moteur abonnement)
 
-**Un atelier par tenant ouvert (décision A de la parente, 23/11)** : jamais les jetons de deux clients dans un même
-conteneur. `local.ateliers` dans `deploy/hub.nomad.hcl` (8 premiers caractères du tenant_id) ; un `dynamic "group"` en
-tire un groupe par tenant, avec son volume `hub-atelier-<t8>` (créé, sauvegardé et archivé à la fermeture
-par l'infra : `nomad-veridian/scripts/hub-ateliers.py ouvrir|fermer|migrer`) et son service `hub-atelier-<t8>`. Le Hub
-route chaque appel vers l'atelier du tenant (`local/ateliers`, relu à chaque appel) ; sans atelier propre, aucun
-(`atelier_indisponible`, carte de l'abonnement masquée), jamais celui d'un autre tenant : il n'y a plus d'atelier
-commun. La signature des appels de l'atelier ne dépend que d'`ATELIER_SECRET`. Ouvrir un tenant : `hub-ateliers.py ouvrir` (infra), ligne dans
-`local.ateliers` (déploiement par la CI), puis `hub ia atelier ouvrir <tenant>` ; `ATELIER_CAPACITE` suit le nombre
-d'ateliers. Bascule de Robert en trois déploiements : D1 tenant de test (fait), D2 retrait de l'atelier commun (fait, 23/11),
-migration à froid de son dossier par l'infra (faite, 21 fichiers, empreintes identiques), D3 son atelier (23/11).
+**Un atelier par tenant (décision A de la parente, 23/11)** : jamais les jetons de deux clients dans un même conteneur.
+**Libre-service (VER-278, contrat de l'infra figé le 29/11)** : le clic « Connecter Claude » dispatche le job paramétré
+`hub-atelier` (namespace `ateliers`), `POST /v1/job/hub-atelier/dispatch?namespace=ateliers` avec `Meta = { tenant: <8 hex>,
+image_tag: HUB_IMAGE_TAG, quota_mo }` (`lib/ia/atelier-dispatch.ts`). Droit du Hub : sa Workload Identity (`identity { env = true }` sur
+la tâche hub : `NOMAD_TOKEN`), par la Task API de Nomad (socket `${NOMAD_SECRETS_DIR}/api.sock` ; `NOMAD_ADDR` seulement en
+essai), aucun jeton rangé ; sans jeton ni socket, 503 et aucun dispatch ; `HUB_IMAGE_TAG` absent, 503. Unicité : avant de
+dispatcher, `GET /v1/jobs?namespace=ateliers&prefix=hub-atelier/dispatch-&meta=true` ; un job `pending` ou `running` dont
+`Meta.tenant` est ce tenant n'est jamais doublé, et deux clics simultanés portent le même `IdempotencyToken`. Adresse :
+`GET /v1/service/hub-atelier-<t8>?namespace=ateliers` (cache 30 s, absence retenue 5 s), puis en repli le fichier rendu
+(`ATELIER_PAR_TENANT_FICHIER`, ateliers statiques de `local.ateliers` pendant la bascule). Fin : le Hub n'a pas le droit
+d'arrêter un job ; « Débrancher et fermer » (`POST /api/ia/atelier/fermer`) débranche l'abonnement puis appelle `POST
+/fermer` (signé, anti-rejeu), l'atelier interrompt ses processus et sort en 0. Un atelier n'accepte que les appels de son
+tenant (`NOMAD_META_tenant`). Il joint le Hub par `ATELIER_HUB_URL` (https://app.veridian.site). Sans atelier, aucun
+(`atelier_indisponible`), jamais celui d'un autre tenant. La signature des appels utilise la **clé de l'atelier du tenant** (chasse sécu, 30/11) : `cleAtelier` =
+`sha256("<ATELIER_SECRET>:<t8>")`, que le gabarit Nomad de l'atelier calcule pareil (`sha256Hex`). L'atelier ne détient jamais le
+secret maître : compromis, il ne signe que pour son tenant. Le Hub vérifie avec la clé du tenant annoncé dans le corps signé ; l'ancien
+secret commun est accepté, journalisé `[ia][atelier] cle_commune`, jusqu'au 01/12 12:00Z seulement (`ECHEANCE_CLE_COMMUNE`). La porte de
+l'atelier exige en plus une session touchée par le Hub depuis moins de 10 min (`TOUR_FRAIS_MS`) : un identifiant ancien, fuité ou
+rejoué, n'ouvre rien. Les journaux et l'audit ne portent que l'empreinte d'une session (`empreinteSession`, garde de contrat).
+
+Avant VER-278 : `local.ateliers` dans `deploy/hub.nomad.hcl` (8 premiers caractères du tenant_id), un `dynamic "group"` par
+tenant avec son volume `hub-atelier-<t8>` (`nomad-veridian/scripts/hub-ateliers.py ouvrir|fermer|migrer`) ; ces deux ateliers
+restent servis par le repli jusqu'à leur bascule.
 
 
 Dans le déploiement du Hub, pas dans un service à part : un **groupe `atelier` du job Nomad du Hub**
@@ -202,17 +258,30 @@ hub ia branchements robert.brunon@veridian.site
 « reconnue » ne prouve pas le crédit (le 22/11, solde Anthropic à 0 : « credit balance is too low » à la première
 question). Sans crédit, la question échoue chez le fournisseur ; rien n'est dépensé de notre côté.
 
-**(b) Abonnement claude.ai, par l'atelier** (espace ouvert par `hub ia atelier ouvrir <tenant_id>`) :
-1. Ouvrir `https://app.veridian.site/dashboard/ia`, connecté en `robert.brunon@veridian.site`.
-2. Carte « Mon abonnement Claude » (absente si le compte n'est pas dans la liste ou si l'atelier ne répond pas) :
-   cliquer « Brancher mon abonnement ».
-3. Cliquer « Ouvrez la page de connexion d'Anthropic » : un onglet claude.ai s'ouvre (claude.ai/oauth/authorize, mesuré le 23/11). Se connecter avec le compte de
+**(b) Abonnement claude.ai : « Connecter Claude »** (libre-service, VER-278) :
+1. Ouvrir `https://app.veridian.site/dashboard/ia` (ou y arriver d'une app par `?connecter=claude&app=<app>&retour=<url>`).
+2. Carte « Connecter Claude » : cliquer « Connecter Claude ». L'atelier de l'espace naît (« Préparation de votre espace
+   Claude… », quelques dizaines de secondes) ; rien ne part au simple chargement de la page.
+3. Cliquer « Ouvrez la page de connexion d'Anthropic » : un onglet claude.ai s'ouvre. Se connecter avec le compte de
    l'abonnement, cliquer « Autoriser ».
-4. Anthropic affiche un code : le copier, revenir sur l'onglet Veridian, le coller dans « Code de connexion », « Valider »
-   (dans les 10 minutes). Message attendu : « Votre abonnement est branché. »
-5. Carte « Mon IA » : allumer l'interrupteur de l'app voulue (Academy, ou CRM pour l'espace qui a un workspace Twenty).
-6. Ouvrir l'app, ouvrir l'Assistant Veridian, poser une question qui lit une donnée réelle.
-Débrancher : même carte, « Débrancher » (le binaire se déconnecte dans l'atelier).
+4. Anthropic affiche un code : le copier, le coller dans « Code de connexion », « Valider » (dans les 10 minutes). Message
+   attendu : « Claude est connecté. » ; arrivé d'une app, retour automatique vers `retour`.
+5. Ouvrir l'app, ouvrir l'assistant, poser une question qui lit une donnée réelle.
+Débrancher : même carte, « Débrancher et fermer » (le binaire se déconnecte, son dossier est effacé, l'atelier s'arrête).
+
+## Le contrat « Connecter Claude » pour les apps (Robert, 29/11 : « quand y'a des features ia il faut dire connecter claude »)
+
+Toute app Veridian qui a une fonction d'IA (CRM, Academy, Mail, Atlas, Analytics…) suit ces règles :
+- **Un seul point d'entrée IA par app**, libellé exactement **« Connecter Claude »**, avec la marque fixe
+  `data-veridian-ia="connecter-claude"` (les épreuves et la recette le cherchent par elle).
+- Le bouton **renvoie vers le Hub** : `https://app.veridian.site/dashboard/ia?connecter=claude&app=<app>&retour=<url encodée>`
+  (CONTRAT-HUB §5.24.2). `retour` n'est suivi que vers l'origine d'une app déclarée (même règle que `next` du rebond,
+  `parseNext`). La page du Hub ne crée l'atelier qu'au clic de l'utilisateur : l'initiative reste à lui.
+- **L'app ne crée jamais d'atelier elle-même**, n'appelle jamais Nomad ni l'atelier : elle renvoie vers le Hub.
+- La **clé d'API reste possible, en option repliée** (« Utiliser une clé d'API à la place ») :
+  `https://app.veridian.site/dashboard/ia?cle=1` ouvre cette section dépliée.
+- Une fonction d'IA de l'app ne part que d'une action de l'utilisateur ; une automatisation de l'app (assertion
+  `initiative: "automatique"`) n'a jamais le moteur abonnement.
 
 ## Le chemin d'une question
 
@@ -237,6 +306,10 @@ Débrancher : même carte, « Débrancher » (le binaire se déconnecte dans l'a
 | **Coût et abus** | boucle d'outils, script qui martèle le chat | Plafonds par minute et par jour, nombre de tours borné, refus journalisé ; c'est la clé du client, mais une boucle reste un défaut chez nous. |
 | **Reprise de session** | `--resume` (ou l'identifiant de session de `cle-api`) d'un fil d'un autre client | L'identifiant de session est créé par le Hub, lié au (utilisateur, app, tenant) et vérifié côté Hub avant toute reprise : un identifiant inconnu ou d'un autre tenant est refusé et journalisé. Le modèle et le navigateur ne choisissent jamais l'identifiant repris. Le volume `CLAUDE_CONFIG_DIR` d'un client n'est monté que dans son propre bac à sable, jamais chez un autre (nom de volume dérivé du couple et vérifié par le Hub au lancement). Test vu échouer à l'étape 2 si un identifiant étranger est accepté. |
 | **Espace hôte étranger** (menace 8) | une page d'une autre app ou d'un autre client encadre la fenêtre ou appelle `/api/ia/*` pour recevoir un fil | close pour le CRM par le retrait de sa fenêtre (23/11 : `frame-ancestors` sans `*.crm.app.veridian.site`, `app=crm` refusé par `/ia/chat`, `/api/ia/chat`, `/api/ia/fil`) ; pour les autres apps, le tenant doit être un espace de l'utilisateur (`lib/ia/fenetre.ts`) ; toutes les routes `/api/ia/*` refusent une requête d'une autre origine que le Hub (`lib/ia/requete.ts`). Tests vus échouer : `__tests__/lib/ia/fenetre.test.ts`, `__tests__/api/ia/chat.test.ts`. |
+| **Harnais modifié** (cadre a) | un binaire remplacé ou patché dans l'image | `verifierBinaire` au démarrage (paquet, version, empreinte SHA-256, version affichée) ; un écart : 503 partout. Test vu échouer : binaire altéré d'un octet. |
+| **Automatisme sur l'abonnement** (cadres c, d) | un cron, un minuteur ou une automatisation d'app fait parler l'abonnement d'un client | `/tour` exige une intention du Hub (60 s, `jti` unique, liée au tour) ; seuls deux points d'appel, tous deux des requêtes d'utilisateur, listés par un test de contrat ; aucun minuteur dans l'atelier ; relais du CRM : `initiative: "utilisateur"` exigée. |
+| **Atelier d'un autre tenant** | une annonce, une adresse ou un appel détourné vers l'atelier d'un autre | adresse lue au catalogue Nomad par nom de service dérivé du tenant, jamais déclarée par l'atelier ; l'atelier refuse tout appel dont le tenant n'est pas le sien (`NOMAD_META_tenant`) ; deux tenants au même suffixe : refus `suffixe_partage`. |
+| **Dispatch abusif** | un script clique « Connecter Claude » en boucle | session, adresse prouvée, membre de l'espace, même origine, 10 demandes par 10 min (compteur partagé), un job vivant par tenant, plafond global `ATELIERS_MAX`, audit `ia.atelier.connecter`. |
 | **Bac à sable** (moteur 2) | le code du client vise le tailnet ou le bastion | Pas d'accès au tailnet ni au réseau interne (le 22/11, un runner CI a obtenu un shell sudo sur le bastion par Tailscale SSH), sortie filtrée, job détruit, aucun secret de la flotte dans l'image. |
 
 ## Ordre de livraison (chaque étape jusqu'à la prod mesurée, tests vus échouer)

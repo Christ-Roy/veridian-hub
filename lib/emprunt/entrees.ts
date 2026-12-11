@@ -9,11 +9,11 @@ import { espaceMailVivant, espaceNote } from '@/lib/apps/presence';
 import { tousEspaces } from '@/lib/mcp/catalogue';
 import { discoverAppForEmail, readAppSecret, readAppUrl } from '@/lib/sync/discovery';
 import type { SyncApp, TenantSnapshot } from '@/lib/sync/types';
-import { getEnabledGatedApps } from '@/lib/tenant-apps';
+import { appAccessible } from '@/lib/tenant-apps/acces';
 
-export const APPS_ECRAN = ['hub', 'notifuse', 'prospection', 'crm', 'analytics', 'academy'] as const;
+export const APPS_ECRAN = ['hub', 'notifuse', 'prospection', 'crm', 'analytics', 'academy', 'builder'] as const;
 export type AppEcran = (typeof APPS_ECRAN)[number];
-export const LIBELLES: Record<AppEcran, string> = { hub: 'Hub', notifuse: 'Mail', prospection: 'Prospection', crm: 'CRM', analytics: 'Analytics', academy: 'Academy' };
+export const LIBELLES: Record<AppEcran, string> = { hub: 'Hub', notifuse: 'Mail', prospection: 'Prospection', crm: 'CRM', analytics: 'Analytics', academy: 'Academy', builder: 'Veridian Builder' };
 
 /** Le chemin à ouvrir une fois la session empruntée posée. `null` : l'app n'est pas branchée dans cet environnement. */
 export function entreeDe(app: AppEcran, env: NodeJS.ProcessEnv = process.env): string | null {
@@ -34,7 +34,8 @@ async function etatDe(db: PrismaClient, app: SyncApp, qui: { hubUserId: string; 
   const base = { app, libelle: LIBELLES[app], espaces: [] as Entree['espaces'] };
   const non = (etat: EtatApp, detail: string): Entree => ({ ...base, etat, entrable: false, detail });
   if (!entreeDe(app, deps.env) || !readAppUrl(app) || !readAppSecret(app)) return non('non_branchee', 'Cette app n\'est pas branchée ici.');
-  if (app === 'academy' && !(await getEnabledGatedApps(db, qui.hubUserId)).has('academy')) return non('non_activee', 'Academy n\'est pas activée pour ce compte.');
+  // Usage « action » (lib/tenant-apps/acces.ts, 30/11) : on n'entre que dans une Academy ouverte au compte (ni coupée, espace noté et vivant).
+  if (app === 'academy' && !(await appAccessible(db, qui.hubUserId, 'academy', 'action'))) return non('non_activee', 'Academy n\'est pas ouverte à ce compte : coupée, ou sans espace vivant.');
   const r = await discoverAppForEmail(app, qui.email, { hubUserId: qui.hubUserId, fetchImpl: deps.fetchImpl, timeoutMs: 8_000 });
   if ('error' in r) return non('illisible', 'L\'app n\'a pas répondu : son état est inconnu.');
   if (!r.found) return non('inconnu', 'L\'app ne connaît pas ce compte.');

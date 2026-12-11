@@ -9,7 +9,7 @@
  *   4. 400 si plan free (pas de checkout, doit passer par /api/tenants/start)
  *   5. 400 si plan non-Stripe (lifetime_*, internal)
  *   6. 503 si Stripe Price ID pas configuré (placeholder TODO)
- *   7. 502 si Stripe API call fail
+ *   7. 503 si Stripe API call fail
  *   8. 200 + URL si tout OK, metadata `plan_key` + `user_uuid` + `app` set
  *   9. automatic_tax activé sur toute session (Stripe Tax — Robert 2026-05-22)
  *  10. metadata.app = 'bundle' pour un plan multi-apps
@@ -171,11 +171,11 @@ describe('POST /api/billing/checkout', () => {
     expect(body.error).toBe('stripe_price_not_configured');
   });
 
-  it('returns 502 if Stripe checkout creation fails', async () => {
+  it('returns 503 if Stripe checkout creation fails (jamais 502 : Cloudflare le remplace)', async () => {
     sessionsCreateMock.mockRejectedValueOnce(new Error('Stripe down'));
     const { POST } = await import('@/app/api/billing/checkout/route');
     const res = await POST(makeReq({ plan: 'notifuse-pro', interval: 'month' }));
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(503);
   });
 
   it('returns 200 + URL when all valid, metadata includes plan_key + user_uuid + app', async () => {

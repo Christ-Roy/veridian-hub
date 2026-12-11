@@ -1,14 +1,18 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, LayoutGrid } from 'lucide-react';
+import { CalendarDays, ChevronDown, CreditCard, Database, ExternalLink, FolderOpen, Globe, LayoutGrid, Mail, type LucideIcon } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { AppIdentity, type AppKey } from './AppIdentity';
 
 export type AppDuSelecteur = { cle: string; nom: string; href: string };
+/** Un outil de l'organisation hors Veridian (lib/organisations/liens.ts) : un lien, rien de signé. */
+export type OutilDuSelecteur = { id: string; nom: string; href: string; icone: string };
 
-const IDENTITE: Record<string, AppKey> = { notifuse: 'mail', crm: 'crm', prospection: 'prospection', analytics: 'analytics', cms: 'cms', academy: 'academy' };
+const ICONES_OUTIL: Record<string, LucideIcon> = { stripe: CreditCard, erp: Database, mail: Mail, drive: FolderOpen, agenda: CalendarDays, site: Globe };
+
+const IDENTITE: Record<string, AppKey> = { notifuse: 'mail', crm: 'crm', prospection: 'prospection', analytics: 'analytics', cms: 'cms', academy: 'academy', builder: 'builder' };
 
 const LIEN =
   'flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';
@@ -17,7 +21,7 @@ const LIEN =
  * Passer d'une app à l'autre sans repasser par le tableau de bord. Ne reçoit que les apps OUVERTES, chacune avec son lien de rebond signé
  * (`lienApp`) : jamais un jeton. Un bouton qui déplie une navigation (clavier : Entrée, flèches, Échap ; focus visible ; cibles de 44 px).
  */
-export function SelecteurApps({ apps }: { apps: AppDuSelecteur[] }) {
+export function SelecteurApps({ apps, outils = [] }: { apps: AppDuSelecteur[]; outils?: OutilDuSelecteur[] }) {
   const [ouvert, setOuvert] = useState(false);
   const racine = useRef<HTMLDivElement>(null);
   const bouton = useRef<HTMLButtonElement>(null);
@@ -95,6 +99,25 @@ export function SelecteurApps({ apps }: { apps: AppDuSelecteur[] }) {
                 </a>
               </li>
             ))}
+            {outils.length > 0 && (
+              <li role="presentation" className="px-3 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Outils de l&apos;organisation
+              </li>
+            )}
+            {outils.map((o) => {
+              const Icone = ICONES_OUTIL[o.icone] ?? ExternalLink;
+              return (
+                <li key={o.id}>
+                  <a href={o.href} target="_blank" rel="noopener noreferrer" className={LIEN}>
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10">
+                      <Icone className="h-4 w-4 text-primary" aria-hidden />
+                    </span>
+                    <span>{o.nom}</span>
+                    <span className="sr-only"> (s&apos;ouvre dans un nouvel onglet)</span>
+                  </a>
+                </li>
+              );
+            })}
           </ul>
         </nav>
       )}

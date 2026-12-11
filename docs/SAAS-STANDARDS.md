@@ -50,16 +50,20 @@ différents, et aucune cohésion entre apps pour l'utilisateur final. Le but :
 Toute nouvelle app a sa base dédiée. **Plus aucune app n'écrit sur Supabase PG**,
 ni sur `veridian-core-db` en dehors du Hub.
 
-### 1.2 Identité : le Hub, sans base commune ni OIDC
+### 1.2 Identité : le Hub, sans base commune, fournisseur OIDC
 
 - Le Hub est le seul point de connexion et la **seule source de vérité** des
   utilisateurs (`CONTRAT-HUB.md` §3.8). La table `users` d'une app n'est qu'une copie
   reliée par le `hub_user_id` : aucune inscription, aucun mot de passe utilisable, aucun
   changement d'email dans l'app. Les clés API machine restent locales.
-- Le passage du Hub à une app se fait par le **rebond** : le Hub appelle en HMAC
-  `POST <app>/api/sso/issue-magic-link` et redirige vers le lien reçu
-  (`CONTRAT-HUB.md` §6bis.8, `lib/auth/bounce-apps.ts`). Le Hub n'expose pas
-  d'endpoint OIDC : Auth.js n'y est que client.
+- **Décision de Robert du 29/11/2026** (levée de la règle du 06/11 « jamais d'OIDC pour les humains ») : « on veut tout de suite être dans les clous et utiliser des choses standards […] Il y a même du silent login […] c'est exactement ce que nous voulons. Et ça nous évite d'avoir quelque chose de non standard qui plus tard pourrait nous embêter. J'ai l'impression que ça ressemble à de la dette technique. » et « je veux que 2 possibilités ».
+  Le Hub devient **fournisseur OpenID Connect** (`oidc-provider` de panva, VER-275) : discovery, code + PKCE,
+  `prompt=none` (connexion silencieuse), déconnexion back-channel, `sub` = `hub_user_id`. Ses règles s'y appliquent
+  (organisation, connexion obligatoire par le fournisseur de l'organisation, preuve d'adresse). Deux possibilités pour
+  une app, pas plus : l'OIDC du Hub (la cible), ou le **rebond** HMAC existant (`POST <app>/api/sso/issue-magic-link`,
+  `CONTRAT-HUB.md` §6bis.8, `lib/auth/bounce-apps.ts`) tant qu'elle n'est pas passée. Les apps passent une par une, chacune
+  prouvée par la batterie avant qu'on coupe son rebond. Côté client (le Hub qui se fédère aux fournisseurs des
+  organisations, `lib/federation`), rien ne change.
 - Le rapprochement se fait par `GET <app>/api/users/by-email` et par `hub reconcile`
   (`lib/sync/`), qui n'écrit rien : une dérive se lit et se tranche.
 - Aucune app ne lit la base d'une autre, aucune foreign key ne traverse deux bases.

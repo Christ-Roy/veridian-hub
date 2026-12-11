@@ -67,12 +67,17 @@ describe('SignOutEverywhere', () => {
 
   it('nomme les apps qui n’ont pas confirmé la coupure', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, apps_failed: ['prospection'] }) });
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true, apps_failed: ['prospection', 'oidc'] }) });
     render(<SignOutEverywhere />);
     fireEvent.click(screen.getByRole('button', { name: 'Se déconnecter partout' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Me déconnecter partout' }));
     await waitFor(() => expect(toastWarning).toHaveBeenCalled());
-    expect(toastWarning.mock.calls[0][1].description).toContain('prospection');
+    const description = toastWarning.mock.calls[0][1].description as string;
+    // Noms lisibles, jamais la clé brute ; aucune reprise automatique promise (la déconnexion OIDC ne rejoue pas, VER-275).
+    expect(description).toContain('Prospection');
+    expect(description).toContain('les applications connectées par Veridian');
+    expect(description).not.toContain('oidc');
+    expect(description).not.toMatch(/reprise sous peu/);
     vi.useRealTimers();
   });
 });

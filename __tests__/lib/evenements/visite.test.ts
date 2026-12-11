@@ -40,12 +40,12 @@ async function monter(o: { neuve?: boolean; ligne?: Record<string, unknown> | nu
   tenant = randomUUID();
   db = { ...base(), delegationNonce: table([['empreinte']]) } as never;
   crm = crmOk();
-  await db.tenant.create({ data: { id: tenant, userId: 'u', status: 'active', deletedAt: null, createdAt: o.neuve === false ? ANCIENNE : NEUVE, metadata: { crm: { workspace_id: 'c1' }, analytics: { workspace_id: 'a1' } } } });
+  await db.tenant.create({ data: { id: tenant, userId: 'u', status: 'active', deletedAt: null, createdAt: o.neuve === false ? ANCIENNE : NEUVE, metadata: { crm: { workspace_id: 'c1' }, analytics: { workspace_id: 'a1' }, sites_propres: ['veridian.site'] } } });
   await db.mcpApp.create({ data: { appKey: 'twenty', mcpUrl: 'https://crm.test/mcp', enabled: true } });
   if (o.ligne) await db.integrationPaire.create({ data: { tenantId: tenant, paire: 'analytics>crm#visite', ...(o.ligne ?? {}) } });
 }
 
-const visite = (o: Record<string, unknown> = {}) => ({ session_id: 'sess-0001-abcd', contact_email: CONTACT, debut: new Date(NOW - 120_000).toISOString(), fin: new Date(NOW - 60_000).toISOString(), duree_s: 60, pages_vues: 2, chemins: ['/tarifs', '/contact?jeton=abc#x'], ...o });
+const visite = (o: Record<string, unknown> = {}) => ({ session_id: 'sess-0001-abcd', contact_email: CONTACT, debut: new Date(NOW - 120_000).toISOString(), fin: new Date(NOW - 60_000).toISOString(), duree_s: 60, pages_vues: 2, chemins: ['/tarifs', '/contact?jeton=abc#x'], site: 'veridian.site', ...o });
 const lot = (visites: unknown[] = [visite()], o: Record<string, unknown> = {}) => ({ hub_tenant_id: tenant, lot_id: randomUUID(), visites, ...o });
 
 /** Une requête signée par Analytics : HMAC du secret sur `ts.nonce.corps`, comme `verifierAppel` le relit. */
@@ -153,17 +153,58 @@ describe('recevoirVisites', () => {
   });
 });
 
+describe('recevoirVisites : visites ignorées par le CRM (30/11)', () => {
+  it('contact inconnu : libérée, le renvoi du même lot la relaie ; « inchangee » : faite, le renvoi est un doublon', async () => {
+    await monter();
+    crm = crmOk({ creees: 0, avancees: 0, ignorees: 2 }, [{ session_id: 'sess-inconnu-01', raison: 'contact_inconnu' }, { session_id: 'sess-inchange-1', raison: 'inchangee' }]);
+    const l = lot([visite({ session_id: 'sess-inconnu-01' }), visite({ session_id: 'sess-inchange-1' })]);
+    expect((await envoyer(l)).corps).toMatchObject({ acceptes: 2 });
+    const r = await envoyer({ ...l, lot_id: randomUUID() });
+    expect(r.corps).toMatchObject({ acceptes: 1, doublons: 1 });
+    expect(argsCrm().arguments.visites.map((v: { session_id: string }) => v.session_id)).toEqual(['sess-inconnu-01']);
+  });
+});
+
+describe('recevoirVisites : sites propres', () => {
+  it('un lot mêlé : le site client et la visite sans site sont refusés et nommés, seul le site propre part au CRM', async () => {
+    await monter();
+    const r = await envoyer(lot([visite({ session_id: 'sess-client-01', site: 'morel-volailles.fr' }), visite({ session_id: 'sess-sans-site', site: undefined }), visite({ session_id: 'sess-propre-01' })]));
+    expect(r.corps).toMatchObject({ acceptes: 1, ignores: [{ index: 0, raison: 'site_client' }, { index: 1, raison: 'site_absent' }] });
+    expect(argsCrm().arguments.visites.map((v: { session_id: string }) => v.session_id)).toEqual(['sess-propre-01']);
+  });
+  it('organisation sans sites propres déclarés : rien ne part au CRM', async () => {
+    await monter();
+    await db.tenant.updateMany({ where: { id: tenant }, data: { metadata: { crm: { workspace_id: 'c1' } } } });
+    const r = await envoyer(lot());
+    expect([r.corps.acceptes, crm.mock.calls.length]).toEqual([0, 0]);
+  });
+});
+
 describe('trierVisite', () => {
-  const ok = (o: Record<string, unknown>) => (trierVisite(visite(o), NOW) as { ok: Record<string, unknown> }).ok;
+  const P = ['veridian.site'];
+  const ok = (o: Record<string, unknown>) => (trierVisite(visite(o), NOW, P) as { ok: Record<string, unknown> }).ok;
   it('chemins sans requête ni fragment ; un chemin qui ne commence pas par / ou une date inversée sont refusés ; trop ancien ou futur ignorés', () => {
     expect([
       ok({}).chemins,
-      trierVisite(visite({ chemins: ['tarifs'] }), NOW),
-      trierVisite(visite({ fin: new Date(NOW - 200_000).toISOString(), debut: new Date(NOW - 100_000).toISOString() }), NOW),
-      trierVisite(visite({ debut: new Date(NOW - 8 * 86_400_000).toISOString(), fin: new Date(NOW - 8 * 86_400_000 + 60_000).toISOString() }), NOW),
-      trierVisite(visite({ fin: new Date(NOW + 10 * 60_000).toISOString() }), NOW),
+      trierVisite(visite({ chemins: ['tarifs'] }), NOW, P),
+      trierVisite(visite({ fin: new Date(NOW - 200_000).toISOString(), debut: new Date(NOW - 100_000).toISOString() }), NOW, P),
+      trierVisite(visite({ debut: new Date(NOW - 8 * 86_400_000).toISOString(), fin: new Date(NOW - 8 * 86_400_000 + 60_000).toISOString() }), NOW, P),
+      trierVisite(visite({ fin: new Date(NOW + 10 * 60_000).toISOString() }), NOW, P),
     ]).toEqual([['/tarifs', '/contact'], { raison: 'chemin_invalide' }, { raison: 'date_invalide' }, { raison: 'trop_ancien' }, { raison: 'futur' }]);
   });
+  it('données personnelles (parente, 30/11) : seul un site propre passe ; un site client, un site absent ou invalide sont refusés et nommés', () => {
+    expect([
+      'ok' in trierVisite(visite({ site: 'veridian.site' }), NOW, P),
+      'ok' in trierVisite(visite({ site: 'WWW.App.Veridian.site' }), NOW, P),
+      trierVisite(visite({ site: 'tramtech.fr' }), NOW, P),
+      trierVisite(visite({ site: 'fauxveridian.site' }), NOW, P),
+      trierVisite(visite({ site: undefined }), NOW, P),
+      trierVisite(visite({ site: 'https://veridian.site/x' }), NOW, P),
+      trierVisite(visite({ site: 'veridian.site' }), NOW, []),
+    ]).toEqual([true, true, { raison: 'site_client' }, { raison: 'site_client' }, { raison: 'site_absent' }, { raison: 'site_invalide' }, { raison: 'site_client' }]);
+    expect(ok({}).site, 'le site ne part pas vers le CRM').toBeUndefined();
+  });
+
   it('la clé de ligne ne contient pas la session en clair', () => {
     const c = cleDeVisite(tenant, 'sess-0001-abcd');
     expect([c.evenementId.includes('sess-0001'), c.evenementId.length, c.source]).toEqual([false, 32, 'analytics-visite']);

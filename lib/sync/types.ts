@@ -15,7 +15,7 @@ import type { TestResidue } from '@/lib/sync/test-residue';
  */
 
 /** Identifiant d'une app downstream gérée par le sync. */
-export type SyncApp = 'notifuse' | 'prospection' | 'analytics' | 'crm' | 'academy';
+export type SyncApp = 'notifuse' | 'prospection' | 'analytics' | 'crm' | 'academy' | 'builder';
 
 // Le CMS (Payload) n'en fait pas partie : il reste à part, sans discovery ni
 // secret HMAC côté Hub, et il s'éteint peu à peu (décision Robert, 06/11).
@@ -25,6 +25,7 @@ export const SYNC_APPS: readonly SyncApp[] = [
   'analytics',
   'crm',
   'academy',
+  'builder',
 ] as const;
 
 /**

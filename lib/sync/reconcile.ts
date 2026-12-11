@@ -113,7 +113,7 @@ function samePlan(app: SyncApp, a: string, b: string): boolean {
   return (PROSPECTION_PLAN_TIER[a] ?? a) === (PROSPECTION_PLAN_TIER[b] ?? b);
 }
 
-const APP_CLI: Record<SyncApp, string> = { notifuse: 'notifuse', prospection: 'prospection', analytics: 'analytics', crm: 'crm', academy: 'academy' };
+const APP_CLI: Record<SyncApp, string> = { notifuse: 'notifuse', prospection: 'prospection', analytics: 'analytics', crm: 'crm', academy: 'academy', builder: 'builder' };
 
 /** La marche à suivre de chaque écart, en une commande quand c'est possible. Jamais d'adresse client. */
 export function remediationFor(d: Pick<TenantDrift, 'hubTenantId' | 'app' | 'kind' | 'hubValue'>): string {

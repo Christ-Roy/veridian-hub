@@ -34,6 +34,8 @@ const APPS: { app: AppFenetre; chemin: string }[] = [
 ];
 /** Les apps qui servent la carte enrichie (installation en un clic, adresse MCP, commande) ; les autres s'y ajoutent quand elles la servent. */
 const CARTE_ENRICHIE = new Set<AppFenetre>(['academy', 'prospection', 'analytics', 'notifuse']);
+/** Valeur du paramètre `app` du parcours « Connecter Claude » (CONTRAT-HUB §5.24.2), par app de la batterie. */
+const APP_IA: Record<AppFenetre, string> = { academy: 'academy', prospection: 'prospection', analytics: 'analytics', notifuse: 'notifuse' };
 const urlDe = (app: AppFenetre) => (app === 'academy' ? ACADEMY_URL : APP_URL[app]);
 
 /** Ouvre l'app pour l'organisation du compte, puis y entre par le rebond du Hub. Academy : ouverte par la route d'administration (comme la recette, cas 50). */
@@ -115,8 +117,15 @@ for (const { app, chemin } of APPS.filter((x) => !process.env.SSO_MON_IA_APP || 
       await p1.locator('button[data-mon-ia], [data-mon-ia] button').first().click({ timeout: 10_000 });
       const carte = p1.locator('[data-carte="relier-mon-ia"]');
       await expect(carte, 'la carte du connecteur').toBeVisible({ timeout: 10_000 });
-      const lien = carte.locator(`a[href="${HUB_URL}/dashboard/ia"]`).first();
-      expect([await lien.getAttribute('href'), await lien.getAttribute('target')], 'la carte mène au connecteur du Hub, nouvel onglet').toEqual([`${HUB_URL}/dashboard/ia`, '_blank']);
+      // Contrat « Connecter Claude » (CONTRAT-HUB §5.24.2, Robert 29/11) : un seul lien marqué, vers le parcours du Hub de CETTE app.
+      const lien = carte.locator('a[data-veridian-ia="connecter-claude"]').first();
+      expect(await p1.locator('[data-veridian-ia="connecter-claude"]').count(), 'la marque « Connecter Claude » une seule fois dans la page').toBe(1);
+      expect(await lien.innerText(), 'libellé exact').toBe('Connecter Claude');
+      const href = (await lien.getAttribute('href')) ?? '';
+      expect(
+        [href.startsWith(`${HUB_URL}/dashboard/ia?`) && new URL(href).searchParams.get('connecter') === 'claude' && new URL(href).searchParams.get('app') === APP_IA[app], await lien.getAttribute('target')],
+        `la carte mène au parcours « Connecter Claude » du Hub pour ${app}, nouvel onglet (vu : ${href})`,
+      ).toEqual([true, '_blank']);
       // Atteignable à l'écran, pas seulement présent dans la page (27/11 : carte d'Academy coupée sous la commande à 1280×720).
       // Épreuve `carte-coupee` : la carte rognée sans défilement ; le lien final sort de l'écran, le cas doit échouer.
       if (process.env.SSO_SABOTAGE === 'carte-coupee') await carte.evaluate((el) => { const c = el as HTMLElement; c.style.maxHeight = '60px'; c.style.overflow = 'hidden'; c.style.position = 'fixed'; c.style.top = '0'; });
@@ -127,7 +136,9 @@ for (const { app, chemin } of APPS.filter((x) => !process.env.SSO_MON_IA_APP || 
       await expect(lien, 'le lien final de la carte est atteignable à l\'écran').toBeInViewport({ timeout: 5_000 });
       // Jamais une clé PROPOSÉE (« votre clé », « clé d'API », un champ) ; « sans clé » est l'assurance du contrat (Prospection, 26/11 : l'ancien
       // \bcl[ée]\b ne tenait que par accident, \b sans drapeau u ne voit pas la frontière après « é »).
-      expect(await carte.innerText(), 'aucune clé proposée').not.toMatch(PROPOSE_UNE_CLE);
+      // La clé d'API n'existe qu'en option repliée (§5.24.2) : la règle vaut pour la carte HORS de ses <details>.
+      const horsDetails = await carte.evaluate((el) => { const c = el.cloneNode(true) as HTMLElement; c.querySelectorAll('details').forEach((d) => d.remove()); return c.innerText || c.textContent || ''; });
+      expect(horsDetails, 'aucune clé proposée hors de l\'option repliée').not.toMatch(PROPOSE_UNE_CLE);
       expect(await carte.locator('textarea, input:not([readonly])').count(), 'aucun champ de saisie dans la carte').toBe(0);
       // Carte enrichie (§5.24.1, parente 27/11) : les liens lus chez le Hub, un par entrée d'assistants[] (jamais un nombre fixe),
       // l'adresse MCP et la commande Claude Code. Seulement pour les apps qui la servent déjà.
@@ -137,7 +148,8 @@ for (const { app, chemin } of APPS.filter((x) => !process.env.SSO_MON_IA_APP || 
           liens: Array.from(el.querySelectorAll('a[href]')).map((a) => a.getAttribute('href') ?? ''),
           texte: `${(el as HTMLElement).innerText} ${Array.from(el.querySelectorAll('input')).map((i) => (i as HTMLInputElement).value).join(' ')}`,
         }));
-        expect(l.assistants.filter((a) => !vu.liens.includes(a.installation)).map((a) => a.cle), 'carte : un bouton par assistant, lien du Hub').toEqual([]);
+        // `claude` est porté par « Connecter Claude » (§5.24.2, parcours du Hub) : il n'a plus de bouton à lui dans la carte.
+        expect(l.assistants.filter((a) => a.cle !== 'claude' && !vu.liens.includes(a.installation)).map((a) => a.cle), 'carte : un bouton par assistant (hors Claude), lien du Hub').toEqual([]);
         expect([vu.texte.includes(l.url), vu.texte.includes(l.claudeCode)], 'carte : adresse MCP et commande Claude Code').toEqual([true, true]);
       }
       await p1.waitForTimeout(2_000);

@@ -1,10 +1,11 @@
 /**
  * POST /api/admin/tenants/app-access
  *
- * Active ou désactive une app GATED (twenty/CRM, analytics, cms, academy) pour un
- * tenant. Outil d'admin SaaS : Robert pilote l'accès aux services pas-encore-
- * grand-public, par tenant. Défaut OFF (sans activation explicite, la card
- * reste éteinte sur le dashboard).
+ * Active ou coupe une app réservée (twenty/CRM, analytics, cms, academy) pour un compte.
+ * Depuis le 29/11 (VER-279, Robert : « tout doit etre natif et ouvert completement ») CRM,
+ * Analytics et Academy sont OUVERTS à tout compte sans ligne (`lib/tenant-apps`) : `enabled:
+ * false` est la coupure, qui tient ; `enabled: true` crée l'espace tout de suite au lieu
+ * d'attendre la première ouverture. Le CMS, qui s'éteint, reste réservé (défaut fermé).
  *
  * Prospection + Notifuse ne sont PAS gérés ici (toujours grand public).
  *
@@ -30,6 +31,7 @@ import {
 import { lierAuHub } from '@/lib/apps/lier-hub';
 import { provisionnerAnalytics } from '@/lib/analytics/provision';
 import { ensureAcademyWorkspace } from '@/lib/academy/provision';
+import { ESPACE_APPS, ensureAppWorkspace } from '@/lib/apps/espace-app';
 import { ensureCrmWorkspace } from '@/lib/crm/provision';
 import { choisirPlanInitial, setAppPlan } from '@/lib/plans/app-plan';
 
@@ -76,7 +78,7 @@ export async function POST(request: NextRequest) {
   // pas d'activation sans espace.
   let crmWorkspaceId: string | undefined;
   let academyWorkspaceId: string | undefined;
-  const espaceApp = parsed.data.app === 'twenty' ? 'crm' : parsed.data.app === 'academy' ? 'academy' : null;
+  const espaceApp = parsed.data.app === 'twenty' ? 'crm' : parsed.data.app === 'academy' ? 'academy' : parsed.data.app === 'builder' ? 'builder' : null;
   if (espaceApp && parsed.data.enabled) {
     if (!user.emailVerified) {
       return NextResponse.json(
@@ -87,7 +89,11 @@ export async function POST(request: NextRequest) {
     const qui = { hubUserId: user.supabaseUserId, email, name: user.name };
     const actorOpts = { actorEmail: resolveActor(request.headers, authResult.sessionEmail) };
     const provision =
-      espaceApp === 'crm' ? await ensureCrmWorkspace(prisma, qui, actorOpts) : await ensureAcademyWorkspace(prisma, qui, actorOpts);
+      espaceApp === 'crm'
+        ? await ensureCrmWorkspace(prisma, qui, actorOpts)
+        : espaceApp === 'builder'
+          ? await ensureAppWorkspace(ESPACE_APPS.builder, prisma, qui, actorOpts)
+          : await ensureAcademyWorkspace(prisma, qui, actorOpts);
     if (!provision.ok) {
       console.warn(JSON.stringify({ tag: '[app-access]', level: 'warn', app: espaceApp, hub_user_id: user.supabaseUserId, error: String(provision.error).slice(0, 120) }));
       return NextResponse.json(
@@ -96,7 +102,7 @@ export async function POST(request: NextRequest) {
       );
     }
     if (espaceApp === 'crm') crmWorkspaceId = provision.workspaceId;
-    else academyWorkspaceId = provision.workspaceId;
+    else if (espaceApp === 'academy') academyWorkspaceId = provision.workspaceId;
   }
 
   const result = await setTenantAppEnabled(prisma, {

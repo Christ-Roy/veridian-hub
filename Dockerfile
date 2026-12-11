@@ -9,7 +9,7 @@ RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
 # Copy package files + Prisma schema (needed by postinstall → prisma generate)
-COPY package.json pnpm-lock.yaml* ./
+COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
 COPY prisma ./prisma
 
 # Install pnpm and dependencies
@@ -145,6 +145,12 @@ RUN apk add --no-cache coreutils && \
     cp /usr/local/bin/node /opt/programme/prison/node && \
     for l in $(ldd /usr/local/bin/node | grep -o '/[^ ]*' | sort -u); do mkdir -p "/opt/programme/prison$(dirname "$l")" && cp -L "$l" "/opt/programme/prison$l"; done && \
     rm -rf /root/.npm && chmod -R a+rX,a-w /opt/programme
+# Fournisseur OpenID Connect du Hub (oidc/, docs/OIDC-FOURNISSEUR.md) : même image, autre point d'entrée (tâche hub-oidc du
+# groupe stack). Dépendances figées par oidc/package-lock.json (npm ci, aucun script d'installation), préfixe isolé comme
+# /opt/programme ; ses sources arrivent plus bas, avec le code qui change souvent.
+COPY oidc/package.json oidc/package-lock.json /opt/oidc/
+RUN cd /opt/oidc && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && rm -rf /root/.npm && \
+    node --input-type=module -e "await import('oidc-provider'); await import('pg')"
 
 # Copy built application from builder
 COPY --chown=nextjs:nodejs --from=builder /app/public ./public
@@ -174,14 +180,18 @@ RUN echo '{"type":"module","overrides":{"deepmerge-ts":"8.0.1","effect":"3.22.5"
     cp -rp /tmp/node_modules/* /app/node_modules/ && \
     rm -rf /tmp/node_modules /tmp/package.json /root/.npm
 
-# Le code de l'atelier et du mode programme : petit, il change souvent.
-COPY atelier/regles.mjs atelier/serveur.mjs atelier/proxy.mjs /opt/atelier/
+# Le code de l'atelier et du mode programme : petit, il change souvent. Tous les modules de l'atelier (30/11 : outils-app.mjs
+# oublié dans une liste à la main, les deux ateliers fixes plantaient au démarrage ; garde contrat/atelier-image).
+COPY atelier/*.mjs /opt/atelier/
 
 COPY --chmod=0444 programme/executeur.mjs /opt/programme/prison/app/executeur.mjs
 COPY --chmod=0444 programme/superviseur.mjs programme/passerelle.mjs /opt/programme/
 # La prison démarre pour de vrai, sous un uid réservé, environnement vide.
 RUN printf '%s\n' '{"t":"programme","code":"return 6*7","reprise":null}' | (cat; sleep 5) | \
       env -i /opt/programme/chroot --userspec=20001:20001 --groups= /opt/programme/prison /node /app/executeur.mjs | grep -q '"valeur":42'
+# hub-oidc : les sources seules (pas les tests), puis chargement réel de tous ses modules (oidc-provider compris).
+COPY oidc/*.mjs /opt/oidc/
+RUN chmod -R a+rX,a-w /opt/oidc && node --input-type=module -e "await import('/opt/oidc/serveur.mjs')"
 
 # npm et corepack ne servent qu'à fabriquer les deux ensembles de dépendances
 # ci-dessus. Le runtime lance directement node et le CLI Prisma. Les retirer de
@@ -249,7 +259,7 @@ RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
 
 # Copy package files and install dependencies in the image
 # This avoids reinstalling everything on every container start
-COPY package.json pnpm-lock.yaml* ./
+COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 # Set development environment

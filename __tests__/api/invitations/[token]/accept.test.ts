@@ -10,7 +10,7 @@
  *   - 403 email_mismatch sans allow_email_mismatch
  *   - 200 happy path quand downstream='completed' (Phase 4b)
  *   - 202 quand downstream='pending' (endpoint downstream absent / 5xx)
- *   - 502 quand downstream='error' (workspace suspended côté app)
+ *   - 503 quand downstream='error' (workspace suspended côté app)
  *   - 200/202 avec email_mismatch quand allow_email_mismatch=true
  *   - 429 rate-limit
  *   - 400 invalid JSON
@@ -394,7 +394,7 @@ describe('POST /api/invitations/[token]/accept', () => {
     );
   });
 
-  it('returns 502 + error code when downstream returns business error', async () => {
+  it('returns 503 + error code when downstream returns business error', async () => {
     attachStub = async () => ({
       status: 'error',
       httpStatus: 423,
@@ -402,7 +402,7 @@ describe('POST /api/invitations/[token]/accept', () => {
       reason: 'workspace suspended',
     });
     const res = await callRoute(validToken, makeReq());
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(503);
     const json = await res.json();
     expect(json.downstream_call).toBe('error');
     expect(json.error).toBe('workspace_suspended');
@@ -421,7 +421,7 @@ describe('POST /api/invitations/[token]/accept', () => {
   it('l\'app a refusé : personne n\'est joint au Hub', async () => {
     jonctions.length = 0;
     attachStub = async () => ({ status: 'error', errorCode: 'workspace_suspended', httpStatus: 423, reason: 'x' });
-    expect((await callRoute(validToken, makeReq())).status).toBe(502);
+    expect((await callRoute(validToken, makeReq())).status).toBe(503);
     expect(jonctions).toEqual([]);
     expect(auditLogs[0].payload.jonction).toBeNull();
   });

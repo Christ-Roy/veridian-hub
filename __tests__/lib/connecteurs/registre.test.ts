@@ -10,8 +10,10 @@ it('CONNECTEURS : HTTPS, une clé à soi, jamais le nom d\'une de nos apps ni un
   expect(CONNECTEURS.filter((c) => ['hub', 'notifuse', 'prospection', 'analytics', 'twenty', 'crm', 'academy', 'cms', 'stripe', 'paypal'].includes(c.cle))).toEqual([]);
 });
 it('connecteur : une clé connue, rien d\'autre', () => expect([connecteur('notion')?.nom, connecteur('autre'), connecteur(undefined), connecteur(['notion'])]).toEqual(['Notion', null, null, null]));
-it('connecteursOuverts : fermé par défaut, « 1 » ouvre à tous, « @id » à cette personne seulement (27/11)', () => {
-  expect([{}, { CONNECTEURS_OUVERTS: '0' }, { CONNECTEURS_OUVERTS: 'true' }, { CONNECTEURS_OUVERTS: '1' }].map((e) => connecteursOuverts('h1', e as never))).toEqual([false, false, false, true]);
+it('connecteursOuverts : OUVERT par défaut (29/11, VER-279), « 0 » ferme, « @id » à cette personne seulement, une faute de frappe ferme', () => {
+  expect([{}, { CONNECTEURS_OUVERTS: '' }, { CONNECTEURS_OUVERTS: '0' }, { CONNECTEURS_OUVERTS: 'true' }, { CONNECTEURS_OUVERTS: '1' }].map((e) => connecteursOuverts('h1', e as never))).toEqual([true, true, false, false, true]);
+  expect(connecteursOuverts(null, {} as never), 'ouvert à tous, même sans identité lue').toBe(true);
+  expect(connecteursOuverts(null, { CONNECTEURS_OUVERTS: '0' } as never)).toBe(false);
   const robert = { CONNECTEURS_OUVERTS: '@h1, @h2' } as never;
   expect([connecteursOuverts('h1', robert), connecteursOuverts('h2', robert), connecteursOuverts('h3', robert), connecteursOuverts(null, robert), connecteursOuverts(undefined, robert)]).toEqual([true, true, false, false, false]);
   expect(connecteursOuverts('h1', { CONNECTEURS_OUVERTS: 'h1' } as never), 'sans @ : rien').toBe(false);

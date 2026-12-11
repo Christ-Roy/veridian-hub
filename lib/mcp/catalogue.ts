@@ -14,7 +14,7 @@ import type { Provisionneur } from './provisionneurs';
 import { servicesDe, sessionExterne } from '@/lib/connecteurs/porte';
 import type { Deps as DepsConnecteur } from '@/lib/connecteurs/sortie';
 import { fermees, type DbObligation, type Fermee, type Preuve } from '@/lib/federation/obligation';
-import { appsParOrganisation } from '@/lib/tenant-apps/organisation';
+import { appsAccessibles } from '@/lib/tenant-apps/acces';
 
 export { viderCache } from './cache';
 
@@ -59,17 +59,9 @@ export type Deps = {
 export async function appsDe(db: Db, hubUserId: string, preuve: Preuve): Promise<AppInscrite[]> {
   const apps = await db.mcpApp.findMany({ where: { enabled: true }, orderBy: { appKey: 'asc' } });
   const besoinActivation = apps.filter((a) => a.acces !== 'tous').map((a) => a.appKey);
-  const actives = besoinActivation.length
-    ? new Set(
-        (
-          await db.tenantApp.findMany({
-            where: { userId: hubUserId, enabled: true, appKey: { in: besoinActivation } },
-            select: { appKey: true },
-          })
-        ).map((r) => r.appKey),
-      )
-    : new Set<string>();
-  for (const app of besoinActivation.length ? Array.from(await appsParOrganisation(db, hubUserId, undefined, (await fermees(db, hubUserId, preuve)).map((f) => f.tenantId))) : []) actives.add(app);
+  // Usage « action » (lib/tenant-apps/acces.ts, 30/11) : ouvert par défaut seulement là où une organisation VIVANTE de ce compte a son
+  // espace noté, jamais pour une organisation suspendue ou écartée par la preuve (cas 26) ; coupure explicite et apps réservées : fermées.
+  const actives = await appsAccessibles(db, hubUserId, besoinActivation, 'action', { sauf: besoinActivation.length ? (await fermees(db, hubUserId, preuve)).map((f) => f.tenantId) : [] });
   return apps
     .filter((a) => a.acces === 'tous' || actives.has(a.appKey))
     .map((a) => ({ appKey: a.appKey, label: a.label, mcpUrl: a.mcpUrl }));
@@ -118,6 +110,7 @@ export async function sessionPour(app: AppInscrite, qui: Appelant, deps: Deps = 
     scope: qui.scope,
     tenantId,
     orgRole: deps.orgRole,
+    tour: qui.tour,
   });
   const s = new SessionApp(app.mcpUrl, jeton, deps.fetchImpl, deps.session);
   await s.ouvrir();
@@ -216,19 +209,41 @@ function mots(t: string): string[] {
     .filter((m) => m.length > 1 && !VIDES.has(m));
 }
 
+/**
+ * Le besoin arrive souvent en français, les outils des apps (Twenty, Rybbit) sont nommés en anglais : « lister les sociétés » ne
+ * trouvait pas find_many_companies mais update_many_devis_liste (mesuré le 06/12 avec le compte de démonstration ChatGPT, cas 3 des
+ * relecteurs). Chaque mot français courant ajoute ses équivalents anglais ; le mot d'origine reste cherché.
+ */
+const SYNONYMES: Record<string, string[]> = {
+  lister: ['find', 'list'], liste: ['find', 'list'], listes: ['find', 'list'], voir: ['find', 'get'], afficher: ['find', 'get'],
+  lire: ['find', 'get'], trouver: ['find', 'search'], chercher: ['find', 'search'], rechercher: ['find', 'search'],
+  creer: ['create'], ajouter: ['create', 'add'], nouveau: ['create'], nouvelle: ['create'],
+  modifier: ['update'], changer: ['update'], mettre: ['update'], supprimer: ['delete'], effacer: ['delete'],
+  societe: ['company', 'companies'], societes: ['company', 'companies'], entreprise: ['company', 'companies'], entreprises: ['company', 'companies'],
+  contact: ['person', 'people'], contacts: ['person', 'people'], personne: ['person', 'people'], personnes: ['person', 'people'],
+  opportunite: ['opportunity', 'opportunities'], opportunites: ['opportunity', 'opportunities'], affaire: ['opportunity'], affaires: ['opportunity'],
+  tache: ['task', 'tasks'], taches: ['task', 'tasks'], visite: ['visit', 'pageview', 'sessions'], visites: ['visit', 'pageview', 'sessions'],
+  sites: ['site', 'sites'], statistiques: ['stats', 'overview'], evenement: ['event'], evenements: ['event', 'events'],
+};
+
+/** Chaque mot du besoin et ses équivalents forment un groupe, qui ne compte qu'une fois : « liste » ne pèse pas trois fois. */
+function groupes(q: string[]): string[][] {
+  return q.map((m) => [m, ...(SYNONYMES[m] ?? [])]);
+}
+
 /** Recherche par mots (nom pèse plus que description). Sans besoin : les premiers outils de chaque app. */
 export function chercher(outils: Outil[], besoin: string, app?: string, max = 10): Outil[] {
   const pool = app ? outils.filter((o) => o.app === app) : outils;
-  const q = mots(besoin);
+  const q = groupes(mots(besoin));
   if (q.length === 0) return pool.slice(0, max);
+  const racine = (m: string) => (m.length > 4 ? m.slice(0, m.length - 1) : m);
   const notes = pool.map((o) => {
     const nom = mots(o.nom.replace(/[._]/g, ' ')).join(' ');
     const desc = mots(o.description).join(' ');
     let n = 0;
-    for (const m of q) {
-      const racine = m.length > 4 ? m.slice(0, m.length - 1) : m;
-      if (nom.includes(racine)) n += 3;
-      if (desc.includes(racine)) n += 1;
+    for (const g of q) {
+      if (g.some((m) => nom.includes(racine(m)))) n += 3;
+      if (g.some((m) => desc.includes(racine(m)))) n += 1;
     }
     return { o, n };
   });

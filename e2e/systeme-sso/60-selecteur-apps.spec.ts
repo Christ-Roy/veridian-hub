@@ -1,9 +1,9 @@
 /**
  * Sélecteur d'apps de l'en-tête (27/11) : un client passe d'une app à l'autre sans repasser par le tableau de bord. Sur ce qui est servi, avec un
- * compte jetable prouvé : le bouton est là, il déplie le Hub puis les apps OUVERTES de ce compte (CRM, Mail, Prospection), Academy absente sans
- * activation ; chaque lien d'app passe par le rebond signé du Hub (`/login?next=`), jamais un jeton ; suivre celui du CRM mène DANS le CRM,
+ * compte jetable prouvé : le bouton est là, il déplie le Hub puis les apps OUVERTES de ce compte (CRM, Mail, Prospection, et Academy : tout est ouvert
+ * par défaut depuis la décision de Robert du 29/11, VER-279) ; chaque lien d'app passe par le rebond signé du Hub (`/login?next=`), jamais un jeton ; suivre celui du CRM mène DANS le CRM,
  * connecté, sans page de refus. Captures bureau et 375 px dans `.run/captures`.
- * Épreuve : `SSO_SABOTAGE=selecteur-academy` exige Academy dans le menu : le cas doit échouer.
+ * Épreuve : `SSO_SABOTAGE=selecteur-academy` exige l'ancienne règle (Academy absente sans activation) : le cas doit échouer.
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -32,9 +32,10 @@ cas(null, 'sélecteur d\'apps : les apps ouvertes, par le rebond, et le CRM atte
     await page.screenshot({ path: join(captures, 'selecteur-apps-bureau.png') });
     const liens = await menu.getByRole('link').evaluateAll((as) => as.map((a) => ({ texte: (a.textContent ?? '').trim(), href: a.getAttribute('href') ?? '' })));
     const noms = liens.map((l) => l.texte);
-    const voulues = ['Hub Veridian', 'CRM', 'Mail', 'Prospection', ...(process.env.SSO_SABOTAGE === 'selecteur-academy' ? ['Academy'] : [])];
+    const voulues = ['Hub Veridian', 'CRM', 'Mail', 'Prospection', 'Academy'];
     expect(voulues.filter((n) => !noms.some((t) => t.includes(n))), `menu lu : ${JSON.stringify(noms)}`).toEqual([]);
-    expect(noms.filter((t) => t.includes('Academy')), 'Academy sans activation').toEqual([]);
+    // Ancienne règle (Academy réservée), gardée comme épreuve : elle doit échouer sur ce qui est servi.
+    if (process.env.SSO_SABOTAGE === 'selecteur-academy') expect(noms.filter((t) => t.includes('Academy')), 'Academy sans activation (ancienne règle)').toEqual([]);
     const apps = liens.filter((l) => /CRM|Mail|Prospection/.test(l.texte));
     expect(apps.filter((l) => !l.href.startsWith('/login?next=') || /jeton|token|secret/i.test(l.href)).map((l) => l.texte), 'rebond signé, jamais un jeton').toEqual([]);
 

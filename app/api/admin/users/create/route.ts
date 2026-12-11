@@ -8,6 +8,11 @@
  * Validation : Zod sur le body.
  * Audit : row `audit_log` action='admin.user.create' actor=<resolved>.
  *
+ * VER-279 (Robert, 29/11) : un compte CRÉÉ ici est provisionné en `provisionne_max` (toutes les apps cochées, plan offert immunisé
+ * contre Stripe et l'essai), sans geste après. Règle : `lib/plans/provisionne.ts` ; geste : `lib/plans/provisionner.ts`.
+ * Un compte qui existait déjà n'est pas touché (la migration est `hub comptes provisionnes --migrer --sauf-stripe`). Un compte de
+ * batterie ne l'est que sur `provisionne: true` ; `provisionne: false` refuse explicitement.
+ *
  * Pattern d'usage type (skill agent IA) :
  *   curl -X POST https://app.veridian.site/api/admin/users/create \
  *     -H "x-admin-secret: $ADMIN_SECRET" \
@@ -21,6 +26,9 @@ import { prisma } from '@/lib/prisma';
 import { upsertHubUser } from '@/lib/admin/users';
 import { writeAuditLog, resolveActor } from '@/lib/admin/audit-log';
 import { authenticateAdmin } from '@/lib/admin/authenticate';
+import { buildNotifuseClient } from '@/lib/notifuse/admin-helpers';
+import { doitProvisionner, origineDe } from '@/lib/plans/provisionne';
+import { provisionnerCompteMax, type ResultatProvision } from '@/lib/plans/provisionner';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -40,6 +48,7 @@ const bodySchema = z.object({
     .optional(),
   supabaseUserId: z.string().uuid().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  provisionne: z.boolean().optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -55,8 +64,24 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const result = await upsertHubUser(prisma, parsed.data);
+  const { provisionne: demande, ...entree } = parsed.data;
+  const result = await upsertHubUser(prisma, entree);
   const actor = resolveActor(request.headers, authResult.sessionEmail);
+
+  // Seul un compte créé à l'instant est provisionné ; un échec se dit dans la réponse, le compte reste créé.
+  let provision: ResultatProvision | { erreur: string } | null = null;
+  if (result.created && doitProvisionner(result.email, demande)) {
+    const notifuse = buildNotifuseClient();
+    provision = await provisionnerCompteMax(
+      prisma,
+      { hubUserId: result.supabaseUserId, email: result.email, name: entree.name ?? null },
+      { origine: origineDe(request.headers), par: actor },
+      { notifuse: notifuse instanceof NextResponse ? null : notifuse },
+    ).catch((err: unknown) => {
+      console.error(JSON.stringify({ tag: '[provision][max]', level: 'error', hub_user_id: result.supabaseUserId, error: err instanceof Error ? err.message.slice(0, 160) : 'erreur' }));
+      return { erreur: 'provision_echouee' };
+    });
+  }
 
   await writeAuditLog(prisma, {
     action: 'admin.user.create',
@@ -67,6 +92,7 @@ export async function POST(request: NextRequest) {
       email: result.email,
       already_existed: result.alreadyExisted,
       metadata: parsed.data.metadata,
+      provisionne: provision && 'tenantId' in provision ? { plan: 'provisionne_max', origine: provision.origine, tenant_id: provision.tenantId } : provision,
     },
   });
 
@@ -76,5 +102,9 @@ export async function POST(request: NextRequest) {
     email: result.email,
     created: result.created,
     already_existed: result.alreadyExisted,
+    provisionne:
+      provision && 'tenantId' in provision
+        ? { plan: 'provisionne_max', origine: provision.origine, tenant_id: provision.tenantId, plans: provision.plans, apps: provision.apps }
+        : provision ?? { plan: null, raison: result.created ? 'refus_explicite_ou_compte_de_test' : 'compte_existant' },
   });
 }

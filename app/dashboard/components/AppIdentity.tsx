@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
  * Gradients multi-stops (comme le favicon) pour un rendu riche.
  */
 
-export type AppKey = 'mail' | 'prospection' | 'analytics' | 'crm' | 'cms' | 'academy';
+export type AppKey = 'mail' | 'prospection' | 'analytics' | 'crm' | 'cms' | 'academy' | 'builder';
 
 const REGISTRY: Record<AppKey, { name: string; gradient: string }> = {
   // Mail → violet Notifuse
@@ -45,6 +45,12 @@ const REGISTRY: Record<AppKey, { name: string; gradient: string }> = {
     name: 'Veridian Academy',
     gradient:
       'linear-gradient(135deg, oklch(0.78 0.15 75) 0%, oklch(0.64 0.15 65) 55%, oklch(0.50 0.13 55) 100%)',
+  },
+  // Veridian Builder → sarcelle
+  builder: {
+    name: 'Veridian Builder',
+    gradient:
+      'linear-gradient(135deg, oklch(0.80 0.13 170) 0%, oklch(0.66 0.13 175) 55%, oklch(0.50 0.11 180) 100%)',
   },
 };
 

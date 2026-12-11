@@ -71,8 +71,28 @@ jobs:
           # Fetch depth 0 pour que check-test-mapping puisse faire
           # `git diff origin/main...HEAD`. Sinon le diff renvoie tout.
           fetch-depth: 0
-          submodules: recursive  # shared/ submodule veridian-infra
-          token: ${{ secrets.CR_PAT }}  # PAT cross-repo (veridian-infra privé depuis 2026-07-10)
+      # shared/ = sous-module privé veridian-infra, lu par une clé de déploiement EN LECTURE SEULE (secret SHARED_DEPLOY_KEY,
+      # posé côté Actions ET côté Dependabot, 11/12/2026). Une PR Dependabot ne voit pas CR_PAT : son test tombait en 4 s
+      # (« Input required and not supplied: token ») et aucune mise à jour ne se fusionnait. Même chemin sur main et en PR.
+      - name: Sous-module shared (clé de déploiement, lecture seule)
+        env:
+          CLE: ${{ secrets.SHARED_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          [ -n "$CLE" ] || { echo "::error::SHARED_DEPLOY_KEY absent (secret Actions ou Dependabot du dépôt)"; exit 1; }
+          umask 077
+          k="$RUNNER_TEMP/cle-shared"; kh="$RUNNER_TEMP/github-hote"
+          printf '%s\n' "$CLE" > "$k"
+          # Clés d'hôte publiées par GitHub, lues en HTTPS (une clé écrite en dur ferait sonner check-no-secrets).
+          # Authentifié : en anonyme, la limite de débit partagée des runners rendait 403 (11/12).
+          for i in 1 2 3; do gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$kh" 2>/dev/null && [ -s "$kh" ] && break; sleep 5; done
+          [ -s "$kh" ] || { echo "::error::clés d'hôte GitHub illisibles"; exit 1; }
+          GIT_SSH_COMMAND="ssh -i $k -o IdentitiesOnly=yes -o UserKnownHostsFile=$kh -o StrictHostKeyChecking=yes" \
+            git -c url."git@github.com:Christ-Roy/veridian-infra".insteadOf=https://github.com/Christ-Roy/veridian-infra \
+            submodule update --init --recursive
+          rm -f "$k" "$kh"
+          test -f shared/shared/pricing/plans.ts || { echo "::error::sous-module shared vide"; exit 1; }
       - uses: pnpm/action-setup@v6
         with:
           version: 10
@@ -371,13 +391,25 @@ jobs:
       # healthy ; ce curl est une double-vérif via l'ingress public).
       - name: Smoke /api/health (retry 6x/10s)
         run: |
+          # Un 403 à corps vide est un blocage en amont : CrowdSec bannit 4 h des IP du réseau des runners (AS 8075,
+          # http-generic-401-bf, 29/11 : déploiement servi mais CI rouge). La mise en ligne se lit alors au bastion, qui fait foi.
+          bloque=0
           for i in $(seq 1 6); do
-            CODE=$(curl -sS -o /dev/null -w "%{http_code}" "$PROD_URL/api/health" || echo "000")
+            CORPS=$(curl -sS --max-time 10 -w '\n%{http_code}' "$PROD_URL/api/health" 2>/dev/null || printf '\n000')
+            CODE=$(printf '%s' "$CORPS" | tail -n1); TEXTE=$(printf '%s' "$CORPS" | sed '$d')
             echo "[$i/6] /api/health → $CODE"
             if [ "$CODE" = "200" ]; then exit 0; fi
-            [ "$i" = "6" ] && { echo "::error::Smoke /api/health failed"; exit 1; }
+            if [ "$CODE" = "403" ] && [ -z "$TEXTE" ]; then bloque=1; break; fi
             sleep 10
           done
+          if [ "$bloque" = 1 ]; then
+            echo "::warning::sonde publique bloquée en amont (403 vide, IP du runner bannie) : lecture du déploiement au bastion"
+            ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=20 \
+              "${{ secrets.NOMAD_BASTION_USER }}@${{ secrets.NOMAD_BASTION_HOST }}" "status prod" > /tmp/status.txt
+            bash scripts/ci/groupe-en-cause.sh < /tmp/status.txt | tee /tmp/verdict.txt
+            grep -q "NOUVELLE version servie" /tmp/verdict.txt && exit 0
+          fi
+          echo "::error::Smoke /api/health failed"; exit 1
 
       - name: Cleanup local runner
         if: always()
@@ -385,20 +417,22 @@ jobs:
 
   e2e-prod-smoke:
     needs: deploy-prod
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-24.04  # 07/11 : ubuntu-latest = 26.04, Playwright refuse d y installer chromium
+    # Jamais le code d'une PR de fork sur le parc (dépôt public, runbooks/GITHUB-ACTIONS-RUNNERS.md) : ce job ne tourne que sur main.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    # Nos runners : leurs 401 voulus (sondes de refus) ne font plus bannir l'IP par CrowdSec (30/11 : runner GitHub banni à
+    # 03:06:59Z par http-generic-401-bf, sonde suivante en 403) ; l'IP de sortie de rise est en liste blanche (infra).
+    runs-on: [self-hosted, veridian-jit]
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: recursive  # shared/ submodule veridian-infra
           token: ${{ secrets.CR_PAT }}  # PAT cross-repo (veridian-infra privé)
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10
+      # Nos runners n'ont pas Node préinstallé : setup-node AVANT pnpm/action-setup (spawn npm ENOENT au premier run, 30/11).
       - uses: actions/setup-node@v6
         with:
           node-version: 20
-          cache: 'pnpm'
+      # L'auto-installateur de pnpm/action-setup sort en 127 sur nos runners (30/11) : pnpm par npm, après setup-node.
+      - run: npm install -g pnpm@10
       - run: pnpm install --frozen-lockfile || pnpm install --no-frozen-lockfile
       - name: Install Playwright chromium
         # Sans --with-deps (VER-159) : l image du runner embarque deja les dependances systeme, et --with-deps exige sudo.

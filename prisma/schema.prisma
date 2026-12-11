@@ -516,6 +516,7 @@ model Tenant {
   @@index([status])
   @@index([deletedAt])
   @@index([notifusePlan], map: "tenants_notifuse_plan_idx")
+  fournisseurConnexions FournisseurConnexion[]
   @@map("tenants")
   @@schema("hub_app")
 }
@@ -774,6 +775,31 @@ model ConnexionExterne {
   @@schema("hub_app")
 }
 
+/// Connexion d'un espace client (tenant) à un fournisseur de données (Microsoft Graph) : refresh token chiffré, jeton d'accès mis en cache chiffré.
+/// Une seule connexion par tenant et fournisseur. Lue seulement par lib/fournisseurs (jamais rendue aux apps, seul le jeton d'accès court sort).
+model FournisseurConnexion {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  fournisseur    String
+  /// Identifiant stable du compte chez le fournisseur (oid Entra), et son adresse lisible.
+  compteId       String    @map("compte_id")
+  compte         String?
+  /// active | a_rebrancher (refus du renouvellement : la personne doit reconsentir)
+  etat           String    @default("active")
+  refreshChiffre String    @map("refresh_chiffre")
+  accesChiffre   String?   @map("acces_chiffre")
+  expireLe       DateTime? @map("expire_le") @db.Timestamptz(6)
+  scopes         String
+  creeLe         DateTime  @default(now()) @map("cree_le") @db.Timestamptz(6)
+  majLe          DateTime  @updatedAt @map("maj_le") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, fournisseur])
+  @@map("fournisseur_connexions")
+  @@schema("hub_app")
+}
+
 /// Outils annoncés par un service extérieur et non relus : relevés pour relecture, jamais servis (lib/connecteurs/outils.ts).
 model ConnecteurOutilVu {
   connecteur String
@@ -834,6 +860,26 @@ model OrganisationEmission {
 
   @@id([tenantId, app])
   @@map("organisation_emissions")
+  @@schema("hub_app")
+}
+
+/// Les outils d'une organisation hors Veridian (ERP, Stripe, webmail…) : son menu et son tableau de bord (lib/organisations/liens.ts).
+model OrganisationLien {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  nom         String
+  url         String
+  description String?
+  /// stripe | erp | mail | drive | agenda | site | autre
+  icone       String   @default("autre")
+  /// tous | admins
+  acces       String   @default("tous")
+  ordre       Int      @default(0)
+  posePar     String   @map("pose_par")
+  poseLe      DateTime @default(now()) @map("pose_le") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@map("organisation_liens")
   @@schema("hub_app")
 }
 
@@ -1413,5 +1459,46 @@ model IntegrationPause {
 
   @@id([tenantId, paire])
   @@map("integration_pauses")
+  @@schema("hub_app")
+}
+
+/// Stockage d'oidc-provider (tâche `hub-oidc`, docs/OIDC-FOURNISSEUR.md « Stockage », figé) : un modèle par `type`. Purgé par la tâche elle-même.
+model OidcPayload {
+  id         String
+  type       String
+  payload    Json
+  grantId    String?   @map("grant_id")
+  userCode   String?   @map("user_code")
+  uid        String?
+  accountId  String?   @map("account_id")
+  expiresAt  DateTime? @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([type, id])
+  @@index([grantId])
+  @@index([uid])
+  @@index([userCode])
+  @@index([accountId])
+  @@index([expiresAt])
+  @@map("oidc_payloads")
+  @@schema("hub_app")
+}
+
+/// Client OIDC du Hub, inscrit par l'admin seul (`hub oidc-client`). Secret chiffré au repos (lib/oidc/secrets-clients.ts), jamais relu en clair.
+model OidcClient {
+  clientId               String    @id @map("client_id")
+  secretChiffre          String    @map("secret_chiffre")
+  app                    String
+  redirectUris           String[]  @map("redirect_uris")
+  postLogoutRedirectUris String[]  @default([]) @map("post_logout_redirect_uris")
+  backchannelLogoutUri   String?   @map("backchannel_logout_uri")
+  actif                  Boolean   @default(true)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  secretTourneLe         DateTime? @map("secret_tourne_le") @db.Timestamptz(3)
+
+  @@index([app])
+  @@map("oidc_clients")
   @@schema("hub_app")
 }

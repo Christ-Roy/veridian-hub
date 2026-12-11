@@ -64,7 +64,7 @@ vi.mock('@/lib/prisma', () => ({
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
     profile: {
-      delete: vi.fn(async () => { throw new Error('not found'); }),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
     },
     auditLog: { create: auditCreateMock },
   },
@@ -194,7 +194,7 @@ describe('DELETE /api/admin/delete-tenant', () => {
     deprovisionMock.mockClear();
     const res = await DELETE(new (await import('next/server')).NextRequest('http://x/api/admin/delete-tenant', { method: 'DELETE', body: JSON.stringify({ email: 'dp@x.com', confirm: true }) }));
     const body = await res.json();
-    expect(deprovisionMock).toHaveBeenCalledWith({ email: 'dp@x.com', tenants: [expect.objectContaining({ id: 't-dp' })] });
+    expect(deprovisionMock).toHaveBeenCalledWith({ email: 'dp@x.com', hubUserId: 'uuid-dp', tenants: [expect.objectContaining({ id: 't-dp' })] });
     expect(body.apps).toEqual([expect.objectContaining({ app: 'prospection', ok: true })]);
     // Plus de suppression sans trace : identifiant du compte et issues par app, jamais l'adresse.
     const audit = (auditCreateMock.mock.calls.at(-1) as any)[0].data;

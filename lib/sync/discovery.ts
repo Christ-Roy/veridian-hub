@@ -64,6 +64,11 @@ const APP_ENV_MAPPING: Record<
     urlEnv: 'ACADEMY_API_URL',
     secretEnv: 'ACADEMY_HUB_API_SECRET',
   },
+  // Veridian Builder : même contrat que le CRM (jointure par `hub_user_id` non lue, HUB_USER_ID_APPS inchangé).
+  builder: {
+    urlEnv: 'BUILDER_API_URL',
+    secretEnv: 'BUILDER_HUB_API_SECRET',
+  },
 };
 
 export interface DiscoverOptions {
@@ -260,6 +265,7 @@ export async function discoverUserApps(
     analytics: { found: false },
     crm: { found: false },
     academy: { found: false },
+    builder: { found: false },
   };
 
   apps.forEach((app, i) => {

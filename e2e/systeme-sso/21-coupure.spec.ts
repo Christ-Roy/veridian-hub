@@ -99,7 +99,15 @@ cas(null, 'coupure : membre retiré et organisation suspendue refusés par la po
   // M a un compte chez Analytics, qui n'a pas de route de retrait (VER-260) : le retrait doit le DIRE, jamais « absent ». P n'en a pas : témoin.
   if (academy && process.env.SSO_SABOTAGE !== 'coupure-analytics') {
     noterRybbit(M.email);
-    rybbitCompte('creer', M.email);
+    // Depuis VER-279 (30/11), le compte de M naît RELIÉ au Hub à l'activation : le retrait le lit et dit « absent », à juste titre.
+    // Ce cas veut un compte SANS lien (celui que le Hub ne peut pas fermer) : le compte né relié est retiré, puis recréé sans lien.
+    try {
+      rybbitCompte('creer', M.email);
+    } catch (e) {
+      if (!/already exists/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      rybbitCompte('supprimer', M.email);
+      rybbitCompte('creer', M.email);
+    }
   }
 
   // Le propriétaire ne se retire pas.
@@ -139,7 +147,9 @@ cas(null, 'coupure : membre retiré et organisation suspendue refusés par la po
   }
   const coupeSusp = Date.now() - t1;
   expect(coupeSusp).toBeLessThan(120_000);
-  if (academy) expect((susp.apps as { app: string; etat: string }[]).find((a) => a.app === 'analytics')?.etat ?? 'absent', 'témoin : sans compte, Analytics est absent').toBe('absent');
+  // Depuis VER-279 (30/11), l'organisation Analytics de P naît à l'activation : elle est suspendue pour de vrai (puis reprise, plus bas),
+  // jamais dite « non fermée » ni « absente ». Le 25/11, P n'y avait pas de compte et le témoin attendait « absent ».
+  if (academy) expect((susp.apps as { app: string; etat: string }[]).find((a) => a.app === 'analytics')?.etat ?? 'absent', `Analytics suspend l'organisation née à l'activation : ${apps(susp)}`).toBe('suspendu');
   expect((await vue(jetonP)).espaces_suspendus?.map((e) => e.slug), 'mon_compte le dit').toEqual([slugP]);
   expect((await dansEspace(jetonM, slugM)).texte, 'un autre tenant n\'est pas touché').not.toContain('suspendu');
 

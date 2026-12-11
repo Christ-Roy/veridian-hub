@@ -5,6 +5,7 @@
 import type { PrismaClient } from '@prisma/client';
 
 import { ensureAcademyWorkspace } from '@/lib/academy/provision';
+import { ESPACE_APPS, ensureAppWorkspace } from '@/lib/apps/espace-app';
 import { provisionnerAnalytics } from '@/lib/analytics/provision';
 import { ensureCrmWorkspace } from '@/lib/crm/provision';
 import type { SyncApp } from '@/lib/sync/types';
@@ -38,6 +39,7 @@ export async function ouvrirApps(db: PrismaClient, tenantId: string, apps: reado
     prospection: async () => { const r = await provisionProspectionTenant(u.email, hubUserId); return { ok: r.success, error: r.error }; },
     crm: async () => (u.emailVerified ? await ensureCrmWorkspace(db, qui, { actorEmail: deps.acteur }) : { ok: false, attente: 'adresse à prouver : sa première connexion' }) as never,
     academy: async () => (u.emailVerified ? await ensureAcademyWorkspace(db, qui, { actorEmail: deps.acteur }) : { ok: false, attente: 'adresse à prouver : sa première connexion' }) as never,
+    builder: async () => (u.emailVerified ? await ensureAppWorkspace(ESPACE_APPS.builder, db, qui, { actorEmail: deps.acteur }) : { ok: false, attente: 'adresse à prouver : sa première connexion' }) as never,
     // Dès le provisionnement (parente 26/11) : Analytics crée la personne et son organisation, reliée ; route absente = attente nommée.
     analytics: async () => {
       if (!u.emailVerified) return { ok: false, attente: 'adresse à prouver : sa première connexion' };

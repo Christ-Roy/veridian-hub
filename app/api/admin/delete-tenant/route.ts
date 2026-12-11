@@ -5,6 +5,7 @@ import { retourConnecteur } from '@/lib/connecteurs/porte';
 import { oublierCompte } from '@/lib/tenants/membres';
 import { deprovisionnerCompte } from '@/lib/apps/deprovision';
 import { pushUserToApps } from '@/lib/identity/push-user';
+import { deconnecterOidc } from '@/lib/oidc/deconnexion';
 
 import { resolveActor, writeAuditLog } from '@/lib/admin/audit-log';
 import { authenticateAdmin } from '@/lib/admin/authenticate';
@@ -71,7 +72,7 @@ export async function DELETE(request: NextRequest) {
       select: { id: true, notifuseWorkspaceSlug: true, prospectionProvisionedAt: true, metadata: true },
     });
     idsTenants = tenants.map((t) => t.id);
-    apps = await deprovisionnerCompte({ email, tenants });
+    apps = await deprovisionnerCompte({ email, hubUserId: userUuid, tenants });
     for (const a of apps) actions.push(`${a.ok ? '✓' : '⚠️'} ${a.app} ${a.cible} : ${a.detail}`);
 
     if (tenants.length === 0) {
@@ -97,12 +98,9 @@ export async function DELETE(request: NextRequest) {
     if (subResult.count) actions.push(`Deleted ${subResult.count} subscription(s)`);
 
     // Delete profile if any
-    try {
-      await prisma.profile.delete({ where: { id: userUuid } });
-      actions.push('Deleted profile');
-    } catch {
-      /* profile not found — ignore */
-    }
+    // deleteMany : un profil absent n'est pas une erreur (delete levait, et Prisma journalisait une erreur à chaque suppression).
+    const profils = await prisma.profile.deleteMany({ where: { id: userUuid } }).catch(() => ({ count: 0 }));
+    if (profils.count) actions.push('Deleted profile');
   } else {
     actions.push('User has no supabaseUserId bridge — skipped tenant/sub/profile cleanup');
   }
@@ -123,7 +121,11 @@ export async function DELETE(request: NextRequest) {
     await prisma.user.delete({ where: { id: user.id } });
     actions.push('Deleted auth user');
     if (user.supabaseUserId) {
-      const propage = await pushUserToApps({ hubUserId: user.supabaseUserId, deleted: true });
+      const [propage, oidc] = await Promise.all([
+        pushUserToApps({ hubUserId: user.supabaseUserId, deleted: true }),
+        deconnecterOidc(user.supabaseUserId, 'compte_supprime'),
+      ]);
+      if (oidc === 'echec') actions.push('⚠️ OIDC : sessions non coupées chez hub-oidc (le compte supprimé ne rafraîchit plus aucun jeton : /compte rend connecte false)');
       if (propage.crm === 'held') actions.push('⚠️ CRM : retrait en attente (espace vivant ou illisible), sessions coupées ; à rejouer par `hub crm-retraits` après le correctif du CRM');
     }
   } catch (err) {

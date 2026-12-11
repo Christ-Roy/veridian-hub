@@ -1,0 +1,25 @@
+# Fusion automatique des PR Dependabot patch/mineures quand « Hub CI/CD » est verte (11/12/2026).
+# Dépôt PUBLIC : il appelle directement le workflow public Christ-Roy/fusion-dependabot (un workflow privé lui est
+# interdit). Le job ne lit aucun code de PR : gh seulement, sur le jeton éphémère du dépôt. Après fusion, la CI de main
+# est relancée à la main (workflow_dispatch) : elle construit, déploie et vérifie la version servie (/api/health).
+name: fusion-dependances
+on:
+  workflow_run:
+    workflows: ["Hub CI/CD"]
+    types: [completed]
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  checks: read
+  statuses: read
+jobs:
+  fusion:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    uses: Christ-Roy/fusion-dependabot/.github/workflows/fusion-dependances.yml@main
+    with:
+      ci_workflow: hub-ci.yml
+      # Runner GitHub (11/12, validé par la session infra) : la loi 7 n'interdit ubuntu-* que sur un dépôt PRIVÉ ; ce dépôt
+      # est public (minutes gratuites, aucun blocage de compte possible) et ce job n'exécute aucun code de PR, sans secret.
+      # Sur veridian-jit, les fusions attendaient plus d'une heure derrière la file pleine de ci-broker.
+      runs_on: '["ubuntu-latest"]'

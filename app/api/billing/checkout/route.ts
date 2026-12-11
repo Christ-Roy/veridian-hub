@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
     customerId = await resolveStripeCustomerId(userUuidValue, user.email);
   } catch (err) {
     console.error('[checkout] Customer resolution failed:', err);
-    return NextResponse.json({ error: 'stripe_customer_failed' }, { status: 502 });
+    return NextResponse.json({ error: 'stripe_customer_failed' }, { status: 503 });
   }
 
   // Build success/cancel URLs
@@ -150,7 +150,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (!session.url) {
-      return NextResponse.json({ error: 'stripe_session_no_url' }, { status: 502 });
+      return NextResponse.json({ error: 'stripe_session_no_url' }, { status: 503 });
     }
 
     return NextResponse.json({ url: session.url, session_id: session.id });
@@ -158,7 +158,7 @@ export async function POST(request: NextRequest) {
     console.error('[checkout] Stripe session creation failed:', err);
     return NextResponse.json(
       { error: 'stripe_session_failed', details: { message: err instanceof Error ? err.message : 'unknown' } },
-      { status: 502 },
+      { status: 503 },
     );
   }
 }

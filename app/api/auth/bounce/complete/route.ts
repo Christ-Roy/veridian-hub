@@ -42,8 +42,9 @@ import { fermees, preuveDeSession, tientApp, type Preuve } from '@/lib/federatio
 import { COOKIE_ACTIF, organisationActive } from '@/lib/tenants/actif';
 import { journaliserRefus, journaliserReussite } from '@/lib/auth/bounce-refus';
 import { ensureAcademyWorkspace } from '@/lib/academy/provision';
+import { ESPACE_APPS, ensureAppWorkspace } from '@/lib/apps/espace-app';
 import { ensureCrmWorkspace } from '@/lib/crm/provision';
-import { getEnabledGatedApps } from '@/lib/tenant-apps';
+import { appAccessible } from '@/lib/tenant-apps/acces';
 import { isEmailProvenInDb } from '@/lib/auth/email-proof-provider';
 import { getHubBaseUrl } from '@/lib/mail/oauth-cookies';
 import { empruntSigne, suiteEmprunt } from '@/lib/emprunt/journal';
@@ -175,10 +176,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       organisations: !enEmprunt && APPS_A_ROLE.includes(parsed.app as SyncApp) ? (await organisationsPourRebond(prisma, userUuid(user)).catch(() => [])).filter((o) => ouverte(o.hub_tenant_id)) : [],
       emprunt,
     };
-    // Academy est réservée : sans activation au Hub, aucun lien, même si l'app connaît encore le compte
-    // (activation retirée). Le refus passe par la page d'erreur, jamais muet.
+    // Academy : usage « action » (lib/tenant-apps/acces.ts, 30/11), l'espace pouvant naître à cette première entrée. Une coupure
+    // explicite refuse, même si l'app connaît encore le compte. Le refus passe par la page d'erreur, jamais muet.
     const academyActivee =
-      parsed.app === 'academy' && (await getEnabledGatedApps(prisma, userUuid(user))).has('academy');
+      parsed.app === 'academy' && (await appAccessible(prisma, userUuid(user), 'academy', 'action', { espace: 'peut_naitre', sauf: closes.map((f) => f.tenantId) }));
     if (parsed.app === 'academy' && !academyActivee) {
       throw new BounceError('user_not_in_app', 'academy: compte non activé au Hub');
     }
@@ -191,14 +192,16 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       // Le CRM est ouvert à tout compte prouvé, Academy à tout compte activé : à la première ouverture,
       // le Hub crée l'espace puis reprend.
       const premiere = err instanceof BounceError && err.code === 'user_not_in_app';
-      if (!premiere || enEmprunt || (parsed.app !== 'crm' && parsed.app !== 'academy')) throw err;
+      if (!premiere || enEmprunt || (parsed.app !== 'crm' && parsed.app !== 'academy' && parsed.app !== 'builder')) throw err;
       // Un salarié n'a pas d'espace à lui : pas ouvert à son organisation, c'est refusé et dit, jamais un espace vide créé à sa place.
       if (await membreSeul(prisma, userUuid(user))) throw err;
       const qui = { hubUserId: userUuid(user), email: user.email, name: user.name };
       const espace =
         parsed.app === 'crm'
           ? await ensureCrmWorkspace(prisma, qui, { actorEmail: 'premiere-ouverture' })
-          : await ensureAcademyWorkspace(prisma, qui, { actorEmail: 'premiere-ouverture' });
+          : parsed.app === 'builder'
+            ? await ensureAppWorkspace(ESPACE_APPS.builder, prisma, qui, { actorEmail: 'premiere-ouverture' })
+            : await ensureAcademyWorkspace(prisma, qui, { actorEmail: 'premiere-ouverture' });
       if (!espace.ok) throw err;
       ({ magicLinkUrl } = await issueMagicLinkForApp(demande));
       code = 'premiere_ouverture';

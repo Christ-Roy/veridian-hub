@@ -5,6 +5,7 @@ import { FreemiumBanner } from '@/components/dashboard/FreemiumBanner';
 import { MobileTopbar } from '@/components/dashboard/MobileTopbar';
 import { SelecteurApps } from './components/SelecteurApps';
 import { appsOuvertesDe } from '@/lib/apps/apps-ouvertes-de';
+import { outilsVisibles } from '@/lib/organisations/liens';
 import { BandeauEmprunt } from '@/components/emprunt/BandeauEmprunt';
 import { Suspense } from 'react';
 import { AuthTracker } from '@/components/analytics/auth-tracker';
@@ -125,6 +126,8 @@ export default async function DashboardLayout({
 
   // Le sélecteur d'apps de l'en-tête : les apps ouvertes, le même calcul que la page (`appsOuvertes`).
   const apps = await appsOuvertesDe(user);
+  // Les outils hors Veridian de ses organisations, à la suite : une lecture ratée ne casse jamais l'en-tête.
+  const outils = (await outilsVisibles(prisma, userUuid(user)).catch(() => [])).flatMap((o) => o.liens.map((l) => ({ id: l.id, nom: l.nom, href: l.url, icone: l.icone })));
 
   return (
     <SidebarProvider>
@@ -155,7 +158,7 @@ export default async function DashboardLayout({
           <MobileTopbar />
           {/* Sélecteur d'apps : passer d'une app à l'autre sans repasser par le tableau de bord. */}
           <div className="flex shrink-0 justify-end border-b bg-card/70 px-4 py-1.5">
-            <SelecteurApps apps={apps} />
+            <SelecteurApps apps={apps} outils={outils} />
           </div>
           {/* Bandeau trial — rendu seulement si la state machine a révélé le
               trial (phase 4+). En phases silencieuses trialBanner === null. */}

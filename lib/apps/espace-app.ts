@@ -5,7 +5,7 @@
  * Aucun mot de passe ni jeton de l'app n'est gardé ici : l'utilisateur entre ensuite par le rebond
  * `issue-magic-link`. Idempotent côté app : un second appel pour le même tenant répond `created: false`.
  *
- * Deux apps suivent ce contrat : le CRM (Twenty) et Academy. Une troisième s'ajoute à `ESPACE_APPS`,
+ * Trois apps suivent ce contrat : le CRM (Twenty), Academy et Veridian Builder. Une troisième s'ajoute à `ESPACE_APPS`,
  * pas en recopiant ce fichier.
  */
 import type { PrismaClient } from '@prisma/client';
@@ -16,10 +16,11 @@ import { abonnerParDefaut } from '@/lib/evenements/naissance';
 import { entetesSignature } from '@/lib/hmac/signature-hub';
 import { pushUserToApps } from '@/lib/identity/push-user';
 import { oublierUtilisateur } from '@/lib/mcp/cache';
-import { choisirPlanInitial, setAppPlan, type PlanApp } from '@/lib/plans/app-plan';
+import { choisirPlanInitial, clesPlanFreemium, readAppPlan, setAppPlan, type PlanApp } from '@/lib/plans/app-plan';
 import type { SyncApp } from '@/lib/sync/types';
 import { setTenantAppEnabled, type GatedAppKey } from '@/lib/tenant-apps';
 import { assurerTenantHub } from '@/lib/tenants/assurer';
+import { poserPlanALaNaissance, type AppAEspace } from '@/lib/plans/plan-naissance';
 import { fusionnerMetadata } from '@/lib/tenants/metadata-fusion';
 
 const PROVISION_PATH = '/api/tenants/provision';
@@ -38,6 +39,8 @@ export const ESPACE_APPS = {
   // Création d'un espace Twenty : 12 s au calme, plus de 2 min sur nœud chargé. Nom limité à 32.
   crm: { app: 'crm', appKey: 'twenty', nameMax: 32, timeoutMs: 240_000 },
   academy: { app: 'academy', appKey: 'academy', nameMax: 64, timeoutMs: 30_000 },
+  // Veridian Builder : même contrat que Academy (provision, update-plan, suppression). Inactif sans BUILDER_API_URL et BUILDER_HUB_API_SECRET.
+  builder: { app: 'builder', appKey: 'builder', nameMax: 64, timeoutMs: 30_000 },
 } as const satisfies Record<string, EspaceAppConfig>;
 
 export interface EspaceProvisionInput {
@@ -147,20 +150,26 @@ export async function ensureAppWorkspace(
     enabled: true,
     actorEmail: opts.actorEmail ?? null,
   });
+  // Compte provisionné : l'app a créé l'espace en free, son plan max part maintenant (VER-279, lib/plans/plan-naissance.ts).
+  await poserPlanALaNaissance(db, tenant, cfg.app as AppAEspace, { env: opts.env, fetchImpl: opts.fetchImpl });
   // Une organisation neuve dont Mail et le CRM sont ouverts : sa liaison par défaut. Jamais bloquant.
   if (cfg.app === 'crm') void abonnerParDefaut(db as unknown as Parameters<typeof abonnerParDefaut>[0], tenant.id);
   // La porte MCP ne doit pas garder « injoignable » pour un compte qui vient d'être créé.
   oublierUtilisateur(user.hubUserId, cfg.appKey);
-  // Aucun plan n'est inventé à la création (décision du 22/11) : l'app garde le `free` du
-  // provisionnement, sans `plan_source`, et Stripe peut le faire monter. Un `grant_manual` posé ici
-  // rendait ce free « offert », donc immunisé : le premier abonné restait en free, sans erreur.
-  // Un plan déjà choisi au Hub est repoussé avec sa propre source. Meilleur effort : un refus se lit
-  // dans reconcile, il ne bloque pas l'ouverture.
+  // Jamais un `grant_manual` free à la création (22/11) : il rendait ce free « offert », donc immunisé,
+  // et le premier abonné restait en free. Un plan déjà choisi au Hub (compte provisionné : son plan
+  // offert, VER-279) est repoussé avec sa propre source. Meilleur effort : un refus se lit dans
+  // reconcile, il ne bloque pas l'ouverture.
   // Le plan déjà posé se lit dans metadata tel qu'il était avant l'ouverture (l'écriture ci-dessus ne touche que la clé de l'app).
   const choisi = choisirPlanInitial(
     tenant.metadata && typeof tenant.metadata === 'object' && !Array.isArray(tenant.metadata) ? (tenant.metadata as Record<string, unknown>) : {},
     cfg.app,
   );
+  // Curieux (VER-279, 29/11) : aucun plan choisi, l'app a reçu `free` ci-dessus. Le Hub le note, source locale `freemium`, sans
+  // rien pousser : un plan n'est jamais « absent », et rien n'est immunisé contre Stripe.
+  if (!choisi && readAppPlan(tenant.metadata, cfg.app).plan === null) {
+    await fusionnerMetadata(db, tenant.id, clesPlanFreemium(cfg.app, opts.actorEmail ?? 'hub'));
+  }
   if (choisi) {
     const plan = await setAppPlan(
       db,

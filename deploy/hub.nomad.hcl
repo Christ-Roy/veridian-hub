@@ -125,6 +125,43 @@ job "hub" {
         to           = 3000
         host_network = "tailscale"
       }
+      # Fournisseur OIDC (tâche hub-oidc, docs/OIDC-FOURNISSEUR.md) : même réseau que http, joint par Traefik sous /oidc/.
+      port "oidc" {
+        to           = 3300
+        host_network = "tailscale"
+      }
+    }
+
+    # ---- hub-oidc : le Hub fournisseur OpenID Connect (VER-275), émetteur https://app.veridian.site/oidc ----
+    # Routeur à part, plus prioritaire que hubprod : seul /oidc/* va à hub-oidc, tout le reste reste à Next. `/oidc/` avec la
+    # barre finale : `/oidc-interne/…` (appel du Hub, réseau du groupe seulement) ne sort jamais par Traefik.
+    service {
+      name     = "hub-oidc"
+      provider = "nomad"
+      port     = "oidc"
+      tags = [
+        "traefik.enable=true",
+        "traefik.http.routers.huboidc.rule=Host(`app.veridian.site`) && PathPrefix(`/oidc/`)",
+        "traefik.http.routers.huboidc.priority=100",
+        "traefik.http.routers.huboidc.entrypoints=websecure",
+        "traefik.http.routers.huboidc.tls=true",
+        "traefik.http.routers.huboidc.tls.certresolver=letsencrypt",
+        "traefik.http.routers.huboidc.middlewares=hub-retry@nomad",
+        "traefik.http.services.hub-oidc.loadbalancer.healthcheck.path=/oidc/.well-known/openid-configuration",
+        "traefik.http.services.hub-oidc.loadbalancer.healthcheck.interval=2s",
+        "traefik.http.services.hub-oidc.loadbalancer.healthcheck.timeout=1s",
+      ]
+      check {
+        type     = "http"
+        path     = "/oidc/.well-known/openid-configuration"
+        interval = "15s"
+        timeout  = "5s"
+        task     = "hub-oidc"
+        check_restart {
+          limit = 4
+          grace = "60s"
+        }
+      }
     }
 
     service {
@@ -170,6 +207,15 @@ job "hub" {
       # Traefik relit le catalogue toutes les 15 s : l'allocation sortante sert encore pendant qu'il l'oublie.
       shutdown_delay = "30s"
       kill_timeout   = "30s"
+      # Atelier en libre-service (VER-278) : le Hub dispatche `hub-atelier` dans le namespace `ateliers` avec l'identité de CETTE tâche
+      # (politique hub-ateliers-dispatch de l'infra : dispatch-job, read-job, list-jobs dans ateliers seulement). Aucun jeton rangé.
+      identity {
+        env = true
+      }
+      env {
+        # Le tag servi, passé en Meta image_tag au dispatch d'un atelier : l'atelier tourne la même image que le Hub.
+        HUB_IMAGE_TAG = "${var.image_tag}"
+      }
       service {
         name     = "hub-selfheal"
         provider = "nomad"
@@ -297,18 +343,19 @@ DELEGATION_SOURCES=crm
 # Liaisons 0.5.0 chez lui), parcours vert en staging (cas 27). Ouvrir une autre organisation : le CRM d'abord. Depuis le 26/11, aussi les organisations
 # marquées de test (`@test`) : parcours Mail complet de la session Mail et recette de A à Z (cas 50) en prod, sans aucun client.
 DELEGATION_EVENEMENTS="notifuse>crm@359b76d5-bab7-4773-a889-cf4cf0248869,notifuse>crm#activite@359b76d5-bab7-4773-a889-cf4cf0248869,notifuse>crm@test,notifuse>crm#activite@test,analytics>crm#visite@359b76d5-bab7-4773-a889-cf4cf0248869,analytics>crm#visite@test"
-# Connexions extérieures (docs/CONNECTEURS.md) : ouvertes à Robert SEUL (27/11, son accord « bossez sans me solliciter »), le temps de relire les outils
-# de chaque service avec ses comptes. « 1 » ouvrira à tous, après relecture. Fermer : retirer la ligne, puis déployer.
-CONNECTEURS_OUVERTS=@53245ae1-6bf8-4ec6-870f-32d75b7c0281
+# Connexions extérieures (docs/CONNECTEURS.md) : ouvertes à tous depuis la décision de Robert du 29/11 (VER-279, « tout doit etre natif et ouvert
+# completement ») : sans `CONNECTEURS_OUVERTS`, elles sont ouvertes. Fermer en urgence : `CONNECTEURS_OUVERTS=0`, puis déployer.
 # Signature des appels du Hub vers les apps (lib/hmac/signature-hub.ts) : v2 (méthode, chemin, query, empreinte du corps, usage unique) pour
 # les apps listées, v1 ailleurs. N'ajouter une app qu'une fois sa vérification v2 servie et MESURÉE en prod (outil : v2 2xx, rejeu 401, autre
 # route 401, v1 2xx). Mail (bd3e66dc) et Academy (1e707d7) mesurés le 26/11. Analytics : v2 refusée en prod le 26/11, pas encore. Retour
 # arrière : retirer l'app, puis déployer.
-HMAC_V2_APPS=notifuse,academy,analytics,prospection,crm
+HMAC_V2_APPS=notifuse,academy,analytics,prospection,crm,builder
 # CSP (VER-265) : rapport = Report-Only (violations dans les journaux, [csp_violation]) ; appliquer = bloquante, après un parcours relu.
 CSP_MODE=appliquer
 # Adresses à qui le Hub n'écrit jamais (lib/email/send.ts) : la boîte perso de Robert pour le compte « Préprod CRM » (24/11).
 MAILS_BLOQUES_SHA256=ff9b9ff3e94543f4
+# Tâche hub-oidc sur le réseau du groupe (POST /oidc-interne/deconnecter, signé) : jamais par Traefik.
+OIDC_INTERNE_URL=http://127.0.0.1:3300
 {{ with nomadVar "nomad/jobs/hub" }}
 # Base du Hub : pg-saas (grappe Patroni, entree 172.26.64.1:15432, base hub, role hub). Migration du 09/11/2026 (plan §21).
 # DATABASE_URL composee depuis HUB_DATABASE_* (defauts = pg-saas) : une bascule change une cle, pas ce fichier.
@@ -337,6 +384,8 @@ VAULT_ENC_KEY={{ .VAULT_ENC_KEY }}
 # la TÂCHE hub : ni les ateliers ni le moteur des programmes ne peuvent la lire.
 {{ with nomadVar "nomad/jobs/hub/stack/hub" }}HUB_INVITATION_SECRET_NOTIFUSE={{ .HUB_INVITATION_SECRET_NOTIFUSE }}{{ end }}
 {{ with .ACADEMY_HUB_API_SECRET }}ACADEMY_HUB_API_SECRET={{ .Value }}{{ end }}
+{{ with .BUILDER_API_URL }}BUILDER_API_URL={{ .Value }}{{ end }}
+{{ with .BUILDER_HUB_API_SECRET }}BUILDER_HUB_API_SECRET={{ .Value }}{{ end }}
 {{ with .ATELIER_SECRET }}ATELIER_SECRET={{ .Value }}{{ end }}
 SESSION_HINT_SECRET={{ .SESSION_HINT_SECRET }}
 GOOGLE_OAUTH_CLIENT_ID={{ .GOOGLE_OAUTH_CLIENT_ID }}
@@ -349,6 +398,10 @@ GOOGLE_MAIL_CLIENT_ID={{ .GOOGLE_MAIL_CLIENT_ID }}
 GOOGLE_MAIL_CLIENT_SECRET={{ .GOOGLE_MAIL_CLIENT_SECRET }}
 {{ with .INTEG_GOOGLE_CLIENT_ID }}INTEG_GOOGLE_CLIENT_ID={{ .Value | toJSON }}{{ end }}
 {{ with .INTEG_GOOGLE_CLIENT_SECRET }}INTEG_GOOGLE_CLIENT_SECRET={{ .Value | toJSON }}{{ end }}
+{{ with .INTEG_MICROSOFT_CLIENT_ID }}INTEG_MICROSOFT_CLIENT_ID={{ .Value | toJSON }}{{ end }}
+{{ with .INTEG_MICROSOFT_CLIENT_SECRET }}INTEG_MICROSOFT_CLIENT_SECRET={{ .Value | toJSON }}{{ end }}
+{{ with .INTEG_INFOMANIAK_CLIENT_ID }}INTEG_INFOMANIAK_CLIENT_ID={{ .Value | toJSON }}{{ end }}
+{{ with .INTEG_INFOMANIAK_CLIENT_SECRET }}INTEG_INFOMANIAK_CLIENT_SECRET={{ .Value | toJSON }}{{ end }}
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY={{ .STRIPE_PUBLISHABLE_KEY_LIVE }}
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY_LIVE={{ .STRIPE_PUBLISHABLE_KEY_LIVE }}
 STRIPE_SECRET_KEY={{ .STRIPE_SECRET_KEY_LIVE }}
@@ -371,6 +424,9 @@ NEXT_PUBLIC_GTM_ID={{ .GTM_ID_APP_VERIDIAN }}
 {{/* Fournisseur « Veridian » du chat natif de Twenty : Variable partagée avec le CRM (infra, ACL lecture hub/crm). */}}
 {{ with nomadVar "veridian/ia-identite" }}IA_IDENTITE_SECRET={{ .secret }}
 IA_FOURNISSEUR_CLE={{ .cle_instance }}{{ end }}
+{{/* Même fournisseur, pour Veridian Builder (émetteur veridian-builder) : clés optionnelles de nomad/jobs/hub, absentes = refusé. */}}
+{{ with nomadVar "nomad/jobs/hub" }}{{ with .IA_FOURNISSEUR_CLE_BUILDER }}IA_FOURNISSEUR_CLE_BUILDER={{ .Value }}{{ end }}
+{{ with .IA_IDENTITE_SECRET_BUILDER }}IA_IDENTITE_SECRET_BUILDER={{ .Value }}{{ end }}{{ end }}
 EOH
       }
       # Ateliers par tenant (décision A) : « hub-atelier-<t8> http://adresse:port » par ligne, relu à chaque appel
@@ -392,6 +448,68 @@ EOH
         # Avant : 7000 Mio de plafond, une fuite du Hub pouvait avaler ovh-prod et tout ce qui y tourne.
         memory     = 320
         memory_max = 768
+      }
+    }
+
+    # ---- hub-oidc (oidc-provider, port 3300) : même image, autre point d'entrée. Les règles d'identité restent au Hub, qu'elle
+    # interroge sur http://127.0.0.1:3000 (réseau du groupe). Ni clé ni Variable nouvelle : tout dérive d'AUTH_SECRET et de
+    # MCP_SIGNING_JWK. Stockage : pg-saas, hub_app.oidc_payloads et oidc_clients, rendu exactement comme pour la tâche hub.
+    task "hub-oidc" {
+      driver         = "docker"
+      user           = "nextjs"
+      shutdown_delay = "30s"
+      kill_timeout   = "15s"
+      config {
+        image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag}"
+        init            = true
+        ports           = ["oidc"]
+        command         = "node"
+        args            = ["/opt/oidc/serveur.mjs"]
+        security_opt    = ["no-new-privileges:true"]
+        readonly_rootfs = true
+        cap_drop        = ["ALL"]
+        labels = {
+          "site.veridian.job"   = "${NOMAD_JOB_NAME}"
+          "site.veridian.group" = "${NOMAD_GROUP_NAME}"
+          "site.veridian.task"  = "${NOMAD_TASK_NAME}"
+          "site.veridian.node"  = "${node.unique.name}"
+          "site.veridian.tier"  = "saas-prod"
+          "site.veridian.app"   = "hub-oidc"
+        }
+      }
+      template {
+        destination = "secrets/oidc.env"
+        perms       = "600"
+        env         = true
+        data        = <<EOH
+NODE_ENV=production
+OIDC_PORT=3300
+OIDC_EMETTEUR=https://app.veridian.site/oidc
+OIDC_HUB_URL=http://127.0.0.1:3000
+OIDC_HUB_PUBLIC=https://app.veridian.site
+{{ with nomadVar "nomad/jobs/hub" }}
+{{ $dbMode := or .HUB_DATABASE_MODE.Value "pg-saas" }}
+{{ $dbUser := or .HUB_DATABASE_USER.Value "hub" }}
+{{ $dbHost := or .HUB_DATABASE_HOST.Value "172.26.64.1" }}
+{{ $dbPort := or .HUB_DATABASE_PORT.Value "15432" }}
+{{ $dbName := or .HUB_DATABASE_NAME.Value "hub" }}
+{{ $dbSchema := or .HUB_DATABASE_SCHEMA.Value "hub_app" }}
+HUB_DATABASE_MODE={{ $dbMode }}
+HUB_DATABASE_USER={{ $dbUser }}
+HUB_DATABASE_HOST={{ $dbHost }}
+HUB_DATABASE_PORT={{ $dbPort }}
+HUB_DATABASE_NAME={{ $dbName }}
+HUB_DATABASE_SCHEMA={{ $dbSchema }}
+DATABASE_URL=postgresql://{{ $dbUser }}:{{ .PG_SAAS_PASSWORD }}@{{ $dbHost }}:{{ $dbPort }}/{{ $dbName }}?schema={{ $dbSchema }}
+AUTH_SECRET={{ .HUB_AUTH_SECRET }}
+MCP_SIGNING_JWK={{ .MCP_SIGNING_JWK }}
+{{ end }}
+EOH
+      }
+      resources {
+        cpu        = 100
+        memory     = 96
+        memory_max = 256
       }
     }
   }
@@ -513,15 +631,17 @@ EOH
   # Fusible de capacité : un client par atelier (pas d'enfermement par processus sur nos nœuds, docs/MON-IA.md).
   ATELIER_CLIENTS_MAX=1
   ATELIER_HUB_URL_FICHIER=/local/hub-url
-  {{ with nomadVar "nomad/jobs/hub" }}{{ with .ATELIER_SECRET }}ATELIER_SECRET={{ .Value }}{{ end }}{{ end }}
+  # Clé de CET atelier, jamais le secret maître (chasse sécu, 30/11) : sha256("<maître>:<t8>"), comme cleAtelier (lib/ia/atelier.ts).
+  {{ with nomadVar "nomad/jobs/hub" }}{{ with .ATELIER_SECRET }}ATELIER_SECRET={{ printf "%s:%s" .Value "${group.value}" | sha256Hex }}{{ end }}{{ end }}
   EOH
         }
-        # Adresse interne du Hub, relue à chaque appel : un déploiement du Hub ne relance pas l'atelier. Pendant un
-        # bleu-vert, deux instances : une par ligne, l'atelier prend la première qui répond.
+        # Adresses du Hub, relues à chaque appel : l'adresse publique d'abord, puis les copies internes (une par ligne, la première
+        # qui répond sert). Depuis le filtre de sortie de la nuit du 29 au 30/11, les adresses internes ne répondaient plus et
+        # chaque outil de « Mon IA » rendait « hub injoignable » (Robert, Analytics, 30/11 ; dernier outil reçu la veille à 21:16).
         template {
           destination = "local/hub-url"
           change_mode = "noop"
-          data        = "{{ range nomadService \"hub\" }}http://{{ .Address }}:{{ .Port }}\n{{ end }}"
+          data        = "https://app.veridian.site\n{{ range nomadService \"hub\" }}http://{{ .Address }}:{{ .Port }}\n{{ end }}"
         }
         resources {
           cpu        = 300
@@ -564,12 +684,13 @@ EOH
       }
 
       # Sonde de sortie (ADR-033) : la sortie du réseau atelier perdue (règle CNI ou pare-feu), l'allocation échoue et
-      # Nomad la replace avec un réseau neuf. Pas de tâche planifiée. DNS sur les deux résolveurs autorisés, deux échecs
-      # consécutifs. Mêmes paramètres que les relais mail (éprouvés sur dragonair, plan/INFRA-CIBLE.md 4.1.6).
+      # Nomad la replace avec un réseau neuf. Pas de tâche planifiée. Deux noms de la liste blanche de sortie (30/11 : la liste
+      # blanche d'atelier-sortie répond NXDOMAIN à tout autre nom ; one.one.one.one tuait l'atelier de Robert), trois échecs
+      # consécutifs, trois relances (deux secondes de DNS perdues ne tuent plus l'atelier). Mêmes paramètres que les relais mail (éprouvés sur dragonair, plan/INFRA-CIBLE.md 4.1.6).
       task "hub-atelier-sonde-sortie" {
         driver = "docker"
         restart {
-          attempts = 1
+          attempts = 3
           interval = "10m"
           delay    = "5s"
           mode     = "fail"
@@ -577,7 +698,7 @@ EOH
         config {
           image        = "busybox:1.36.1@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662"
           command      = "sh"
-          args         = ["-c", "sleep 10; k=0; while :; do if timeout 3 nslookup -type=a one.one.one.one 1.1.1.1 >/dev/null 2>&1 || timeout 3 nslookup -type=a dns.quad9.net 9.9.9.9 >/dev/null 2>&1; then k=0; else k=$((k+1)); echo \"sortie KO ($k)\"; fi; [ $k -ge 2 ] && { echo 'sortie perdue : echec pour replanifier'; exit 1; }; sleep 5; done"]
+          args         = ["-c", "sleep 10; k=0; while :; do if timeout 3 nslookup -type=a api.anthropic.com 1.1.1.1 >/dev/null 2>&1 || timeout 3 nslookup -type=a app.veridian.site 9.9.9.9 >/dev/null 2>&1; then k=0; else k=$((k+1)); echo \"sortie KO ($k)\"; fi; [ $k -ge 3 ] && { echo 'sortie perdue : echec pour replanifier'; exit 1; }; sleep 5; done"]
           security_opt = ["no-new-privileges:true"]
           cap_drop     = ["ALL"]
           labels = {
@@ -717,7 +838,7 @@ EOH
       template {
         destination = "local/hub-url"
         change_mode = "noop"
-        data        = "{{ range nomadService \"hub\" }}http://{{ .Address }}:{{ .Port }}\n{{ end }}"
+        data        = "https://app.veridian.site\n{{ range nomadService \"hub\" }}http://{{ .Address }}:{{ .Port }}\n{{ end }}"
       }
       resources {
         cpu    = 50

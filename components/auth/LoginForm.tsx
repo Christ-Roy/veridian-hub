@@ -138,8 +138,9 @@ export function LoginForm({
         return;
       }
 
-      // Le rebond finit sur une autre origine : une navigation complète, pas le routeur.
-      if (bounceApp) {
+      // Le rebond finit sur une autre origine, et /oidc/* est servi par la tâche hub-oidc (pas une page Next) : une navigation
+      // complète, pas le routeur (VER-275 : le retour vers l'autorisation OIDC n'aboutissait pas par router.push).
+      if (bounceApp || callbackUrl.startsWith('/oidc/')) {
         window.location.assign(callbackUrl);
         return;
       }

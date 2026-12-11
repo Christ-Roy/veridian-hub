@@ -239,7 +239,7 @@ export async function POST(
         // L'invitation est consommée côté Hub mais l'UI doit avertir.
         redirect_url: fallbackRedirect,
       },
-      { status: 502 },
+      { status: 503 },
     );
   }
 

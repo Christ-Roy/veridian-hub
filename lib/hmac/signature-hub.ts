@@ -14,7 +14,7 @@
  * CHAQUE appel. Vide ou absente : v1 partout, octet pour octet comme avant. On n'allume une app que lorsque l'app sait
  * vérifier la v2.
  *
- * Clés d'app canoniques (celles de `SyncApp`) : `notifuse`, `prospection`, `analytics`, `crm`, `academy`, `cms`.
+ * Clés d'app canoniques (celles de `SyncApp`) : `notifuse`, `prospection`, `analytics`, `crm`, `academy`, `builder`, `cms`.
  * `twenty` est accepté comme alias de `crm`, dans l'appel comme dans la variable.
  */
 import { createHash, createHmac } from 'node:crypto';
