@@ -9,6 +9,8 @@ import { appAutorisee, clientDe, demarrer, ErreurFournisseur, jetonPour, ouvrirE
 import { verifierAppelSigne } from '@/lib/fournisseurs/appel-signe';
 import { FOURNISSEURS, porteesDe, retourAutorise, usagesPermis } from '@/lib/fournisseurs/registre';
 import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
+import { definirSecretsHub } from '@/lib/coffre/secrets';
+import { secretsAbsent } from '../coffre/secrets-memoire';
 
 const MS = FOURNISSEURS.microsoft;
 const PM = porteesDe(MS, ['mail'])!;
@@ -51,6 +53,7 @@ function fauxDb(opts: { tenantDeleted?: boolean; appActivee?: boolean } = {}) {
 const jetonOk = (extra: object = {}) => new Response(JSON.stringify({ access_token: 'acces-neuf', expires_in: 3600, refresh_token: 'refresh-neuf', id_token: idToken({ oid: 'oid-1', iss: 'https://login.microsoftonline.com/tid-1/v2.0', aud: 'app-client-id', email: 'compte@exemple.test' }), ...extra }), { status: 200 });
 
 beforeEach(() => {
+  definirSecretsHub(secretsAbsent);
   vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
 });
 

@@ -15,6 +15,8 @@ export const ORGANISATION_PLATEFORME = 'plateforme';
 export interface SecretsHub {
   lire(organisation: string, nom: string): Promise<string | null>;
   ecrire(organisation: string, nom: string, genre: string, valeur: string, app?: string | null): Promise<void>;
+  /** Retire un secret (nettoyage d'une version remplacée ou d'une connexion coupée). Absent : rien à faire. Facultatif : un double de test peut l'omettre. */
+  supprimer?(organisation: string, nom: string): Promise<void>;
 }
 
 /** Genres ouverts (décision C) : une forme, pas une liste. */
@@ -41,6 +43,11 @@ export function secretsHub(p: { clients: CoffreClients; jetons: PortsJeton }): S
         // Déjà la bonne valeur : rien à faire, c'est l'état voulu.
         if (!(e instanceof ErreurCoffre && e.raison === 'valeur_identique')) throw e;
       }
+    },
+    async supprimer(organisation, nom) {
+      const j = await jeton(organisation, ['coffre:lecture', 'coffre:ecriture']);
+      const existant = (await p.clients.lister(j)).find((m) => m.nom === nom);
+      if (existant) await p.clients.supprimer(j, existant.id);
     },
   };
 }

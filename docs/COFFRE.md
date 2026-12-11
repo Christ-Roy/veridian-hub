@@ -115,12 +115,20 @@ pg-saas). Ops le relève avec la requête indiquée, avant toute migration.
 |---|---|---|---|---|
 | `ia_branchements.cle_scellee` | `lib/ia/branchements.ts` | clé d'IA d'un client | à porter vers le Worker (genre `cle-ia`) | **non porté** |
 | `tenant_idp.secret_chiffre` | `lib/federation/idp.ts` | secret du fournisseur d'identité d'une organisation | à porter (genre `autre`) | **non porté** |
-| `connecteur_clients.secret_chiffre`, `gestion_chiffre` | `lib/connecteurs/oauth.ts` | notre client OAuth chez un service (Google, Microsoft, Infomaniak), et notre jeton de gestion | à porter ; Veridian est propriétaire, migré par prudence (CASA) | **non porté** |
-| `connexion_externe.acces_chiffre`, `refresh_chiffre`, `attente_chiffre` | `lib/connecteurs/coffre.ts` | jetons personnels Gmail, Microsoft, Infomaniak | à porter (CASA, priorité) | **non porté** |
-| `fournisseur_connexions.acces_chiffre`, `refresh_chiffre` | `lib/fournisseurs/connexion.ts` | jetons du tenant chez Microsoft, Google, Infomaniak (cœur de CASA) | à porter (CASA, priorité) | **non porté** |
+| `connecteur_clients.secret_chiffre`, `gestion_chiffre` | `lib/connecteurs/oauth.ts` | notre client OAuth chez un service, et notre jeton de gestion | **porté** (code + migrateur `scripts/coffre-migrer/connecteur_clients.ts`) : organisation `plateforme`, genre `client-connecteur`, noms `cc-<empreinte>-secret|gestion-<version>` | porté, repli `[coffre][legacy]`, migration non lancée |
+| `connexion_externe.acces_chiffre`, `refresh_chiffre`, `attente_chiffre` | `lib/connecteurs/coffre.ts` | jetons personnels Gmail, Microsoft, Infomaniak | **porté** (migrateur `connexion_externe.ts`) : organisation `plateforme` (une connexion est à une personne, sans espace), genre `jeton-fournisseur`, noms `cx-<empreinte>-jetons|attente-<version>` | porté, repli `[coffre][legacy]`, migration non lancée |
+| `fournisseur_connexions.acces_chiffre`, `refresh_chiffre` | `lib/fournisseurs/connexion.ts` | jetons du tenant chez Microsoft, Google, Infomaniak | **porté** (migrateur `fournisseur_connexions.ts`) : organisation = `tenantId`, genre `jeton-fournisseur`, nom `fx-<empreinte>-<version>` | porté, repli `[coffre][legacy]`, migration non lancée |
 | `evenement_abonnement.secret_chiffre` | `lib/evenements/abonnement.ts` | secret Standard Webhooks d'une source d'événements | à porter | **non porté** |
 | `oidc_clients.secret_chiffre` | `lib/oidc/secrets-clients.ts` | secrets des clients OIDC du Hub (nos apps) | **ne suit pas** (voir ci-dessous) | décision requise |
 | Cookies : flux OIDC, SAML, connecteurs, premier accès | `lib/federation/{oidc,saml,premiere}.ts`, `lib/connecteurs/oauth.ts` | état de flux de quelques minutes, **dans des cookies**, pas en base | aucune migration : ils ne sont pas dans le dump | à re-clé avant le retrait de `VAULT_ENC_KEY` |
+
+**Colonnes versionnées** (`lib/coffre/versions.ts`, pour les trois tables ci-dessus) : ces colonnes sont comparées avant d'écrire
+(`WHERE acces_chiffre = <lu>`). Elles ne portent donc plus le secret mais une marque `coffre:<version>`, et le Worker garde le secret
+sous `<nom>-<version>` (JSON). Chaque écriture crée une version neuve ; le perdant d'une course retire la sienne, le gagnant retire
+l'ancienne. La version `m0` est celle du migrateur. Lecture : marque, le Worker seul ; sinon Worker (`m0`) puis colonne chiffrée
+(`[coffre][legacy]`). Worker absent (`coffre_indisponible`) : écriture dans l'ancienne colonne chiffrée, comme avant. Toute autre
+erreur remonte. Doute : `SecretsHub.ecrire` liste tout le coffre de l'organisation à chaque nouveau nom, donc coûteux pour `plateforme`
+quand les connexions de personnes seront nombreuses.
 
 Requête de comptage pour ops (lecture seule) :
 

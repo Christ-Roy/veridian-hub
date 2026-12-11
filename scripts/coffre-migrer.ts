@@ -11,11 +11,17 @@
  */
 import { migrerTable, type RapportTable } from './coffre-migrer/moteur';
 import { evenementAbonnement } from './coffre-migrer/evenement_abonnement';
+import { fournisseurConnexions } from './coffre-migrer/fournisseur_connexions';
+import { connexionExterne } from './coffre-migrer/connexion_externe';
+import { connecteurClients } from './coffre-migrer/connecteur_clients';
 import { secretsHubParDefaut, type SecretsHub } from '@/lib/coffre/secrets';
 
 /** Une entrée par table : son nom et la façon de la migrer. Chaque table garde son type de ligne. */
 const REGISTRE: Array<{ table: string; migrer: (s: SecretsHub, o: { dryRun: boolean }) => Promise<RapportTable> }> = [
   { table: evenementAbonnement.table, migrer: (s, o) => migrerTable(evenementAbonnement, s, o) },
+  { table: fournisseurConnexions.table, migrer: (s, o) => migrerTable(fournisseurConnexions, s, o) },
+  { table: connexionExterne.table, migrer: (s, o) => migrerTable(connexionExterne, s, o) },
+  { table: connecteurClients.table, migrer: (s, o) => migrerTable(connecteurClients, s, o) },
 ];
 
 async function principal(argv: string[]): Promise<number> {

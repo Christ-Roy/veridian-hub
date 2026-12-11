@@ -4,9 +4,11 @@
  */
 import { fetchGarde } from '@/lib/federation/sortie';
 
+import type { SecretsHub } from '@/lib/coffre/secrets';
+
 import type { Connecteur } from './registre';
 
-export type Deps = { fetchImpl?: typeof fetchGarde; /** Épreuve : service jetable en clair. Jamais en service. */ enClair?: boolean; now?: number; delaiMs?: number; /** Épreuve : pas de l'attente d'un renouvellement mené ailleurs. */ attenteMs?: number };
+export type Deps = { fetchImpl?: typeof fetchGarde; /** Épreuve : service jetable en clair. Jamais en service. */ enClair?: boolean; now?: number; delaiMs?: number; /** Épreuve : pas de l'attente d'un renouvellement mené ailleurs. */ attenteMs?: number; /** Coffre des secrets (VER-284) : le Worker. Injectable pour les épreuves ; défaut `secretsHubCourant()`. */ secrets?: SecretsHub };
 
 export const OAUTH_MAX_OCTETS = 200_000;
 export const MCP_MAX_OCTETS = 1_000_000;

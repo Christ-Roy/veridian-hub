@@ -7,6 +7,8 @@ import * as oidc from 'openid-client';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 
+import { secretsHubCourant, ORGANISATION_PLATEFORME } from '@/lib/coffre/secrets';
+import { empreinte, oublier, ouvrir, sceller, type Emplacement } from '@/lib/coffre/versions';
 import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
 
 import { connecteur, type Connecteur } from './registre';
@@ -22,6 +24,28 @@ export const TRANSACTION_CONNECTEUR_S = 10 * 60;
 type Db = Pick<PrismaClient, 'connecteurClient'>;
 /** `compte` : le nom que le service donne au compte autorisé, quand il en donne un. Un texte à lui, montré, jamais cru. */
 export type Jetons = { acces: string; refresh: string | null; expireLe: Date | null; compte: string | null };
+
+/** Nos clients chez les services sont à Veridian, pas à un espace : organisation `plateforme` (décision B). Noms d'empreinte (VER-284). */
+export const TABLE_CLIENT = 'connecteur_clients';
+export const GENRE_CLIENT = 'client-connecteur';
+export const emplacementClient = (connecteurCle: string, retour: string, partie: 'secret' | 'gestion'): Emplacement => ({
+  table: TABLE_CLIENT,
+  organisation: ORGANISATION_PLATEFORME,
+  base: `cc-${empreinte(connecteurCle, retour)}-${partie}`,
+  genre: GENRE_CLIENT,
+});
+type LigneClient = { connecteur: string; retour: string; secretChiffre: string | null; gestionChiffre: string | null };
+/** Le secret de notre client chez le service : le Worker (marque), sinon l'ancienne colonne chiffrée. */
+export const secretClient = async (l: LigneClient, d: Deps = {}): Promise<string | undefined> => {
+  if (!l.secretChiffre) return undefined;
+  const x = await ouvrir<{ valeur: string }>(d.secrets ?? secretsHubCourant(), emplacementClient(l.connecteur, l.retour, 'secret'), l.secretChiffre, () => ({ valeur: dechiffrer(l.secretChiffre!) }));
+  return x?.valeur;
+};
+/** Jeton et adresse de gestion de notre inscription (RFC 7592). `null` : pas de jeton, ou illisible. */
+export const gestionClient = async (l: LigneClient, d: Deps = {}): Promise<{ jeton: string; adresse: string } | null> =>
+  l.gestionChiffre
+    ? ouvrir<{ jeton: string; adresse: string }>(d.secrets ?? secretsHubCourant(), emplacementClient(l.connecteur, l.retour, 'gestion'), l.gestionChiffre, () => JSON.parse(dechiffrer(l.gestionChiffre!)) as { jeton: string; adresse: string })
+    : null;
 
 const Transaction = z.object({ t: z.literal('connecteur'), cle: z.string(), userId: z.string(), state: z.string(), verifier: z.string(), exp: z.number() });
 export type TransactionConnecteur = z.infer<typeof Transaction>;
@@ -65,7 +89,7 @@ async function notreClient(db: Db, c: Connecteur, retour: string, d: Deps): Prom
     return id && secret ? decouvrir(c, id, secret, d) : null;
   }
   const l = await db.connecteurClient.findUnique({ where: { connecteur_retour: { connecteur: c.cle, retour } } });
-  return l ? decouvrir(c, l.clientId, l.secretChiffre ? dechiffrer(l.secretChiffre) : undefined, d) : null;
+  return l ? decouvrir(c, l.clientId, await secretClient(l, d), d) : null;
 }
 async function configuration(db: Db, c: Connecteur, retour: string, d: Deps): Promise<oidc.Configuration> {
   const conf = await notreClient(db, c, retour, d);
@@ -99,10 +123,19 @@ async function inscrire(db: Db, c: Connecteur, retour: string, d: Deps): Promise
     options(c, d),
   );
   const i = inscriptionDe(c, conf, d);
+  const secrets = d.secrets ?? secretsHubCourant();
+  let secretChiffre: string | null = null;
+  let gestionChiffre: string | null = null;
   try {
     tenir(poser(conf, c, d), c, d);
-    await db.connecteurClient.create({ data: { connecteur: c.cle, retour, clientId: i.clientId, secretChiffre: i.secret ? chiffrer(i.secret) : null, gestionChiffre: i.jeton ? chiffrer(JSON.stringify({ jeton: i.jeton, adresse: i.adresse })) : null } });
+    // Worker d'abord ; absent (`coffre_indisponible`), l'ancienne colonne chiffrée comme avant.
+    if (i.secret) secretChiffre = (await sceller(secrets, emplacementClient(c.cle, retour, 'secret'), { valeur: i.secret })) ?? chiffrer(i.secret);
+    if (i.jeton) gestionChiffre = (await sceller(secrets, emplacementClient(c.cle, retour, 'gestion'), { jeton: i.jeton, adresse: i.adresse })) ?? chiffrer(JSON.stringify({ jeton: i.jeton, adresse: i.adresse }));
+    await db.connecteurClient.create({ data: { connecteur: c.cle, retour, clientId: i.clientId, secretChiffre, gestionChiffre } });
   } catch (err) {
+    // Rien n'a de ligne : les versions posées au Worker n'ont plus de lien.
+    await oublier(secrets, emplacementClient(c.cle, retour, 'secret'), secretChiffre);
+    await oublier(secrets, emplacementClient(c.cle, retour, 'gestion'), gestionChiffre);
     // Non gardée (une autre version l'a inscrit avant nous, adresses changées) : la nôtre ne reste pas chez lui si on sait l'effacer.
     const efface = await effacerChez(c, i, d);
     console.error(JSON.stringify({ tag: '[connecteur]', level: 'error', msg: 'inscription non gardée', connecteur: c.cle, efface }));
@@ -144,8 +177,15 @@ export async function desinscrire(db: Db, c: Connecteur, retour: string, d: Deps
   const l = await db.connecteurClient.findUnique({ where: { connecteur_retour: { connecteur: c.cle, retour } } });
   if (!l) return 'absente';
   if (!l.gestionChiffre) return 'sans_jeton';
-  if (!(await effacerChez(c, JSON.parse(dechiffrer(l.gestionChiffre)) as { jeton: string; adresse: string }, d))) return 'echec';
-  await db.connecteurClient.deleteMany({ where: { connecteur: c.cle, retour, clientId: l.clientId } });
+  const gestion = await gestionClient(l, d);
+  if (!gestion || !(await effacerChez(c, gestion, d))) return 'echec';
+  const { count } = await db.connecteurClient.deleteMany({ where: { connecteur: c.cle, retour, clientId: l.clientId } });
+  // La ligne est partie : ses secrets aussi.
+  if (count) {
+    const secrets = d.secrets ?? secretsHubCourant();
+    await oublier(secrets, emplacementClient(c.cle, retour, 'secret'), l.secretChiffre);
+    await oublier(secrets, emplacementClient(c.cle, retour, 'gestion'), l.gestionChiffre);
+  }
   return 'effacee';
 }
 
