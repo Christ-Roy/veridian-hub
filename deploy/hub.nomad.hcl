@@ -20,6 +20,16 @@
 #
 # Base : grappe pg-saas (Patroni, plan nomad-veridian §21). L'ancienne base hub-db est purgée (09/11/2026).
 
+# Groupes sur rise (ateliers statiques, programme) : leur propre tag, que la CI ne passe PAS. Le 11/12, chaque déploiement du
+# Hub les recréait tous en même temps sur rise (même image), et celui de 22:51 a contribué à la perte du battement Nomad de
+# rise (démarrages bloqués en attente disque). Leur montée de version est un geste délibéré, un groupe à la fois, quand le
+# code de l'atelier ou du programme change : changer ce défaut, déployer, attendre qu'il soit sain avant le suivant.
+variable "image_tag_rise" {
+  type        = string
+  description = "Tag de l'image du Hub pour les groupes sur rise (ateliers statiques, programme). Jamais passé par la CI."
+  default     = "v0.5.322"
+}
+
 variable "image_tag" {
   type        = string
   description = "Tag de l'image ghcr.io/christ-roy/veridian-hub promue en prod (injecté par la CI)."
@@ -606,7 +616,7 @@ EOH
         driver = "docker"
         user   = "nextjs"
         config {
-          image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag}"
+          image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag_rise}"
           init            = true
           ports           = ["atelier"]
           command         = "node"
@@ -675,7 +685,7 @@ EOH
           sidecar = true
         }
         config {
-          image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag}"
+          image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag_rise}"
           init            = true
           command         = "node"
           args            = ["/opt/atelier/proxy.mjs"]
@@ -793,7 +803,7 @@ EOH
         sidecar = true
       }
       config {
-        image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag}"
+        image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag_rise}"
         init            = true
         command         = "node"
         args            = ["/opt/programme/superviseur.mjs"]
@@ -829,7 +839,7 @@ EOH
       driver = "docker"
       user   = "nextjs"
       config {
-        image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag}"
+        image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag_rise}"
         init            = true
         ports           = ["programme"]
         command         = "node"
