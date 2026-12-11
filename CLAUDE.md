@@ -76,7 +76,7 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
 Outil admin : `hub` (`hub doctor` d'abord : santé, secret, auth admin). Aucune de ces commandes n'affiche de secret.
 
 - **Un client ne peut plus se connecter** : `hub tenant <email>` (adresse prouvée ? apps liées ?), `hub audit --since <date>`.
-  Adresse non prouvée : aucun lien d'app, `hub invite <email>` renouvelle l'accès (`--no-email` : lien seul). Entrer chez lui : `/dashboard/admin/clients` ou `hub open <email>` (45). Admin partout : `hub admin-partout`.
+  Adresse non prouvée : `hub invite <email>` (`--no-email` : lien seul). Entrer chez lui : `hub open <email>` (45) ; `hub admin-partout`.
 - **Un rebond échoue** : `/auth/bounce/error?code=` dit pourquoi (`not_configured` : variable `<APP>_API_URL` ou
   `<APP>_HUB_API_SECRET` absente du job ; `unreachable` : l'app ; refus d'identité : voir « Rebond refusé »).
   `nomad-v logs hub` (tag `[bounce][refus]`). 3 rebonds rapides : anti-boucle, 30 s.
@@ -88,25 +88,25 @@ Outil admin : `hub` (`hub doctor` d'abord : santé, secret, auth admin). Aucune 
   ou `hub delete-tenant <email> --confirm` (irréversible, propage aux apps). Membre : `hub membre retirer` ; organisation :
   `hub suspension poser` (0 coupé et relu, 1 une app n'a pas suivi ; §5.19.3). Sessions : le client les coupe.
 - **Cookie volé suspecté** : le client « se déconnecte partout » (Hub et apps, apps en échec nommées) ; changer son mot de passe aussi.
-- **`AUTH_SECRET` à changer** : coupe TOUTES les sessions du Hub et les rebonds en cours ; ne coupe pas les sessions
-  déjà ouvertes dans les apps. Secret dans `nomad/jobs/hub` (écrire une clé : `nomad-v var hub fusionner nomad/jobs/hub`, JSON sur l'entrée standard). Y toucher en
-  prod par `nomad-v raw` (jeton de management) est SUSPENDU (24/11) sans l'accord de Robert. Puis `nomad-v run hub`.
+- **Clé de `nomad/jobs/hub`** : `nomad-v acl mint var-hub`, puis `nomad-v var hub fusionner nomad/jobs/hub` (JSON en entrée, `null` retire).
+  Gabarits en `noop` (11/12 : une écriture redémarrait les deux copies ensemble) : elle agit au déploiement ou par `scripts/redemarrer-roulant.sh`.
+- **Renouveler le secret d'une app** (`lib/hmac/secrets-entrants.ts`, Prospection le 11/12) : neuf en second chez l'app, neuf au Hub
+  (ancien gardé en `_SECOND` ou ancien nom), app au neuf, ancien retiré ; un redémarrage roulant à chaque pas.
+- **`AUTH_SECRET` à changer** : coupe TOUTES les sessions du Hub et les rebonds en cours, pas celles des apps. Par `nomad-v raw` : SUSPENDU (24/11).
 - **Restes de test** : `hub reconcile` (`testResidue.total`) et, par app, `scripts/orphelins-e2e.sh` (skill hub-admin).
   `delete-tenant` déprovisionne les apps (`lib/apps/deprovision.ts`). Cron : alerte au-dessus de `RESIDUE_SEUIL`.
 - **Batterie rouge** : `e2e/systeme-sso/.run/resultat.txt`. ÉCHOUE = vrai défaut ; NON ABOUTI = pas mesuré (Hub en déploiement, jeton
   Nomad, compte non créé). Un filtre : `bash scripts/test-systeme-sso.sh 08-`.
-- **Jeton Nomad 403** : `nomad-v` relit `~/credentials/nomad-bastion.env` ; `nomad-v acl status`. Jamais le jeton management.
+- **Jeton Nomad 403** : `nomad-v acl status`, `nomad-v acl mint var-hub` ; jamais le jeton management.
 
 ## Où travailler (18/11)
 
-Dossier principal, sur `main`, jamais en worktree ; `git fetch && git status -sb` sans écart avant de commencer.
-Dév : `dev -d <domaine> pnpm dev` · `pnpm test` (nice 19).
+Dossier principal, sur `main`, jamais en worktree, `git fetch && git status -sb` d'abord. Dév : `dev -d <domaine> pnpm dev`.
 
 ## Déploiement : la prod vient de `main`
 
-`staging` et `main` divergent ; `scripts/pousser-staging.sh` y porte `main` et refuse un conflit. `auto_revert` sur `stack` seul : CI rouge, lire « Groupe en cause ». La CI pose `deploy/hub.nomad.hcl` depuis `main`. La version servie
-se lit avec `nomad job inspect hub`, jamais dans le miroir `~/nomad-veridian/jobs/saas-prod/`.
-Un audit CVE ou un test rouge saute le déploiement sans bruit : lire `gh run view`, puis l'image.
+`scripts/pousser-staging.sh` porte `main` sur `staging` (refuse un conflit). La CI pose `deploy/hub.nomad.hcl` ; `auto_revert` sur `stack`.
+Version servie : `/api/health` ou `nomad job inspect hub`, jamais le miroir de nomad-veridian. CVE ou test rouge : pas de déploiement.
 
 ## Règles
 
@@ -117,19 +117,11 @@ Un audit CVE ou un test rouge saute le déploiement sans bruit : lire `gh run vi
 - Un tenant supprimé n'est jamais repris par une recherche par `userId` (`__tests__/contrat/tenant-supprime.test.ts`).
 - Le dépôt est **public**, ses logs Actions aussi : aucune adresse client dans une réponse de cron.
 
-- Les env vars **runtime** viennent du job Nomad (`deploy/hub.nomad.hcl`, secrets `nomad/jobs/hub`), jamais de build-args.
-- Stripe = source de vérité billing. Config dans `lib/stripe/`.
-- Couleurs : tokens OKLCH.
-- `/api/health` reste disponible (garde du déploiement et sonde de la CI).
+- Variables d'exécution : job Nomad (`nomad/jobs/hub`), jamais de build-args. Stripe = vérité du billing (`lib/stripe/`). Couleurs OKLCH.
+  `/api/health` reste disponible (garde du déploiement et sonde de la CI).
 
-## 💰 Pricing & trial
+## Pricing et CI
 
-**Source de vérité** : `docs/PRICING-VERIDIAN.md`, à lire avant de toucher au pricing, à l'essai, à Stripe ou aux limites.
-Générosité maximale : tout illimité, seules différences la durée Free 15 j et la marque blanche Business+.
-Jamais de limite visible. Stripe → Hub → apps, jamais Stripe → app.
-
-## CI/CD
-
-`hub-ci.yml` : test → audit → docker → trivy → deploy-prod (`main`) → e2e-prod-smoke → rollback. CVE de l'image servie : `secu`.
-Journaux : jeton de déploiement (`read-logs`) ou Loki (`obs search`). Redeploy `nomad-v run hub`.
-
+Pricing : lire `docs/PRICING-VERIDIAN.md` avant de toucher au pricing, à l'essai, à Stripe ou aux limites. Tout illimité (Free 15 j,
+marque blanche Business+), jamais de limite visible, Stripe → Hub → apps. CI `hub-ci.yml` : test → audit → docker → trivy → deploy-prod
+(`main`) → smoke → rollback ; Dependabot : patch et mineures fusionnés seuls si verts (`fusion-dependances.yml`). Journaux : `obs search`.

@@ -276,6 +276,9 @@ job "hub" {
       template {
         destination = "secrets/hub.env"
         perms       = "600"   # secret: lisible du seul proprietaire
+        # noop (11/12) : sans lui, toute écriture dans la Variable redémarrait les deux copies EN MÊME TEMPS (coupure mesurée à 18:02).
+        # Une clé posée s'applique au déploiement suivant, ou tout de suite par scripts/redemarrer-roulant.sh (une copie à la fois).
+        change_mode = "noop"
         env         = true
         data        = <<EOH
 NODE_ENV=production
@@ -487,6 +490,9 @@ EOH
       template {
         destination = "secrets/oidc.env"
         perms       = "600"
+        # noop (11/12) : sans lui, toute écriture dans la Variable redémarrait les deux copies EN MÊME TEMPS (coupure mesurée à 18:02).
+        # Une clé posée s'applique au déploiement suivant, ou tout de suite par scripts/redemarrer-roulant.sh (une copie à la fois).
+        change_mode = "noop"
         env         = true
         data        = <<EOH
 NODE_ENV=production
