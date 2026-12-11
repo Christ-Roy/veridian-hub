@@ -71,8 +71,24 @@ jobs:
           # Fetch depth 0 pour que check-test-mapping puisse faire
           # `git diff origin/main...HEAD`. Sinon le diff renvoie tout.
           fetch-depth: 0
-          submodules: recursive  # shared/ submodule veridian-infra
-          token: ${{ secrets.CR_PAT }}  # PAT cross-repo (veridian-infra privé depuis 2026-07-10)
+      # shared/ = sous-module privé veridian-infra, lu par une clé de déploiement EN LECTURE SEULE (secret SHARED_DEPLOY_KEY,
+      # posé côté Actions ET côté Dependabot, 11/12/2026). Une PR Dependabot ne voit pas CR_PAT : son test tombait en 4 s
+      # (« Input required and not supplied: token ») et aucune mise à jour ne se fusionnait. Même chemin sur main et en PR.
+      - name: Sous-module shared (clé de déploiement, lecture seule)
+        env:
+          CLE: ${{ secrets.SHARED_DEPLOY_KEY }}
+        run: |
+          set -eu
+          [ -n "$CLE" ] || { echo "::error::SHARED_DEPLOY_KEY absent (secret Actions ou Dependabot du dépôt)"; exit 1; }
+          umask 077
+          k="$RUNNER_TEMP/cle-shared"; kh="$RUNNER_TEMP/github-hote"
+          printf '%s\n' "$CLE" > "$k"
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$kh"
+          GIT_SSH_COMMAND="ssh -i $k -o IdentitiesOnly=yes -o UserKnownHostsFile=$kh -o StrictHostKeyChecking=yes" \
+            git -c url."git@github.com:Christ-Roy/veridian-infra".insteadOf=https://github.com/Christ-Roy/veridian-infra \
+            submodule update --init --recursive
+          rm -f "$k" "$kh"
+          test -f shared/shared/pricing/plans.ts || { echo "::error::sous-module shared vide"; exit 1; }
       - uses: pnpm/action-setup@v6
         with:
           version: 10

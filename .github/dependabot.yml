@@ -1,0 +1,32 @@
+# Mises à jour automatiques (Robert, 11/12/2026 : « le plus possible on veut des patch auto »).
+# Patch et mineures groupées, sécurité à part ; la fusion se fait seule quand « Hub CI/CD » est verte
+# (.github/workflows/fusion-dependances.yml, logique publique Christ-Roy/fusion-dependabot). Majeures : laissées à un agent.
+# Les PR visent main, la branche qui déploie ; staging suit par scripts/pousser-staging.sh.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: main
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
+    open-pull-requests-limit: 5
+    groups:
+      mineures-et-correctifs:
+        update-types: [minor, patch]
+      # Sans ce groupe, chaque vulnérabilité ouvre SA PR et SA CI (09/12/2026, AVSE : 9 PR, 62 jobs en file).
+      securite:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /
+    target-branch: main
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
+    groups:
+      images:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: main
+    schedule: { interval: monthly }
+    groups:
+      actions:
+        update-types: [minor, patch]
