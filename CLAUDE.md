@@ -90,6 +90,8 @@ Outil admin : `hub` (`hub doctor` d'abord : santé, secret, auth admin). Aucune 
 - **Cookie volé suspecté** : le client « se déconnecte partout » (Hub et apps, apps en échec nommées) ; changer son mot de passe aussi.
 - **Clé de `nomad/jobs/hub`** : `nomad-v acl mint var-hub`, puis `nomad-v var hub fusionner nomad/jobs/hub` (JSON en entrée, `null` retire).
   Gabarits en `noop` (11/12 : une écriture redémarrait les deux copies ensemble) : elle agit au déploiement ou par `scripts/redemarrer-roulant.sh`.
+- **Une app prend 401 ou 503 sur une route signée** : `[signe][refus]` dans les journaux (app, vérificateur, raison) ; au 10e en 15 min,
+  alerte `signature.refus_en_serie` (règle Grafana `vrd-hub-signature-refus-serie`, champs de `detail` figés). `lib/hmac/refus-signe.ts`.
 - **Renouveler le secret d'une app** (`lib/hmac/secrets-entrants.ts`, Prospection le 11/12) : neuf en second chez l'app, neuf au Hub
   (ancien gardé en `_SECOND` ou ancien nom), app au neuf, ancien retiré ; un redémarrage roulant à chaque pas.
 - **`AUTH_SECRET` à changer** : coupe TOUTES les sessions du Hub et les rebonds en cours, pas celles des apps. Par `nomad-v raw` : SUSPENDU (24/11).
