@@ -47,7 +47,7 @@ jobs:
       security-events: write
     steps:
       # Checkout pour récupérer .trivyignore si présent à la racine
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # Scan principal : bloquant
       - name: Run Trivy vulnerability scanner
