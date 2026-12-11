@@ -1,7 +1,10 @@
 /** Types du Worker coffre-clients. Minimaux, sans dépendance à @cloudflare/workers-types (le dépôt est typé à part). */
 
 export type Scope = 'coffre:lecture' | 'coffre:ecriture' | 'coffre:gestion';
-export type Sujet = 'personne' | 'service';
+/** `hub` : le Hub lui-même, pour ses propres secrets (jamais rendu à un tiers, voir docs/COFFRE.md). */
+export type Sujet = 'personne' | 'service' | 'hub';
+/** Organisation réservée aux secrets de la plateforme : seul un jeton `hub` peut la désigner. */
+export const ORGANISATION_PLATEFORME = 'plateforme';
 
 export type Jwk = { kty?: string; crv?: string; x?: string; y?: string; kid?: string; d?: string; [cle: string]: unknown };
 export type Jwks = { keys: Jwk[] };

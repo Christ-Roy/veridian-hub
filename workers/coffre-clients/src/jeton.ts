@@ -4,7 +4,7 @@
  * (rotation de MCP_SIGNING_JWK) invalide tout jeton qu'elle a signé, au plus après la durée de cache du JWKS.
  */
 import { octetsDepuisB64url, octetsDepuisTexte, texteDepuisOctets } from './base64';
-import type { Jwk, Jwks, Revendications, Scope } from './types';
+import { ORGANISATION_PLATEFORME, type Jwk, type Jwks, type Revendications, type Scope } from './types';
 
 export const AUDIENCE = 'coffre';
 /** Durée maximale d'un jeton, en secondes (`exp - iat`). */
@@ -70,14 +70,16 @@ export async function verifierJeton(jeton: string, o: OptionsJeton): Promise<Rev
   if (rev.exp <= o.maintenant) throw new JetonRefuse('expire');
   if (rev.iat > o.maintenant + DERIVE_S) throw new JetonRefuse('iat_futur');
   if (rev.exp - rev.iat > DUREE_MAX_S || rev.exp <= rev.iat) throw new JetonRefuse('duree');
-  if (typeof rev.veridian_org !== 'string' || !UUID.test(rev.veridian_org)) throw new JetonRefuse('organisation');
+  if (typeof rev.veridian_org !== 'string' || (!UUID.test(rev.veridian_org) && rev.veridian_org !== ORGANISATION_PLATEFORME)) throw new JetonRefuse('organisation');
   if (typeof rev.sub !== 'string' || rev.sub === '') throw new JetonRefuse('sujet');
   // Les deux formes existent : tableau (jetons du Hub pour le coffre) et chaîne séparée par espaces (RFC 8693, échange VER-283).
   const brutes: unknown = rev.scope;
   const portees: unknown[] = typeof brutes === 'string' ? brutes.split(' ').filter(Boolean) : Array.isArray(brutes) ? brutes : [];
   if (portees.length === 0 || !portees.every((x) => typeof x === 'string' && SCOPES.indexOf(x as Scope) >= 0)) throw new JetonRefuse('portee');
   rev.scope = portees as Scope[];
-  if (rev.veridian_sujet !== 'personne' && rev.veridian_sujet !== 'service') throw new JetonRefuse('type_sujet');
+  if (rev.veridian_sujet !== 'personne' && rev.veridian_sujet !== 'service' && rev.veridian_sujet !== 'hub') throw new JetonRefuse('type_sujet');
+  // La plateforme n'est désignable que par le Hub : une personne, une app ou un compte ne lit jamais ses secrets.
+  if (rev.veridian_org === ORGANISATION_PLATEFORME && rev.veridian_sujet !== 'hub') throw new JetonRefuse('organisation_reservee');
   if (rev.app !== undefined && (typeof rev.app !== 'string' || rev.app === '')) throw new JetonRefuse('app');
   return rev as Revendications;
 }

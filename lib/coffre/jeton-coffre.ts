@@ -32,10 +32,16 @@ export class ErreurJeton extends Error {
   }
 }
 
+/**
+ * `hub` : le Hub lui-même lit ou écrit un secret (A, VER-284). Émis UNIQUEMENT par du code serveur du Hub
+ * (jetonHubPour), jamais rendu par une route (contrat : __tests__/contrat/coffre-hub-jamais-rendu.test.ts).
+ * L'organisation peut être `plateforme` : aucun espace à vérifier, le Worker n'accepte ce jeton-là que pour elle.
+ */
 export type Demandeur =
   | { kind: 'ecran'; hubUserId: string; tenantId: string }
   | { kind: 'app'; app: string; tenantId: string }
-  | { kind: 'service'; compte: string; tenantId: string };
+  | { kind: 'service'; compte: string; tenantId: string }
+  | { kind: 'hub'; tenantId: string };
 
 /** Les portées qu'un compte de service a reçues de Veridian (VER-283). `null` : compte absent, retiré ou suspendu. */
 export interface ComptesService {
@@ -72,13 +78,17 @@ export function porteesEcran(role: RoleCoffre | null, demandes: readonly Portee[
 
 export async function emettreJetonCoffre(p: PortsJeton, d: Demandeur, demandes: readonly Portee[], env: NodeJS.ProcessEnv = process.env, maintenant = Date.now()): Promise<JetonEmis> {
   verifierPortees(demandes);
-  if (!(await p.espaces.tenantVivant(d.tenantId))) throw new ErreurJeton('espace_introuvable', 404);
+  if (d.kind !== 'hub' && !(await p.espaces.tenantVivant(d.tenantId))) throw new ErreurJeton('espace_introuvable', 404);
 
   let portees: Portee[];
-  let sujet: 'personne' | 'service';
+  let sujet: 'personne' | 'service' | 'hub';
   let sub: string;
   let app: string | undefined;
-  if (d.kind === 'ecran') {
+  if (d.kind === 'hub') {
+    portees = [...demandes];
+    sujet = 'hub';
+    sub = 'hub';
+  } else if (d.kind === 'ecran') {
     portees = porteesEcran(await p.espaces.role(d.tenantId, d.hubUserId), demandes);
     sujet = 'personne';
     sub = d.hubUserId;
@@ -120,4 +130,12 @@ export async function jetonServiceParEchange(
   const permises = await p.comptes.portees(a.tenantId, a.compte);
   if (!permises || a.portees.some((x) => permises.indexOf(x) < 0)) throw new ErreurJeton('compte_inactif', 403);
   return echangeur.echanger({ jetonSujet: a.jetonSujet, audience: AUDIENCE_COFFRE, portees: [...a.portees], tenantId: a.tenantId });
+}
+
+/**
+ * Jeton du Hub pour SES propres secrets (VER-284, décision A). Appelé par le code serveur (lib/coffre/secrets.ts),
+ * jamais par une route : la réponse d'une route ne doit jamais porter un jeton `hub`.
+ */
+export async function jetonHubPour(p: PortsJeton, tenantId: string, portees: readonly Portee[], env: NodeJS.ProcessEnv = process.env, maintenant = Date.now()): Promise<string> {
+  return (await emettreJetonCoffre(p, { kind: 'hub', tenantId }, portees, env, maintenant)).jeton;
 }

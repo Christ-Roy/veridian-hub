@@ -19,7 +19,8 @@ export type VueSecret = Meta;
 
 const NOM = /^[A-Za-zÀ-ÖØ-öø-ÿ0-9][A-Za-zÀ-ÖØ-öø-ÿ0-9 ._-]{1,79}$/;
 const APP = /^[a-z][a-z0-9-]{1,29}$/;
-export const GENRES = ['cle-ia', 'jeton-fournisseur', 'cle-api-app', 'autre'] as const;
+/** Genres ouverts (décision C, VER-284) : une forme validée par expression, comme au Worker. */
+export const GENRE_SECRET = /^[a-z][a-z0-9-]{1,39}$/;
 
 function valeurValide(v: string): string {
   const t = v.trim();
@@ -49,7 +50,7 @@ export async function poser(
 ): Promise<{ id: string; fin: string }> {
   const nom = e.nom.trim();
   if (!NOM.test(nom)) throw new ErreurCoffre('nom_invalide');
-  if (typeof e.genre !== 'string' || (GENRES as readonly string[]).indexOf(e.genre) < 0) throw new ErreurCoffre('genre_invalide');
+  if (typeof e.genre !== 'string' || !GENRE_SECRET.test(e.genre)) throw new ErreurCoffre('genre_invalide');
   const app = e.app ? e.app : null;
   if (app !== null && !APP.test(app)) throw new ErreurCoffre('app_invalide');
   const valeur = valeurValide(e.valeur);

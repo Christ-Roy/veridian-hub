@@ -17,7 +17,8 @@ import type { Deps, Env, Jwks, LigneSecret, MetaSecret, Revendications, Scope } 
 
 const NOM = /^[A-Za-zÀ-ÖØ-öø-ÿ0-9][A-Za-zÀ-ÖØ-öø-ÿ0-9 ._-]{1,79}$/;
 const APP = /^[a-z][a-z0-9-]{1,29}$/;
-const GENRES = ['cle-ia', 'jeton-fournisseur', 'cle-api-app', 'autre'];
+/** Genres ouverts : une forme validée par expression (minuscules, chiffres, tirets), pas une liste figée. */
+const GENRE = /^[a-z][a-z0-9-]{1,39}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const JWKS_DUREE_MS = 300_000;
 const JWKS_RELECTURE_MIN_MS = 30_000;
@@ -113,7 +114,7 @@ async function poser(req: Request, env: Env, deps: Deps): Promise<Response> {
   if (c instanceof Response) return c;
   const b = await corpsJson(req);
   if (!b || typeof b.nom !== 'string' || !NOM.test(b.nom)) return refus('nom_invalide', 400);
-  if (typeof b.genre !== 'string' || GENRES.indexOf(b.genre) < 0) return refus('genre_invalide', 400);
+  if (typeof b.genre !== 'string' || !GENRE.test(b.genre)) return refus('genre_invalide', 400);
   let app: string | null = null;
   if (b.app !== undefined && b.app !== null && b.app !== '') {
     if (typeof b.app !== 'string' || !APP.test(b.app)) return refus('app_invalide', 400);
