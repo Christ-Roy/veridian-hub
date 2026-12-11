@@ -10,7 +10,9 @@ import { getCurrentUser } from '@/lib/auth/get-user';
 import { connecteursOuverts } from '@/lib/connecteurs/registre';
 import { orgsProuvees, preuveDeSession } from '@/lib/federation/obligation';
 import { hubIssuer } from '@/lib/mcp/config';
+import { extractClientIp } from '@/lib/auth/rate-limit';
 import { decider } from '@/lib/mcp/device';
+import { attenteDecision } from '@/lib/mcp/device-limites';
 import { lireParams } from '@/lib/mcp/http';
 import { prisma } from '@/lib/prisma';
 
@@ -26,6 +28,10 @@ export async function POST(request: NextRequest) {
   const session = await auth();
   if (session?.user?.impersonated === true || session?.user?.federe === true) return NextResponse.json({ error: 'session_refusee' }, { status: 403 });
   if (!(await isEmailProvenForSession(user.id))) return page('?erreur=adresse_non_prouvee');
+
+  // Chaque saisie compte (40 bits de code) : par personne et par IP, avant de lire le code.
+  const attente = await attenteDecision({ hubUserId: user.supabaseUserId, ip: extractClientIp(request.headers) });
+  if (attente !== null) return page(`?erreur=trop_de_tentatives&attente=${attente}`);
 
   const p = await lireParams(request);
   const autoriser = p.decision === 'autoriser';

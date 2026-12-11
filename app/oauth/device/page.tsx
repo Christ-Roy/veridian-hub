@@ -82,7 +82,10 @@ export default async function DevicePage({ searchParams }: Props) {
   }
 
   const erreur = texte('erreur');
-  const aviso = erreur ? MESSAGES[erreur] ?? 'Une erreur est survenue. Relancez la connexion.' : undefined;
+  const attente = Math.max(1, Math.ceil(Number(texte('attente') ?? 600) / 60));
+  const aviso = erreur === 'trop_de_tentatives'
+    ? `Trop de tentatives. Patientez environ ${attente} minute${attente > 1 ? 's' : ''}, puis réessayez.`
+    : erreur ? MESSAGES[erreur] ?? 'Une erreur est survenue. Relancez la connexion.' : undefined;
   const code = codeBrut ? normaliserCodeUtilisateur(codeBrut) : null;
 
   if (!code) {

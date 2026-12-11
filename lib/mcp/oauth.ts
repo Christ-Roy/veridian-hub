@@ -228,6 +228,8 @@ export type Appelant = {
   preuve: Preuve;
   /** Question de l'utilisateur dont naît cet appel (atelier, 30/11) : portée aux apps dans le jeton (`initiative`, `tour`). */
   tour?: string;
+  /** Compte de service (VER-283, docs/CONTRAT-CLI.md §6) : jamais une personne. `hubUserId` vaut `service:<id>`, `email` est vide. */
+  service?: { compteId: string; tenantId: string | null; scopes: string[] };
 };
 
 /** La dernière utilisation n'est réécrite qu'au plus toutes les 5 min : une écriture par appel coûterait. */

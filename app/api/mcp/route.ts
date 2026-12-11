@@ -6,6 +6,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { mcpCallLimiter } from '@/lib/auth/rate-limit';
 import { CORS, resourceMetadataUrl } from '@/lib/mcp/config';
+import { appelantService } from '@/lib/mcp/comptes-service';
 import { verifierAcces } from '@/lib/mcp/oauth';
 import { traiter } from '@/lib/mcp/porte';
 import { prisma } from '@/lib/prisma';
@@ -32,7 +33,8 @@ export async function POST(request: NextRequest) {
   const auth = request.headers.get('authorization') ?? '';
   const brut = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   if (!brut) return nonAutorise('jeton absent');
-  const qui = await verifierAcces(prisma, brut);
+  // Un jeton `mcps_` est un compte de service (VER-283) : jamais une personne, borné à son organisation.
+  const qui = brut.startsWith('mcps_') ? await appelantService(prisma, brut) : await verifierAcces(prisma, brut);
   if (!qui) return nonAutorise('jeton invalide, expiré ou révoqué');
 
   const rate = (await mcpCallLimiter.enforce(qui.hubUserId));

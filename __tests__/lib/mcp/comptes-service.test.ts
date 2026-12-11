@@ -151,12 +151,20 @@ describe('échange pour une personne', () => {
   async function jetonPersonne() {
     await db.user.create({ data: { id: 'u1', supabaseUserId: HUB_USER, email: 'client@exemple.fr', name: 'Client', emailVerified: new Date() } });
     await db.oauthClient.create({ data: { clientId: 'mcpc_cli', name: 'CLI', redirectUris: [] } });
+    // Règle « action » : l'app est ouverte à ce compte dans son organisation (acces.ts, activation explicite).
+    await db.tenantApp.create({ data: { userId: HUB_USER, appKey: 'notifuse', enabled: true } });
     const brut = jetonAleatoire('mcpt');
     await db.oauthToken.create({
       data: { tokenHash: empreinte(brut), kind: 'access', familyId: randomUUID(), clientId: 'mcpc_cli', hubUserId: HUB_USER, scope: 'veridian', resource: mcpResource(), orgs: [ORG], expiresAt: new Date(Date.now() + 3600_000) },
     });
     return brut;
   }
+
+  it('personne : app non ouverte à ce compte dans ses organisations → invalid_target', async () => {
+    const brut = await jetonPersonne();
+    await db.tenantApp.create({ data: { userId: HUB_USER, appKey: 'crm', enabled: false } });
+    await expect(echangerPourApp(db as never, { subject_token: brut, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'crm' }, env)).rejects.toMatchObject({ code: 'invalid_target' });
+  });
 
   it('JWT personne : email, orgs prouvées, pas de rôle admin', async () => {
     const brut = await jetonPersonne();

@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 
 import { catalogue, chercher, sessionOuCreation, tousEspaces, type Catalogue, type Deps, type Espace, type Outil } from './catalogue';
+import { porteeOutil } from './comptes-service';
 import { roleOrg } from '@/lib/tenants/roles';
 import { PLANNED_APPS, readAppPlan, tenantHasApp } from '@/lib/plans/app-plan';
 
@@ -25,7 +26,7 @@ import { ACTION_DEBUT } from './programmes-lus';
 import { AUTORISER_MAX, CODE_MAX_CAR, DELAI_MS, executerProgramme, exigeAutorisation, ETAT_MAX_CAR, prendrePlace, presenter, REPONSE_MAX_OCTETS, type Contenu } from './programme';
 import { ouvrirMoteur, programmeConfigure } from './programme-moteur';
 
-export type DbPorte = Pick<PrismaClient, 'integrationPaire' | 'integrationDemande' | 'evenementAbonnement' | 'user' | 'mcpApp' | 'tenantApp' | 'tenant' | 'tenantTrial' | 'tenantMember' | 'organisation' | 'auditLog'> & DbObligation;
+export type DbPorte = Pick<PrismaClient, 'integrationPaire' | 'integrationDemande' | 'evenementAbonnement' | 'user' | 'mcpApp' | 'tenantApp' | 'tenant' | 'tenantTrial' | 'tenantMember' | 'organisation' | 'auditLog' | 'oauthServiceAccount'> & DbObligation;
 
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 
@@ -153,7 +154,8 @@ async function monCompte(db: DbPorte, qui: Appelant, apps: { appKey: string; lab
       ])
     : [[], []];
   return {
-    email: qui.email,
+    // Un compte de service n'a pas d'adresse : jamais présenté comme une personne.
+    ...(qui.service ? {} : { email: qui.email }),
     nom: qui.name,
     espaces: espaces.map((e) => {
       const t = tenants.find((x) => x.id === e.id);
@@ -398,6 +400,7 @@ const origine = (o: Outil) => (o.externe ? { origine: `${o.externe}, service ext
 
 async function appelerOutil(db: DbPorte, qui: Appelant, nom: string, args: Record<string, unknown>, deps: Deps): Promise<Contenu> {
   const arrivee = Date.now();
+  if (qui.service && nom === 'executer_programme') return texte("Un programme est réservé aux personnes. Rien n'a été fait.", true);
   const dirige = async () => (await tousEspaces(db, qui.hubUserId, qui.preuve)).vivants.some((e) => roleOrg(e.role) !== 'member');
   const outilsHub = [...OUTILS_HUB, HUB_LISTER, ...(args.nom === HUB_REGLER.nom || nom === 'chercher_outils' ? ((await dirige()) ? [HUB_REGLER] : []) : []), ...(programmeOffert(deps) ? [HUB_PROGRAMME] : [])];
   const cat = await catalogue(db, qui, outilsHub, deps);
@@ -428,6 +431,9 @@ async function appelerOutil(db: DbPorte, qui: Appelant, nom: string, args: Recor
       return texte(hs ? `L'app ${app} ne répond pas (${hs.raison}). Réessayer plus tard.` : `Outil inconnu : ${cible}. Utiliser chercher_outils.`, true);
     }
     if (reserveAuHub(o)) return texte(`${o.nom} : un utilisateur et son appartenance ne se changent qu'au Hub (app.veridian.site). Rien n'a été fait.`, true);
+    if (qui.service && !porteeOutil(qui.service.scopes, o.app, o.annotations?.readOnlyHint === true)) {
+      return texte(`${o.nom} : hors des portées de ce compte de service. Rien n'a été fait.`, true);
+    }
     if (o.nom === HUB_PROGRAMME.nom) {
       // L'espace se dit à côté ou dans les paramètres ; deux espaces différents ne se devinent pas.
       if (args.espace && params.espace && args.espace !== params.espace) return texte('Deux espaces différents : en choisir un seul.', true);

@@ -9,7 +9,8 @@ import type { PrismaClient } from '@prisma/client';
 
 import { SERVICE_TTL_S } from './config';
 import { empreinte, jetonAleatoire } from './crypto';
-import { OauthErreur } from './oauth';
+import { OauthErreur, type Appelant } from './oauth';
+import { PORTEE_SONDE } from './sonde';
 
 type Db = Pick<PrismaClient, 'oauthServiceAccount' | 'oauthServiceToken' | 'mcpApp' | 'auditLog'>;
 
@@ -20,7 +21,7 @@ const MAX_PORTEES = 50;
 /** Une portée par app, sous la forme `apps:lecture:<app>` ou `apps:ecriture:<app>`. Doublon ou forme inconnue : refus. */
 export function portesValides(brut: unknown): string[] | null {
   if (!Array.isArray(brut) || brut.length === 0 || brut.length > MAX_PORTEES) return null;
-  if (!brut.every((p) => typeof p === 'string' && PORTEE_APP.test(p))) return null;
+  if (!brut.every((p) => typeof p === 'string' && (PORTEE_APP.test(p) || p === PORTEE_SONDE))) return null;
   const uniques = Array.from(new Set(brut as string[]));
   return uniques.length === brut.length ? uniques : null;
 }
@@ -56,6 +57,11 @@ export async function creerCompte(
   const scopes = portesValides(p.scopes);
   if (!scopes) throw new OauthErreur('invalid_scope', 'portées : apps:lecture:<app> ou apps:ecriture:<app>, sans doublon');
   for (const s of scopes) {
+    // Sonde : plateforme seulement, et aucune app à vérifier (docs/CONTRAT-CLI.md, « Comptes de sonde »).
+    if (s === PORTEE_SONDE) {
+      if (p.tenantId !== null) throw new OauthErreur('invalid_scope', 'la portée sonde est réservée à un compte plateforme');
+      continue;
+    }
     const app = appDePortee(s)!;
     const reg = await db.mcpApp.findUnique({ where: { appKey: app } });
     if (!reg || !reg.enabled) throw new OauthErreur('invalid_scope', `application inconnue ou coupée : ${app}`);
@@ -131,6 +137,33 @@ export async function verifierJetonService(db: Db, brut: string): Promise<JetonS
   const compte = await db.oauthServiceAccount.findUnique({ where: { id: t.compteId } });
   if (!compte || compte.revokedAt) return null;
   return { compteId: compte.id, tenantId: compte.tenantId, clientId: compte.clientId, scopes: t.scope.split(' ').filter(Boolean), expiresAt: t.expiresAt };
+}
+
+/** Identifiant de sujet d'un compte de service dans la porte : jamais un UUID de personne. */
+export const idService = (compteId: string) => `service:${compteId}`;
+export const estService = (hubUserId: string) => hubUserId.startsWith('service:');
+export const compteDeService = (hubUserId: string) => hubUserId.slice('service:'.length);
+
+/** Une portée d'outil : lecture (`apps:lecture:<app>`) ou écriture (`apps:ecriture:<app>`). Un outil qui n'est pas en lecture seule exige l'écriture. */
+export function porteeOutil(scopes: string[], app: string, lectureSeule: boolean): boolean {
+  if (scopes.includes(`apps:ecriture:${app}`)) return true;
+  return lectureSeule && scopes.includes(`apps:lecture:${app}`);
+}
+
+/** `mcps_` → appelant de la porte, marqué service (aucun email, aucun sujet personne). */
+export async function appelantService(db: Db, brut: string): Promise<Appelant | null> {
+  const s = await verifierJetonService(db, brut);
+  if (!s) return null;
+  return {
+    hubUserId: idService(s.compteId),
+    clientId: s.clientId,
+    scope: s.scopes.join(' '),
+    email: '',
+    name: null,
+    userId: '',
+    preuve: { par: 'jeton', orgs: [] },
+    service: { compteId: s.compteId, tenantId: s.tenantId, scopes: s.scopes },
+  };
 }
 
 /** Journal sans secret, ni adresse : acteur, action, cible, détails non secrets. */

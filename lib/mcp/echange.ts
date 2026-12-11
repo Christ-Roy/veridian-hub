@@ -2,17 +2,15 @@
  * Jeton d'app par échange (RFC 8693, docs/CONTRAT-CLI.md §3 à §5). Le sujet : une personne (`mcpt_`) ou un compte de service (`mcps_`).
  * Le JWT est signé par la clé de la porte (`cleSignature`, lib/mcp/identite.ts) : pas de seconde clé. `aud` = la clé de l'app.
  */
-import { randomUUID } from 'node:crypto';
-
 import type { PrismaClient } from '@prisma/client';
-import { SignJWT } from 'jose';
 
 import { isPlatformAdminId } from '@/lib/admin/liste-admins';
+import { appAccessible } from '@/lib/tenant-apps/acces';
 
 import { porteesPour, verifierJetonService } from './comptes-service';
 import { ECHANGE_TTL_S, hubIssuer } from './config';
 import { empreinte } from './crypto';
-import { cleSignature } from './identite';
+import { cleSignature, signerJetonEchange } from './identite';
 import { OauthErreur, verifierAcces } from './oauth';
 
 type Db = Pick<PrismaClient, 'oauthToken' | 'oauthClient' | 'user' | 'mcpApp' | 'oauthServiceAccount' | 'oauthServiceToken' | 'auditLog'>;
@@ -22,43 +20,6 @@ export const TYPE_JETON_JWT = 'urn:ietf:params:oauth:token-type:jwt';
 
 /** Portées d'une personne sur une app : lecture et écriture, l'app décide ensuite selon son rôle. */
 export const portesPersonne = (app: string) => `apps:lecture:${app} apps:ecriture:${app}`;
-
-export async function signerJetonEchange(
-  c: {
-    audience: string;
-    sujet: string;
-    personne: { email: string; orgs: string[]; role?: 'admin_plateforme' } | null;
-    service: { compteId: string; tenantId: string | null } | null;
-    clientId: string;
-    scope: string;
-    ttlS: number;
-  },
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<string> {
-  const cle = await cleSignature(env);
-  if (!cle) throw new Error('MCP_SIGNING_JWK absente');
-  const claims: Record<string, unknown> = { scope: c.scope, client_id: c.clientId };
-  if (c.personne) {
-    claims.veridian_sujet = 'personne';
-    claims.email = c.personne.email;
-    claims.email_verified = true;
-    claims.orgs = c.personne.orgs;
-    if (c.personne.role) claims.veridian_role = c.personne.role;
-  } else if (c.service) {
-    claims.veridian_sujet = 'service';
-    claims.veridian_compte = c.service.compteId;
-    if (c.service.tenantId) claims.veridian_org = c.service.tenantId;
-  }
-  return new SignJWT(claims)
-    .setProtectedHeader({ alg: 'ES256', kid: cle.kid, typ: 'JWT' })
-    .setIssuer(hubIssuer(env))
-    .setAudience(c.audience)
-    .setSubject(c.sujet)
-    .setIssuedAt()
-    .setExpirationTime(`${c.ttlS}s`)
-    .setJti(randomUUID())
-    .sign(cle.privee);
-}
 
 /** Échange RFC 8693 : `subject_token` (mcpt_ ou mcps_), `audience` = clé d'app. Refus net hors portées. */
 export async function echangerPourApp(db: Db, p: Record<string, string | undefined>, env: NodeJS.ProcessEnv = process.env) {
@@ -88,6 +49,16 @@ export async function echangerPourApp(db: Db, p: Record<string, string | undefin
     const qui = await verifierAcces(db as never, p.subject_token);
     if (!qui) throw new OauthErreur('invalid_grant', 'jeton inconnu, expiré ou révoqué');
     if (p.client_id && p.client_id !== qui.clientId) throw new OauthErreur('invalid_grant', 'jeton émis pour un autre client');
+    // Règle « action » (lib/tenant-apps/acces.ts) : une organisation PROUVÉE de la personne doit ouvrir cette app.
+    const orgs = 'orgs' in qui.preuve ? qui.preuve.orgs : [];
+    let ouverte = false;
+    for (const org of orgs) {
+      if (await appAccessible(db as never, qui.hubUserId, app, 'action', { tenantId: org })) {
+        ouverte = true;
+        break;
+      }
+    }
+    if (!ouverte) throw new OauthErreur('invalid_target', 'application non ouverte à ce compte dans ses organisations');
     const t = await db.oauthToken.findUnique({ where: { tokenHash: empreinte(p.subject_token) }, select: { expiresAt: true } });
     ttlS = Math.min(ECHANGE_TTL_S, Math.floor(((t?.expiresAt.getTime() ?? 0) - maintenant) / 1000));
     scope = portesPersonne(app);
