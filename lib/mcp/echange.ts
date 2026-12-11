@@ -5,6 +5,7 @@
 import type { PrismaClient } from '@prisma/client';
 
 import { isPlatformAdminId } from '@/lib/admin/liste-admins';
+import { fermees } from '@/lib/federation/obligation';
 import { appAccessible } from '@/lib/tenant-apps/acces';
 
 import { porteesPour, verifierJetonService } from './comptes-service';
@@ -49,15 +50,11 @@ export async function echangerPourApp(db: Db, p: Record<string, string | undefin
     const qui = await verifierAcces(db as never, p.subject_token);
     if (!qui) throw new OauthErreur('invalid_grant', 'jeton inconnu, expiré ou révoqué');
     if (p.client_id && p.client_id !== qui.clientId) throw new OauthErreur('invalid_grant', 'jeton émis pour un autre client');
-    // Règle « action » (lib/tenant-apps/acces.ts) : une organisation PROUVÉE de la personne doit ouvrir cette app.
-    const orgs = 'orgs' in qui.preuve ? qui.preuve.orgs : [];
-    let ouverte = false;
-    for (const org of orgs) {
-      if (await appAccessible(db as never, qui.hubUserId, app, 'action', { tenantId: org })) {
-        ouverte = true;
-        break;
-      }
-    }
+    // Règle « action » (lib/tenant-apps/acces.ts), la même que la porte MCP (lib/mcp/catalogue.ts) : une organisation VIVANTE de
+    // la personne ouvre cette app, hors celles que la connexion obligatoire ferme pour sa preuve. Pas seulement les organisations
+    // prouvées par un fournisseur fédéré : un client sans SSO d'organisation n'en a aucune et serait refusé partout.
+    const closes = (await fermees(db as never, qui.hubUserId, qui.preuve)).map((f) => f.tenantId);
+    const ouverte = await appAccessible(db as never, qui.hubUserId, app, 'action', { sauf: closes });
     if (!ouverte) throw new OauthErreur('invalid_target', 'application non ouverte à ce compte dans ses organisations');
     const t = await db.oauthToken.findUnique({ where: { tokenHash: empreinte(p.subject_token) }, select: { expiresAt: true } });
     ttlS = Math.min(ECHANGE_TTL_S, Math.floor(((t?.expiresAt.getTime() ?? 0) - maintenant) / 1000));

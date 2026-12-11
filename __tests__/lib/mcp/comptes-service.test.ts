@@ -148,14 +148,14 @@ describe('compte de service plateforme', () => {
 });
 
 describe('échange pour une personne', () => {
-  async function jetonPersonne() {
+  async function jetonPersonne(orgs: string[] = [ORG]) {
     await db.user.create({ data: { id: 'u1', supabaseUserId: HUB_USER, email: 'client@exemple.fr', name: 'Client', emailVerified: new Date() } });
     await db.oauthClient.create({ data: { clientId: 'mcpc_cli', name: 'CLI', redirectUris: [] } });
     // Règle « action » : l'app est ouverte à ce compte dans son organisation (acces.ts, activation explicite).
     await db.tenantApp.create({ data: { userId: HUB_USER, appKey: 'notifuse', enabled: true } });
     const brut = jetonAleatoire('mcpt');
     await db.oauthToken.create({
-      data: { tokenHash: empreinte(brut), kind: 'access', familyId: randomUUID(), clientId: 'mcpc_cli', hubUserId: HUB_USER, scope: 'veridian', resource: mcpResource(), orgs: [ORG], expiresAt: new Date(Date.now() + 3600_000) },
+      data: { tokenHash: empreinte(brut), kind: 'access', familyId: randomUUID(), clientId: 'mcpc_cli', hubUserId: HUB_USER, scope: 'veridian', resource: mcpResource(), orgs, expiresAt: new Date(Date.now() + 3600_000) },
     });
     return brut;
   }
@@ -164,6 +164,14 @@ describe('échange pour une personne', () => {
     const brut = await jetonPersonne();
     await db.tenantApp.create({ data: { userId: HUB_USER, appKey: 'crm', enabled: false } });
     await expect(echangerPourApp(db as never, { subject_token: brut, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'crm' }, env)).rejects.toMatchObject({ code: 'invalid_target' });
+  });
+
+  // 11/12 : la première version exigeait une organisation PROUVÉE par un fournisseur fédéré ; un client sans SSO d'organisation
+  // (orgs vide, le cas courant) était refusé partout. Même règle que la porte MCP : ses organisations vivantes, hors fermées.
+  it('personne sans organisation fédérée : l\'app ouverte à son compte donne un jeton', async () => {
+    const brut = await jetonPersonne([]);
+    const r = await echangerPourApp(db as never, { subject_token: brut, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'notifuse', client_id: 'mcpc_cli' }, env);
+    expect(r.issued_token_type).toBe('urn:ietf:params:oauth:token-type:jwt');
   });
 
   it('JWT personne : email, orgs prouvées, pas de rôle admin', async () => {
