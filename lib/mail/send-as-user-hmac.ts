@@ -20,6 +20,7 @@
  */
 
 import { secretsEntrantsApp, signatureHexValide } from '@/lib/hmac/secrets-entrants';
+import { signalerRefusSigne } from '@/lib/hmac/refus-signe';
 
 const MAX_DRIFT_MS = 5 * 60 * 1000;
 
@@ -62,7 +63,7 @@ export type VerifyResult =
  * Le caller passe `rawBody` (string brute du body, avant JSON.parse) car
  * la signature porte sur les bytes exacts du payload.
  */
-export function verifySendAsUserHmac(
+function verifierSendAsUserBrut(
   headers: Headers,
   rawBody: string,
   options: {
@@ -119,4 +120,11 @@ export function verifySendAsUserHmac(
   }
 
   return { ok: true, app: appHeader };
+}
+
+/** verifySendAsUserHmac et un refus qui ne reste jamais muet (`[signe][refus]`, alerte en série : lib/hmac/refus-signe.ts). */
+export function verifySendAsUserHmac(...args: Parameters<typeof verifierSendAsUserBrut>): ReturnType<typeof verifierSendAsUserBrut> {
+  const r = verifierSendAsUserBrut(...args);
+  if (!r.ok && (r.status === 401 || r.status === 503)) void signalerRefusSigne(args[0].get('x-veridian-app'), 'send-as-user', r.reason, r.status);
+  return r;
 }

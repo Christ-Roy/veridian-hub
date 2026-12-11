@@ -25,6 +25,7 @@
  */
 
 import { secretsEntrantsApp, signatureHexValide } from '@/lib/hmac/secrets-entrants';
+import { signalerRefusSigne } from '@/lib/hmac/refus-signe';
 
 const MAX_DRIFT_MS = 5 * 60 * 1000;
 
@@ -113,7 +114,7 @@ export type VerifyResult =
  * Le caller doit fournir `url` (URL parsée du request) et `method` pour
  * que la canonical string corresponde à celle calculée côté caller.
  */
-export function verifyDiscoveryHmac(
+function verifierDiscoveryBrut(
   headers: Headers,
   method: string,
   url: URL,
@@ -178,4 +179,11 @@ export function verifyDiscoveryHmac(
   }
 
   return { ok: true, app: appHeader };
+}
+
+/** verifyDiscoveryHmac et un refus qui ne reste jamais muet (`[signe][refus]`, alerte en série : lib/hmac/refus-signe.ts). */
+export function verifyDiscoveryHmac(...args: Parameters<typeof verifierDiscoveryBrut>): ReturnType<typeof verifierDiscoveryBrut> {
+  const r = verifierDiscoveryBrut(...args);
+  if (!r.ok && (r.status === 401 || r.status === 503)) void signalerRefusSigne(args[0].get('x-veridian-app'), 'discovery', r.reason, r.status);
+  return r;
 }

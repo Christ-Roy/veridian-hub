@@ -24,6 +24,7 @@
  */
 
 import { secretsEntrantsApp, signatureHexValide } from '@/lib/hmac/secrets-entrants';
+import { signalerRefusSigne } from '@/lib/hmac/refus-signe';
 
 const MAX_DRIFT_MS = 5 * 60 * 1000;
 
@@ -67,7 +68,7 @@ export type VerifyResult =
  * Le caller passe `rawBody` pour rester compatible Pattern A. Pour un GET,
  * `rawBody` doit être `""` (le payload signé est `timestamp + "." + ""`).
  */
-export function verifyBillingStateHmac(
+function verifierBillingStateBrut(
   headers: Headers,
   rawBody: string,
   options: {
@@ -124,4 +125,11 @@ export function verifyBillingStateHmac(
   }
 
   return { ok: true, app: appHeader };
+}
+
+/** verifyBillingStateHmac et un refus qui ne reste jamais muet (`[signe][refus]`, alerte en série : lib/hmac/refus-signe.ts). */
+export function verifyBillingStateHmac(...args: Parameters<typeof verifierBillingStateBrut>): ReturnType<typeof verifierBillingStateBrut> {
+  const r = verifierBillingStateBrut(...args);
+  if (!r.ok && (r.status === 401 || r.status === 503)) void signalerRefusSigne(args[0].get('x-veridian-app'), 'billing-state', r.reason, r.status);
+  return r;
 }

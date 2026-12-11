@@ -19,6 +19,7 @@ import { organisationDeTest } from './ouverture';
 import { adresseAction, CLE_MCP, pairePour, paireServie, porteesAccordees, paire as trouverPaire, type AppPaire } from './paires';
 import { empreinte } from './poignee';
 import { compterFenetre, viderLimiteur } from '@/lib/auth/compteurs';
+import { signalerRefusSigne } from '@/lib/hmac/refus-signe';
 
 export const FENETRE_MS = 5 * 60_000;
 export const TTL_ACTION_S = 120;
@@ -28,6 +29,12 @@ const APPS: readonly AppPaire[] = ['prospection', 'notifuse', 'crm'];
 export type Refus = { statut: number; error: string; retryAfterS?: number };
 export type Db = Pick<PrismaClient, 'delegationGrant' | 'delegationNonce' | 'tenant' | 'tenantMember' | 'user' | 'integrationPaire' | 'mcpApp' | 'tenantApp' | 'organisation' | 'auditLog'> & DbObligation;
 
+/** Refus d'un appel signé : jamais muet (`[signe][refus]`, alerte en série, lib/hmac/refus-signe.ts). */
+function refus(app: string, statut: 401 | 503, error: string): Refus {
+  void signalerRefusSigne(app, 'delegation', error, statut);
+  return { statut, error };
+}
+
 /** Signature de l'app : HMAC-SHA256 du secret de l'app sur `ts.nonce.corps`, fenêtre de 5 min, nonce à usage unique. */
 export async function verifierAppel<A extends SyncApp = AppPaire>(db: Pick<PrismaClient, 'delegationNonce'>, h: Headers, corps: string, now = Date.now(), apps: readonly A[] = APPS as unknown as readonly A[]): Promise<{ app: A } | Refus> {
   const app = h.get('x-veridian-app') as A | null;
@@ -36,16 +43,16 @@ export async function verifierAppel<A extends SyncApp = AppPaire>(db: Pick<Prism
   const sig = h.get('x-veridian-hub-signature') ?? '';
   if (!app || !apps.includes(app) || !/^\d{13}$/.test(ts) || !/^[A-Za-z0-9_-]{16,128}$/.test(nonce) || !/^[0-9a-f]{64}$/.test(sig)) return { statut: 400, error: 'invalid_headers' };
   const secrets = readAppSecrets(app);
-  if (secrets.length === 0) return { statut: 503, error: 'app_not_configured' };
-  if (Math.abs(now - Number(ts)) > FENETRE_MS) return { statut: 401, error: 'timestamp_expired' };
+  if (secrets.length === 0) return refus(app, 503, 'app_not_configured');
+  if (Math.abs(now - Number(ts)) > FENETRE_MS) return refus(app, 401, 'timestamp_expired');
   // Tous comparés, sans sortir au premier : le temps ne dit pas lequel a validé.
   const recu = Buffer.from(sig, 'hex');
   const valides = secrets.map((s) => timingSafeEqual(createHmac('sha256', s).update(`${ts}.${nonce}.${corps}`).digest(), recu));
-  if (!valides.includes(true)) return { statut: 401, error: 'invalid_signature' };
+  if (!valides.includes(true)) return refus(app, 401, 'invalid_signature');
   try {
     await db.delegationNonce.create({ data: { empreinte: empreinte(`${app}.${nonce}`), expireLe: new Date(now + 2 * FENETRE_MS) } });
   } catch {
-    return { statut: 401, error: 'nonce_replayed' };
+    return refus(app, 401, 'nonce_replayed');
   }
   await db.delegationNonce.deleteMany({ where: { expireLe: { lt: new Date(now) } } }).catch(() => undefined);
   return { app };
