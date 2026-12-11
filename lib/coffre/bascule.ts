@@ -3,10 +3,14 @@
  * colonne chiffrée, avec une ligne `[coffre][legacy]` à CHAQUE repli. Quand ces lignes tombent à zéro pendant 24 h,
  * la colonne n'est plus lue et son retrait peut être committé.
  */
+import { ErreurJeton } from './jeton-coffre';
 import { ErreurCoffre } from './service';
 
 /** Le Worker n'est pas joignable ou pas encore câblé (COFFRE_WORKER_URL absente) : seul cas où l'on retombe sur la colonne. */
-export const coffreIndisponible = (e: unknown): boolean => e instanceof ErreurCoffre && e.raison === 'coffre_indisponible';
+export const coffreIndisponible = (e: unknown): boolean =>
+  (e instanceof ErreurCoffre && e.raison === 'coffre_indisponible') ||
+  // Le Hub n'a pas (encore) de clé pour signer son jeton : le Worker n'est pas joignable pour lui non plus.
+  (e instanceof ErreurJeton && e.raison === 'cle_absente');
 
 export async function lireAvecRepli(o: {
   table: string;
