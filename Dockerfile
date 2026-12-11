@@ -9,7 +9,7 @@ RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
 # Copy package files + Prisma schema (needed by postinstall → prisma generate)
-COPY package.json pnpm-lock.yaml* ./
+COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
 COPY prisma ./prisma
 
 # Install pnpm and dependencies
@@ -259,7 +259,7 @@ RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
 
 # Copy package files and install dependencies in the image
 # This avoids reinstalling everything on every container start
-COPY package.json pnpm-lock.yaml* ./
+COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 # Set development environment
