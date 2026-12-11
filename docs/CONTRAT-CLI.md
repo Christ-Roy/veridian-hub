@@ -13,7 +13,7 @@ Le Hub reste le seul émetteur. Une app ne crée aucune clé : elle vérifie des
 | Algorithme | `ES256` uniquement |
 | `kid` | celui de la JWK de `MCP_SIGNING_JWK` (`lib/mcp/identite.ts`), unique clé active |
 | JWKS | `https://app.veridian.site/.well-known/jwks.json`, cache ≤ 1 h côté app |
-| Horloge tolérée | 60 s : `exp` expiré depuis moins de 60 s est encore refusé, `iat` plus de 60 s dans le futur est refusé |
+| Horloge tolérée | 60 s : un `exp` dépassé de moins de 60 s est encore accepté, au-delà refusé ; un `iat` de plus de 60 s dans le futur est refusé |
 
 Une app vérifie dans cet ordre : signature (JWKS, par `kid`), `iss`, `aud` (sa valeur exacte, voir §2),
 `exp`, puis les claims de sujet (§4) et de portée (§5).
