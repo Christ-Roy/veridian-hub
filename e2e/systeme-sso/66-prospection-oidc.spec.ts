@@ -127,3 +127,30 @@ cas('prospection', 'C. « Se déconnecter partout » au Hub : le cookie de Prosp
     await hub.close();
   }
 }, { timeout: 180_000 });
+
+cas('prospection', 'D. ancien lien /login?next=<Prospection> (favori, mail) : arrive connecté dans Prospection, sans le rebond coupé', async ({ browser }) => {
+  // Le Hub envoie une app de APPS_OIDC droit à l'adresse demandée (bounce/complete, 12/12) ; avant, il appelait son issue-magic-link
+  // coupé (410) et finissait sur /auth/bounce/error.
+  const A = await compte(browser, 'A');
+  const hub = await contexteDe(browser, A);
+  const ctx = await hubSeul(browser, hub);
+  try {
+    const page = await ctx.newPage();
+    const vues: string[] = [];
+    page.on('request', (r) => r.isNavigationRequest() && vues.push(r.url().split('?')[0]));
+    await page.goto(`${HUB_URL}/login?next=${encodeURIComponent(`${P}/`)}`, { waitUntil: 'domcontentloaded', timeout: 45_000 }).catch(() => undefined);
+    await page.waitForURL((u) => u.origin === new URL(P).origin && !u.pathname.startsWith('/login') && !u.pathname.startsWith('/auth/'), { timeout: 45_000 }).catch(() => undefined);
+    await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => undefined);
+    await capturer(page, 'ancien-lien');
+    const parcours = vues.map((u) => new URL(u).host + new URL(u).pathname).join(' → ');
+    if (vues.some((u) => u.includes('/auth/bounce/error'))) throw new Error(`page d'erreur du rebond (${parcours})`);
+    if (vues.some((u) => u.startsWith(P) && u.includes('/api/auth/token'))) throw new Error(`passé par le rebond de Prospection (${parcours})`);
+    if (new URL(page.url()).origin !== new URL(P).origin || new URL(page.url()).pathname.startsWith('/login')) throw new Error(`pas arrivé dans Prospection (${page.url().split('?')[0]} ; ${parcours})`);
+    const qui = await emailDe(page, P, '/api/auth/session');
+    if ((qui ?? '').toLowerCase() !== A.email.toLowerCase()) throw new Error(`session Prospection absente ou d'un autre compte (${qui ?? 'aucune'})`);
+    return `parcours ${parcours} ; session lue chez Prospection`;
+  } finally {
+    await ctx.close();
+    await hub.close();
+  }
+}, { timeout: 180_000 });

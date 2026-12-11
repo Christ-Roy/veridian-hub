@@ -32,6 +32,15 @@ export function lienApp(cle: string, env: NodeJS.ProcessEnv = process.env): stri
     const entree = ENTREES_OIDC[cle]?.(env);
     if (entree) return entree;
   }
+  return lienRebond(cle, env);
+}
+
+/**
+ * Le chemin du rebond signé (`/login?next=<app>`), même pour une app passée en OIDC : c'est la seule porte d'un emprunt après la
+ * coupure (CONTRAT-HUB §6bis.8.3). Toujours un chemin du Hub, jamais une adresse absolue (12/12 : l'entrée OIDC d'Academy et de
+ * Prospection, collée derrière le Hub, donnait app.veridian.site/https:/…).
+ */
+export function lienRebond(cle: string, env: NodeJS.ProcessEnv = process.env): string | null {
   const base = ADRESSES[cle]?.(env);
   return base ? `/login?next=${encodeURIComponent(`${base.replace(/\/+$/, '')}/`)}` : null;
 }

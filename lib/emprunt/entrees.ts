@@ -4,7 +4,7 @@
  */
 import type { PrismaClient } from '@prisma/client';
 
-import { lienApp } from '@/lib/apps/lien-app';
+import { lienRebond } from '@/lib/apps/lien-app';
 import { espaceMailVivant, espaceNote } from '@/lib/apps/presence';
 import { tousEspaces } from '@/lib/mcp/catalogue';
 import { discoverAppForEmail, readAppSecret, readAppUrl } from '@/lib/sync/discovery';
@@ -15,11 +15,11 @@ export const APPS_ECRAN = ['hub', 'notifuse', 'prospection', 'crm', 'analytics',
 export type AppEcran = (typeof APPS_ECRAN)[number];
 export const LIBELLES: Record<AppEcran, string> = { hub: 'Hub', notifuse: 'Mail', prospection: 'Prospection', crm: 'CRM', analytics: 'Analytics', academy: 'Academy', builder: 'Veridian Builder' };
 
-/** Le chemin à ouvrir une fois la session empruntée posée. `null` : l'app n'est pas branchée dans cet environnement. */
+/** Le chemin à ouvrir une fois la session empruntée posée : le rebond signé, même pour une app passée en OIDC. `null` : non branchée. */
 export function entreeDe(app: AppEcran, env: NodeJS.ProcessEnv = process.env): string | null {
   if (app === 'hub') return '/dashboard';
   if (app === 'analytics') return env.ANALYTICS_API_URL ? `/login?next=${encodeURIComponent(`${env.ANALYTICS_API_URL.replace(/\/+$/, '')}/`)}` : null;
-  return lienApp(app, env);
+  return lienRebond(app, env);
 }
 
 export type EtatApp = 'ouverte' | 'suspendue' | 'compte_sans_espace' | 'inconnu' | 'non_activee' | 'illisible' | 'non_branchee';

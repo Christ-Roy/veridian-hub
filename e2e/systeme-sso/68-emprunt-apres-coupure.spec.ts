@@ -43,57 +43,66 @@ const capture = async (p: Page, nom: string) => {
   await p.screenshot({ path: join(RUN_DIR, 'captures', `68-${nom}.png`) });
 };
 
-/** Un client d'épreuve qui ouvre le plus d'apps possible : CRM, Analytics, Academy activés au Hub. Partagé par les cas de ce fichier. */
-let client: Promise<Compte> | null = null;
-function clientEpreuve(browser: Parameters<typeof creerCompteProuve>[0]): Promise<Compte> {
-  client ??= (async () => {
-    const c = await creerCompteProuve(browser, 'empr68');
-    await activerTwentyAuHub(c.email);
-    const T = (await lookup(c.email)).json?.tenants?.[0] as { id: string } | undefined;
-    if (!T) throw new NonAbouti('compte client sans organisation');
-    noterEspaceTwenty(c.email, T.id);
-    await activerAnalyticsAuHub(c.email).catch(() => undefined);
-    await admin('POST', 'tenants/app-access', { user_email: c.email, app: 'academy', enabled: true }).catch(() => undefined);
-    return { ...c, tenantId: T.id };
-  })();
-  return client;
+/** Un client d'épreuve qui ouvre le plus d'apps possible : CRM, Analytics, Academy activés au Hub. */
+async function clientEpreuve(browser: Parameters<typeof creerCompteProuve>[0]): Promise<Compte> {
+  const c = await creerCompteProuve(browser, 'empr68');
+  await activerTwentyAuHub(c.email);
+  const T = (await lookup(c.email)).json?.tenants?.[0] as { id: string } | undefined;
+  if (!T) throw new NonAbouti('compte client sans organisation');
+  noterEspaceTwenty(c.email, T.id);
+  await activerAnalyticsAuHub(c.email).catch(() => undefined);
+  await admin('POST', 'tenants/app-access', { user_email: c.email, app: 'academy', enabled: true }).catch(() => undefined);
+  return { ...c, tenantId: T.id };
 }
 
-for (const app of Object.keys(APPS)) {
-  cas(null, `emprunt après coupure · ${app} : hub open entre sans écran de connexion, l'entrée est au journal du Hub`, async ({ browser }) => {
-    if (STAGING) throw new NonAbouti('prod seulement : les apps coupées sont celles de la prod');
-    const C = await clientEpreuve(browser);
+// Un seul cas pour toutes les apps : un client d'épreuve, un verdict par app. Un cas par app recréait le client à chaque relance de
+// worker après un échec (12/12 : délais dépassés en cascade).
+cas(null, 'emprunt après coupure : hub open entre dans chaque app sans écran de connexion, l\'entrée est au journal du Hub', async ({ browser }) => {
+  if (STAGING) throw new NonAbouti('prod seulement : les apps coupées sont celles de la prod');
+  const C = await clientEpreuve(browser);
+  const verdicts: string[] = [];
+  const echecs: string[] = [];
+  for (const app of Object.keys(APPS)) {
     const lien = await ouvrir(C.email);
     const etat = lien.apps.find((a) => a.app === app);
-    if (!etat?.entrable || !lien.links[app]) throw new NonAbouti(`${app} non ouverte au client d'épreuve : ${etat?.etat ?? 'absente'} ${etat?.detail ?? ''}`.trim());
+    if (!etat?.entrable || !lien.links[app]) {
+      verdicts.push(`${app} : non mesurée (${etat?.etat ?? 'absente'})`);
+      continue;
+    }
     const x = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     try {
       const p = await x.newPage();
-      await p.goto(lien.links[app] as string, { waitUntil: 'domcontentloaded' });
-      await p.waitForURL((u) => u.host === APPS[app].hote || u.host.endsWith(`.${APPS[app].hote}`), { timeout: 60_000 }).catch(() => {});
-      await p.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {});
-      await p.waitForTimeout(3_000);
+      await p.goto(lien.links[app] as string, { waitUntil: 'domcontentloaded', timeout: 45_000 }).catch(() => undefined);
+      await p.waitForURL((u) => u.host === APPS[app].hote || u.host.endsWith(`.${APPS[app].hote}`), { timeout: 45_000 }).catch(() => {});
+      await p.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
+      await p.waitForTimeout(2_000);
       await capture(p, app);
       const ici = new URL(p.url());
-      expect(ici.host, `${app} : arrivé sur ${p.url().split('?')[0]}`).not.toBe(new URL(HUB_URL).host);
-      expect(ici.pathname, `${app} : pas la page d'erreur du rebond`).not.toContain('/auth/bounce/error');
-      expect(await p.locator('input[type=password]').count(), `${app} : pas de formulaire de connexion`).toBe(0);
+      const ligne = (await journal()).find((y) => y.payload?.emprunt === lien.emprunt && y.payload?.app === app);
+      const motif =
+        ici.host === new URL(HUB_URL).host ? `resté au Hub (${p.url().split('?')[0]})`
+        : ici.pathname.includes('/auth/bounce/error') ? 'page d\'erreur du rebond'
+        : (await p.locator('input[type=password]').count()) > 0 ? 'écran de connexion de l\'app'
+        : ligne?.payload?.resultat !== 'entre' ? `journal du Hub : ${String(ligne?.payload?.resultat ?? 'aucune entrée')}`
+        : null;
+      if (motif) echecs.push(`${app} : ${motif}`);
+      else verdicts.push(`${app} : entré${ligne?.payload?.app_journalise === true ? ', emprunt journalisé chez l\'app' : ''}`);
     } finally {
-      await x.close();
+      await x.close().catch(() => undefined);
     }
-    const ligne = (await journal()).find((y) => y.payload?.emprunt === lien.emprunt && y.payload?.app === app);
-    expect(ligne?.payload, `${app} : entrée au journal du Hub`).toMatchObject({ app, resultat: 'entre' });
-    return `entré ; l'app ${ligne?.payload?.app_journalise === true ? 'garde trace de l\'emprunt' : 'ne dit pas garder trace (app_journalise absent)'}`;
-  }, { timeout: 300_000 });
-}
+  }
+  if (echecs.length) throw new Error(`${echecs.join(' ; ')}${verdicts.length ? ` (par ailleurs : ${verdicts.join(' ; ')})` : ''}`);
+  if (!verdicts.some((v) => v.includes(': entré'))) throw new NonAbouti(`aucune app mesurée : ${verdicts.join(' ; ')}`);
+  return verdicts.join(' ; ');
+}, { timeout: 900_000 });
 
 for (const app of COUPEES) {
-  cas(null, `rebond coupé · ${app} : une entrée ordinaire signée par le Hub reçoit 410 rebond_coupe`, async ({ browser }) => {
+  cas(null, `rebond coupé · ${app} : une entrée ordinaire signée par le Hub reçoit 410 rebond_coupe`, async () => {
     if (STAGING) throw new NonAbouti('prod seulement');
     const cible = APPS[app];
     if (!cible) throw new Error(`app inconnue dans SSO_REBOND_COUPE : ${app}`);
-    const C = await clientEpreuve(browser);
-    const corps: Record<string, unknown> = { hub_user_id: C.hubUserId, email: C.email, email_proven: true, next: `${cible.url.replace(/\/+$/, '')}/` };
+    // Aucun compte réel : la coupure refuse une entrée ordinaire avant de chercher le compte.
+    const corps: Record<string, unknown> = { hub_user_id: crypto.randomUUID(), email: `e2e-68-${Date.now()}@veridian.site`, email_proven: true, next: `${cible.url.replace(/\/+$/, '')}/` };
     if (sabotage === 'emprunt-68') corps.emprunt = { id: 'sabotage-68', par: 'cle:ADMIN_SECRET', expire_le: new Date(Date.now() + 600_000).toISOString() };
     const body = JSON.stringify(corps);
     const url = `${cible.url.replace(/\/+$/, '')}/api/sso/issue-magic-link`;
