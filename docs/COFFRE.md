@@ -49,6 +49,32 @@ Le Hub émet, Worker vérifie. Module : `lib/coffre/jeton-coffre.ts`.
 - **Site hébergé sur Cloudflare** (Workers, Pages) : il lit DIRECTEMENT au Worker avec un jeton de service, sans passer par le Hub.
   Forme : `GET /secrets/valeur?nom=…` avec `Authorization: Bearer <jeton>`. Ce chemin dépend de VER-283 et n'est pas actif.
 
+## Décisions de la phase 2 (A, B, C)
+
+- **A. Le Hub lit ses secrets avec un jeton `hub`.** Il signe pour lui-même un jeton de 5 minutes, `veridian_sujet: "hub"`, avec
+  `veridian_org` = l'organisation du secret. Émis UNIQUEMENT par le code serveur (`jetonHubPour`, lib/coffre/jeton-coffre.ts).
+  Aucune route ne le rend : contrat `__tests__/contrat/coffre-hub-jamais-rendu.test.ts`.
+- **B. Les secrets de la plateforme** (clients OIDC du Hub, et tout secret sans organisation) vont dans `veridian_org: "plateforme"`.
+  Le Worker n'accepte cette organisation que d'un jeton `hub` : une personne, une app ou un compte de service reçoit
+  `organisation_reservee` (401). Testé : `__tests__/lib/coffre/secrets.test.ts`.
+- **C. Genres ouverts.** Le Worker et le Hub valident une forme (`^[a-z][a-z0-9-]{1,39}$`), pas une liste figée. Genres de
+  référence : `cle-ia`, `jeton-fournisseur`, `client-connecteur`, `secret-idp`, `abonnement-evenement`, `client-oidc`, `autre`.
+
+### Patron de portage d'une table (lire ceci avant de porter un module)
+
+1. Le module n'appelle que `lireSecret` / `ecrireSecret`, via le port `SecretsHub` (lib/coffre/secrets.ts). Jamais Prisma pour une valeur.
+2. Lecture : `lireAvecRepli({ table, worker, legacy })` (lib/coffre/bascule.ts). Le Worker d'abord ; le repli journalise `[coffre][legacy]`.
+3. Écriture : `secrets.ecrire(org, nom, genre, valeur)` seulement. La colonne chiffrée n'est plus écrite (on met `''`).
+4. Organisation : `tenantId` si le secret appartient à un espace ; `plateforme` sinon (décision B).
+5. Nom du secret : déterministe et sans caractère libre (ex. `abo-<sha256 tronqué>`, lib/evenements/abonnement.ts).
+6. Migration : une définition `TableMigration` dans `scripts/coffre-migrer/<table>.ts` (lignes, identifiant, organisation, nom, genre,
+   déchiffrement legacy, vidage), enregistrée dans `scripts/coffre-migrer.ts`. Un fichier par table, aucun conflit entre agents.
+7. Le moteur (`scripts/coffre-migrer/moteur.ts`) fait le reste : écrit, RELIT, vide seulement si identique, idempotent, `--dry-run`.
+8. Tests : le module contre `secretsMemoire()` (__tests__/lib/coffre/secrets-memoire.ts), la table contre un Prisma factice, et
+   le chemin réel contre le Worker en processus. Un sabotage par module, vu rouge puis vert.
+9. Retrait : quand `[coffre][legacy]` tombe à zéro pendant 24 h, la colonne n'est plus lue et sa migration Prisma peut partir.
+10. Ne jamais journaliser une valeur, ni dans le repli, ni dans le rapport du migrateur.
+
 ## Routes du Worker
 
 | Route | Portée | Effet |
