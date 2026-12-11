@@ -77,6 +77,7 @@ jobs:
       - name: Sous-module shared (clé de déploiement, lecture seule)
         env:
           CLE: ${{ secrets.SHARED_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           [ -n "$CLE" ] || { echo "::error::SHARED_DEPLOY_KEY absent (secret Actions ou Dependabot du dépôt)"; exit 1; }
@@ -84,7 +85,8 @@ jobs:
           k="$RUNNER_TEMP/cle-shared"; kh="$RUNNER_TEMP/github-hote"
           printf '%s\n' "$CLE" > "$k"
           # Clés d'hôte publiées par GitHub, lues en HTTPS (une clé écrite en dur ferait sonner check-no-secrets).
-          curl -fsS --max-time 20 https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$kh"
+          # Authentifié : en anonyme, la limite de débit partagée des runners rendait 403 (11/12).
+          for i in 1 2 3; do gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$kh" 2>/dev/null && [ -s "$kh" ] && break; sleep 5; done
           [ -s "$kh" ] || { echo "::error::clés d'hôte GitHub illisibles"; exit 1; }
           GIT_SSH_COMMAND="ssh -i $k -o IdentitiesOnly=yes -o UserKnownHostsFile=$kh -o StrictHostKeyChecking=yes" \
             git -c url."git@github.com:Christ-Roy/veridian-infra".insteadOf=https://github.com/Christ-Roy/veridian-infra \
