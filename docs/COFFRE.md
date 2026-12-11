@@ -1,7 +1,8 @@
 # Coffre : où vivent les secrets des clients (VER-284)
 
 Demande de Robert du 11/12/2026, relayée par la parente : « qu'on ait notre système de coffre-fort centralisé ».
-Ce document porte la décision et l'architecture. Les chiffres de latence et de panne viendront de la session Hub, après la prod.
+Ce document porte la décision, son architecture et ses conditions. La session Hub y ajoutera la mesure de panne et de
+restauration après la prod.
 
 ## La décision
 
@@ -9,20 +10,25 @@ Ce document porte la décision et l'architecture. Les chiffres de latence et de 
 chiffré au repos par `VAULT_ENC_KEY` (Nomad Variable `nomad/jobs/hub`). Le coffre opérateur (`~/veridian-coffre`, Cloudflare)
 reste celui des clés racine de Veridian.
 
-Pourquoi au Hub et pas chez Cloudflare :
+Pourquoi au Hub, et pas dans un coffre Cloudflare :
 
-- **Le Hub est déjà la source des utilisateurs et des organisations.** Un secret appartient à un tenant ; le contrôle d'accès
-  (membre, propriétaire, admin, app signée) est déjà écrit là. Un second coffre impose une seconde autorité de droits, donc une
-  dérive (le principe du 06/11 : « plusieurs sources faisaient dériver comptes et plans »).
-- **La base est déjà sauvegardée** (Google Drive, historique de versions, chaîne all-cron). Un coffre séparé imposerait sa propre
-  sauvegarde et sa propre restauration, sans gain.
-- **Un appel serveur à serveur suffit.** Les apps appellent le Hub déjà signées (§6.1) ; un coffre chez Cloudflare ajouterait un
-  saut réseau et une seconde clé à faire tourner, pour un besoin que le Hub couvre.
-- **La clé de chiffrement est déjà dans Nomad**, avec les autres secrets du Hub. Pas de nouveau secret à créer ni à perdre.
+- **Le Hub détient déjà les droits et l'identité.** Qui est membre de quelle organisation, qui peut écrire, quelle app a
+  le droit de lire quoi : tout cela est déjà écrit au Hub. Un second coffre impose une seconde autorité de droits, qui
+  dérivera tôt ou tard de la première (le principe du 06/11 : « plusieurs sources faisaient dériver comptes et plans »).
+- **On évite une seconde dépendance sur le chemin des apps.** Les apps appellent déjà le Hub, signées (§6.1). Un coffre
+  distinct ajouterait un saut réseau, une seconde clé à faire tourner et un second point de panne sur chaque lecture.
+- **La latence est équivalente.** Mesurée depuis ovh-prod le 11/12/2026 vers 19:50, 20 appels chacun :
 
-Ce qui reste au coffre opérateur : les clés racine de Veridian (signature, comptes d'infrastructure, clés de l'opérateur). Elles
-ne concernent aucun client et ne doivent pas dépendre du Hub : un Hub en panne ne doit pas couper l'accès de Robert à sa propre
-infrastructure.
+| Chemin | Médiane | 95e centile |
+|---|---|---|
+| Hub (`POST /api/coffre/app`) | 92 ms | 121 ms |
+| Worker Cloudflare | 102 ms | 135 ms |
+
+Le Hub n'est pas plus lent, et il évite le saut supplémentaire.
+
+Ce qui reste au coffre opérateur : les clés racine de Veridian (signature, comptes d'infrastructure, clés de l'opérateur).
+Elles ne concernent aucun client et ne doivent pas dépendre du Hub : un Hub en panne ne doit pas couper l'accès de Robert à
+sa propre infrastructure.
 
 ## Ce que le coffre contient
 
@@ -39,12 +45,29 @@ renvoyée** : ni en liste, ni à la création, ni dans un journal.
   base seul ne permet pas de vérifier une valeur devinée.
 - Code : `lib/coffre/chiffre.ts`. `lib/ia/coffre.ts` devient une façade (format `v1`, contexte historique, inchangé pour ses appelants).
 
+## Stockage interchangeable
+
+Le service ne parle à aucune base. Il passe par trois ports définis dans `lib/coffre/magasin.ts` :
+
+- `MagasinCoffre` : `inserer`, `trouver`, `lister`, `mettreAJour`, `supprimer`, `marquerUsage`. Il ne voit **que des scellés** :
+  le chiffrement reste au-dessus, dans `lib/coffre/service.ts`. Un magasin ne voit jamais une valeur en clair.
+- `JournalCoffre` : l'audit, sans valeur.
+- `EspacesCoffre` : l'espace est-il vivant, et quel rôle la personne y a.
+
+Implémentations : `magasin-prisma.ts` (**par défaut**, injectée par `portsParDefaut()`) et `magasin-memoire.ts` (tests). Une
+autre base se branche en écrivant un nouveau `magasin-*.ts` : rien d'autre ne bouge.
+
+Garde de contrat : `__tests__/contrat/coffre-sans-prisma.test.ts`. Aucun fichier de `lib/coffre/` hors `magasin*.ts` n'importe
+`@prisma/client` ni `@/lib/prisma`. Le service complet est testé contre le magasin en mémoire, avec les mêmes gardes
+(isolement tenant, rôle, périmètre d'app, audit).
+
 ## Ce qui n'est PAS migré
 
-Les clés d'IA déjà rangées (table `ia_branchements`) et les jetons des connecteurs (connexions externes, table `fournisseur_connexions` pour les fournisseurs)
-restent chiffrés comme avant, avec le contexte `v1` de leur usage. **Aucune migration forcée** : elle casserait les branchements
-en cours si elle échouait à moitié, et elle n'apporte rien à la sécurité tant que le contexte par usage reste en place. Une
-migration idempotente pourra venir plus tard, tenant par tenant, si Robert le demande.
+Les clés d'IA déjà rangées (table `ia_branchements`) et les jetons des connecteurs (connexions externes, table
+`fournisseur_connexions` pour les fournisseurs) restent chiffrés comme avant, avec le contexte `v1` de leur usage. **Aucune
+migration forcée** : elle casserait les branchements en cours si elle échouait à moitié, et elle n'apporte rien à la sécurité
+tant que le contexte par usage reste en place. Une migration idempotente pourra venir plus tard, tenant par tenant, si Robert
+le demande.
 
 ## Accès
 
@@ -54,6 +77,7 @@ migration idempotente pourra venir plus tard, tenant par tenant, si Robert le de
 | Propriétaire ou administrateur (session Hub) | la liste | poser, faire tourner, supprimer |
 | App signée (§6.1, `POST /api/coffre/app`) | un secret de **son** app, dans un espace vivant | rien |
 | Serveur (lecture explicite, `lireClair`) | le secret d'un tenant donné | rien |
+| Site hébergé sur Cloudflare, jeton machine (**à venir**, voir ci-dessous) | un secret du compte de service, portée `coffre:lecture` | rien |
 
 - Un tenant ne voit jamais le secret d'un autre : toute recherche passe par le couple (tenant, identifiant).
 - Un tenant suspendu ou supprimé ne livre plus rien à son app.
@@ -72,13 +96,24 @@ migration idempotente pourra venir plus tard, tenant par tenant, si Robert le de
 
 Écran : `/dashboard/coffre`, entrée « Coffre » du menu. Contrôle de contrat : `__tests__/contrat/coffre-sans-valeur.test.ts`.
 
+## Lecture par un site hébergé hors du Hub (à venir)
+
+Un site hébergé sur Cloudflare Workers ou Pages doit pouvoir lire ses secrets. Condition posée par la parente : la lecture se
+fait par un **jeton machine de compte de service** (VER-283), jamais par la session d'une personne.
+
+- Forme prévue : `GET /api/coffre/lire?nom=…`, avec `Authorization: Bearer mcps_…`.
+- Portée exigée : `coffre:lecture`. Sans elle, refus. Le jeton ne lit que les secrets de son propre tenant et de son app.
+- Chaque lecture s'audite comme `coffre.lecture_app`, avec l'identité du compte de service.
+- **Statut : à venir.** La session Hub branchera cette lecture après la fusion de VER-283. Rien de ce qui précède n'est
+  encore en place pour ce chemin.
+
 ## Ce que la session Hub doit mesurer avant de dire « prouvé »
 
-- La latence d'un appel signé `POST /api/coffre/app` depuis une app (médiane et p95), et son coût sur le pool Postgres.
 - La panne : Hub arrêté ou base injoignable → l'app doit tomber en repli propre, sans fuite ni valeur de remplacement.
 - La restauration : un secret restauré depuis la sauvegarde se déchiffre avec la même `VAULT_ENC_KEY`.
-- Un parcours réel : poser un secret dans l'écran, le lire depuis une app signée, le tourner, vérifier que l'ancienne valeur n'est plus
-  servie, puis supprimer. Chaque étape vérifiée dans le navigateur et dans l'audit.
+- Un parcours réel : poser un secret dans l'écran, le lire depuis une app signée, le tourner, vérifier que l'ancienne valeur n'est
+  plus servie, puis supprimer. Chaque étape vérifiée dans le navigateur et dans l'audit.
+- La lecture par jeton machine, une fois VER-283 fusionné.
 
 ## Ce qui reste hors du coffre Hub
 

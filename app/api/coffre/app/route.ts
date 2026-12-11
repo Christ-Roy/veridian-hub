@@ -7,8 +7,8 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { verifierAppelSigne } from '@/lib/fournisseurs/appel-signe';
 import { UUID, erreurCoffre } from '@/lib/coffre/acces';
+import { portsParDefaut } from '@/lib/coffre/magasin-prisma';
 import { lireParApp } from '@/lib/coffre/service';
-import { prisma } from '@/lib/prisma';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     return rendre({ error: 'requete_invalide' }, 400);
   }
   try {
-    const valeur = await lireParApp(prisma, { tenantId: brut.tenant, app: v.app, nom: brut.nom });
+    const valeur = await lireParApp(portsParDefaut(), { tenantId: brut.tenant, app: v.app, nom: brut.nom });
     if (valeur === null) return rendre({ error: 'introuvable' }, 404);
     return rendre({ valeur });
   } catch (err) {

@@ -8,9 +8,9 @@ import { auth } from '@/auth';
 import { DashboardPageHeader } from '@/components/dashboard/PageHeader';
 import { Card } from '@/components/ui/card';
 import { getCurrentUser, userUuid } from '@/lib/auth/get-user';
-import { roleAuHub } from '@/lib/delegation/interrupteur';
-import { preuveDeSession } from '@/lib/federation/obligation';
+import { portsParDefaut } from '@/lib/coffre/magasin-prisma';
 import { lister } from '@/lib/coffre/service';
+import { preuveDeSession } from '@/lib/federation/obligation';
 import { prisma } from '@/lib/prisma';
 import { COOKIE_ACTIF, organisationActive } from '@/lib/tenants/actif';
 
@@ -33,9 +33,10 @@ export default async function PageCoffre() {
       </div>
     );
   }
-  const role = await roleAuHub(prisma, active, moi);
+  const p = portsParDefaut();
+  const role = await p.espaces.role(active, moi);
   if (!role) redirect('/dashboard/organisation');
-  const secrets = await lister(prisma, active);
+  const secrets = await lister(p, active);
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-6">
       <DashboardPageHeader title="Coffre" icon={KeyRoundIcon} description="Les clés et jetons de votre organisation, rangés en un seul endroit. Chiffrés, jamais réaffichés." />

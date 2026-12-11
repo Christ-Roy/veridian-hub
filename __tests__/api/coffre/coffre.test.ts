@@ -62,10 +62,10 @@ function faux() {
       findMany: async ({ where, select }: { where: Record<string, unknown>; select?: Record<string, boolean> }) =>
         secrets.filter((s) => egal(s, where)).map((r) => (select ? Object.fromEntries(Object.keys(select).filter((k) => select[k]).map((k) => [k, r[k]])) : r)),
       findFirst: async ({ where }: { where: Record<string, unknown> }) => secrets.find((s) => egal(s, where)) ?? null,
-      update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
-        const r = secrets.find((s) => s.id === where.id)!;
-        Object.assign(r, data);
-        return r;
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        const rs = secrets.filter((s) => egal(s, where));
+        rs.forEach((r) => Object.assign(r, data));
+        return { count: rs.length };
       },
       deleteMany: async ({ where }: { where: Record<string, unknown> }) => {
         const n = secrets.filter((s) => egal(s, where)).length;

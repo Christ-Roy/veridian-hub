@@ -49,8 +49,8 @@ describe('coffre : aucune valeur en liste', () => {
   });
 
   it('le SELECT de la liste exclut le scellé et l\'empreinte', () => {
-    const service = lire('lib/coffre/service.ts');
-    const m = service.match(/const COLONNES_LISTE\s*=\s*\{([^}]*)\}/);
+    const adaptateur = lire('lib/coffre/magasin-prisma.ts');
+    const m = adaptateur.match(/const META\s*=\s*\{([^}]*)\}/);
     expect(m).not.toBeNull();
     expect(m![1]).not.toMatch(/scelle|empreinte/);
   });
