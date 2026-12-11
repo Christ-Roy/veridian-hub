@@ -16,6 +16,9 @@ import { OauthErreur, verifierAcces } from './oauth';
 
 type Db = Pick<PrismaClient, 'oauthToken' | 'oauthClient' | 'user' | 'mcpApp' | 'oauthServiceAccount' | 'oauthServiceToken' | 'auditLog'>;
 
+/** Audience du contrat → clé du registre `mcp_apps`, quand elles diffèrent. */
+export const CLE_REGISTRE: Readonly<Record<string, string>> = { crm: 'twenty' };
+
 export const TYPE_JETON_ACCES = 'urn:ietf:params:oauth:token-type:access_token';
 export const TYPE_JETON_JWT = 'urn:ietf:params:oauth:token-type:jwt';
 
@@ -28,7 +31,9 @@ export async function echangerPourApp(db: Db, p: Record<string, string | undefin
   if (p.subject_token_type !== TYPE_JETON_ACCES) throw new OauthErreur('invalid_request', 'subject_token_type = access_token seulement');
   const app = p.audience ?? p.resource;
   if (!app || !/^[a-z0-9_-]{1,64}$/.test(app)) throw new OauthErreur('invalid_target', 'audience : la clé d\'une application');
-  const reg = await db.mcpApp.findUnique({ where: { appKey: app } });
+  // L'audience suit le contrat (docs/CONTRAT-CLI.md §2 : `crm`) ; le registre connaît le CRM sous `twenty` (11/12 : `veridian
+  // jeton crm` répondait « application inconnue »). Le jeton garde `aud: crm`.
+  const reg = await db.mcpApp.findUnique({ where: { appKey: CLE_REGISTRE[app] ?? app } });
   if (!reg || !reg.enabled) throw new OauthErreur('invalid_target', 'application inconnue ou coupée');
 
   const maintenant = Date.now();

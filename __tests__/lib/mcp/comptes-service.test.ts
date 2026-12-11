@@ -30,7 +30,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   db = fausseBase();
   await db.mcpApp.create({ data: { appKey: 'notifuse', label: 'Notifuse', mcpUrl: 'https://notifuse.example/mcp', acces: 'tous', enabled: true } });
-  await db.mcpApp.create({ data: { appKey: 'crm', label: 'CRM', mcpUrl: 'https://crm.example/mcp', acces: 'tous', enabled: true } });
+  // Comme en prod : le registre connaît le CRM sous `twenty`, le contrat sous `crm` (11/12).
+  await db.mcpApp.create({ data: { appKey: 'twenty', label: 'CRM', mcpUrl: 'https://crm.example/mcp', acces: 'tous', enabled: true } });
 });
 
 afterEach(() => {
