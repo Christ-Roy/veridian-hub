@@ -65,6 +65,22 @@ describe('/dashboard/ia', () => {
     expect(h.indexOf('Ajouter à Claude')).toBeLessThan(h.indexOf('Assistants connectés'));
     for (const a of ['Mail', 'Atlas']) expect(h).toContain(`>${a}</li>`);
   });
+  it('?onglet=cli ouvre le terminal ; sans paramètre, MCP ; l\'adresse MCP est exacte', async () => {
+    const actif = (h: string, id: string) => new RegExp(`id="onglet-${id}"[^>]*aria-selected="true"`).test(h);
+    const defaut = await html();
+    expect(actif(defaut, 'mcp')).toBe(true);
+    expect(defaut).toContain('https://app.veridian.site/api/mcp');
+    const cli = await html({ onglet: 'cli' });
+    expect(actif(cli, 'cli')).toBe(true);
+    expect(cli).toContain('veridian jeton crm');
+  });
+  it('?tenant= choisit l\'espace de la carte « Connecter Claude » s\'il est à l\'utilisateur', async () => {
+    m.etat.mockResolvedValue('ne');
+    m.branchements.mockResolvedValue([{ fournisseur: 'claude-abonnement', modele: 'max', cleFin: '' }]);
+    m.tenants.mockResolvedValue([]);
+    const h = await html({ tenant: 'A' });
+    expect(h).toContain('Débrancher et fermer');
+  });
   it('sans CRM, aucune clé proposée, Academy comprise', async () => {
     expect(await html()).not.toContain('type="password"');
     m.ouvertes.mockResolvedValue(new Set(['academy']));
