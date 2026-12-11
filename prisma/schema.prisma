@@ -1556,3 +1556,4 @@ model OidcClient {
   @@map("oidc_clients")
   @@schema("hub_app")
 }
+

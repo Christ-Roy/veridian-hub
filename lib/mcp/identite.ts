@@ -34,6 +34,24 @@ export async function cleSignature(env: NodeJS.ProcessEnv = process.env): Promis
 /** L'audience de la passerelle des programmes (programme/passerelle.mjs). */
 export const AUDIENCE_PROGRAMME = 'hub-programme';
 
+/**
+ * Jeton du coffre clients (VER-284) : ES256, `aud` = coffre, durée courte fixée par l'appelant (5 min au plus, le Worker
+ * refuse au-delà). Signé ici, avec les autres jetons du Hub : une seule source de signature.
+ */
+export async function signerJetonCoffre(c: { sub: string; claims: Record<string, unknown>; emisS: number; ttlS: number }, env: NodeJS.ProcessEnv = process.env): Promise<string> {
+  const cle = await cleSignature(env);
+  if (!cle) throw new Error('MCP_SIGNING_JWK absente');
+  return new SignJWT(c.claims)
+    .setProtectedHeader({ alg: 'ES256', kid: cle.kid, typ: 'JWT' })
+    .setIssuer(hubIssuer(env))
+    .setAudience('coffre')
+    .setSubject(c.sub)
+    .setIssuedAt(c.emisS)
+    .setExpirationTime(c.emisS + c.ttlS)
+    .setJti(randomUUID())
+    .sign(cle.privee);
+}
+
 /** Jeton d'ouverture d'un programme : 30 s, usage unique (jti), sans identité d'utilisateur (la passerelle n'en a pas besoin). */
 export async function signerPourProgramme(programme: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
   const cle = await cleSignature(env);
@@ -108,12 +126,15 @@ export async function signerJetonEchange(
     clientId: string;
     scope: string;
     ttlS: number;
+    /** Organisation visée (coffre, VER-284) : `veridian_org`. Un compte de service la porte déjà par son espace. */
+    organisation?: string;
   },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
   const cle = await cleSignature(env);
   if (!cle) throw new Error('MCP_SIGNING_JWK absente');
   const claims: Record<string, unknown> = { scope: c.scope, client_id: c.clientId };
+  if (c.organisation) claims.veridian_org = c.organisation;
   if (c.personne) {
     claims.veridian_sujet = 'personne';
     claims.email = c.personne.email;

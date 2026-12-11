@@ -150,6 +150,7 @@ export default async function DashboardLayout({
           }}
           workspaceName={currentWorkspaceName}
           admin={estAdmin}
+          coffre={Boolean(process.env.COFFRE_WORKER_URL)}
         />
         <main className="flex-1 flex flex-col overflow-hidden w-full min-w-0">
           {enEmprunt && <BandeauEmprunt email={user.email} debutS={session?.user?.authAt} />}

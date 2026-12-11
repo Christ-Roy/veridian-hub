@@ -47,6 +47,9 @@ const FACULTATIVES: Record<string, string> = {
   SMTP_PORT: 'idem SMTP_HOST',
   SMTP_USER: 'idem SMTP_HOST',
   TRIAL_PERIOD_DAYS: 'défaut 7 (essai Stripe hérité)',
+  // Coffre clients (VER-284) : à câbler par ops au déploiement du Worker (docs/COFFRE.md). Absente : coffre indisponible (503).
+  COFFRE_WORKER_URL: 'à câbler par ops : URL du Worker coffre-clients',
+  COFFRE_ALERTE_SECRET: 'à câbler par ops : secret partagé avec le Worker coffre-clients, refus 503 tant qu\'il manque',
 };
 
 const lues = new Set<string>();

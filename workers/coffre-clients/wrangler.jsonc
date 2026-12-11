@@ -1,0 +1,22 @@
+{
+  // Worker `coffre-clients` (VER-284). Pose et déploiement par ops : voir docs/COFFRE.md, section « Commandes ».
+  // Aucun identifiant de compte ni de base en dur : `database_id` se remplit au moment du déploiement.
+  // Secrets du Worker, jamais dans ce fichier : COFFRE_MAITRE, COFFRE_ALERTE_SECRET (`wrangler secret put`).
+  "name": "coffre-clients",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-09-02",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "coffre-clients",
+      "database_id": "__COFFRE_D1_ID__",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "JWKS_URL": "https://app.veridian.site/.well-known/jwks.json",
+    "ISSUER": "https://app.veridian.site",
+    "ALERTE_URL": "https://app.veridian.site/api/coffre/alerte",
+    "SEUIL_LECTURES_HEURE": "500"
+  }
+}
