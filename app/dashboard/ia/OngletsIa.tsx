@@ -1,23 +1,25 @@
 'use client';
 
-// Deux onglets, MCP et CLI. L'onglet actif vit dans l'URL (`?onglet=mcp|cli`) : un lien direct ouvre le bon onglet, et le
+// Trois onglets, MCP, CLI et kit agent. L'onglet actif vit dans l'URL (`?onglet=mcp|cli|kit`) : un lien direct ouvre le bon onglet, et le
 // changement se fait sans recharger la page (replaceState, les autres paramètres sont gardés). Clavier : flèches, Début, Fin.
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-export type OngletIa = 'mcp' | 'cli';
+export type OngletIa = 'mcp' | 'cli' | 'kit';
 const ONGLETS: { id: OngletIa; libelle: string }[] = [
   { id: 'mcp', libelle: 'Assistant IA (MCP)' },
   { id: 'cli', libelle: 'Terminal (CLI)' },
+  { id: 'kit', libelle: 'Kit agent' },
 ];
 
-/** Valeur de `?onglet=` : seul `cli` ouvre le second onglet, tout le reste (absent, faux) ouvre MCP. */
+/** Valeur de `?onglet=` : `cli` ouvre le terminal, `kit` le kit agent, tout le reste (absent, faux) ouvre MCP. */
 export function ongletDepuisUrl(valeur: string | string[] | undefined): OngletIa {
-  return (Array.isArray(valeur) ? valeur[0] : valeur) === 'cli' ? 'cli' : 'mcp';
+  const v = Array.isArray(valeur) ? valeur[0] : valeur;
+  return v === 'cli' || v === 'kit' ? v : 'mcp';
 }
 
-export function OngletsIa({ ongletInitial, mcp, cli }: { ongletInitial: OngletIa; mcp: ReactNode; cli: ReactNode }) {
+export function OngletsIa({ ongletInitial, mcp, cli, kit }: { ongletInitial: OngletIa; mcp: ReactNode; cli: ReactNode; kit: ReactNode }) {
   const [actif, setActif] = useState<OngletIa>(ongletInitial);
-  const refs = useRef<Record<OngletIa, HTMLButtonElement | null>>({ mcp: null, cli: null });
+  const refs = useRef<Record<OngletIa, HTMLButtonElement | null>>({ mcp: null, cli: null, kit: null });
 
   function choisir(id: OngletIa) {
     setActif(id);
@@ -78,6 +80,9 @@ export function OngletsIa({ ongletInitial, mcp, cli }: { ongletInitial: OngletIa
       </div>
       <div role="tabpanel" id="panneau-cli" aria-labelledby="onglet-cli" hidden={actif !== 'cli'}>
         {cli}
+      </div>
+      <div role="tabpanel" id="panneau-kit" aria-labelledby="onglet-kit" hidden={actif !== 'kit'}>
+        {kit}
       </div>
     </div>
   );
