@@ -1,47 +1,60 @@
 /**
- * Migration de l'ancien coffre vers le Worker coffre-clients (VER-284). NON LANCÉ : c'est Robert et ops qui le lancent.
- * Idempotent et vérifié (lib/coffre/migration.ts). Refuse d'agir sans les deux prérequis :
- * - VAULT_ENC_KEY (la clé qui déchiffre l'ancien coffre, le temps de la migration) ;
- * - un jeton de compte de service (VER-283) pour écrire et relire chez le Worker : tant que VER-283 n'est pas fusionné,
- *   le script s'arrête avec le code 2 (non abouti), jamais avec un faux succès.
+ * Migration des secrets chiffrés vers le coffre clients (VER-284). NON LANCÉ : Robert et ops le lancent.
+ * Registre : un fichier par table dans scripts/coffre-migrer/. Pour chaque table : lecture, déchiffrement de l'ancienne
+ * colonne, écriture au Worker, RELECTURE, vidage seulement si identique. Idempotent.
  *
- * Usage (ops) : COFFRE_WORKER_URL=… node --import tsx scripts/coffre-migrer.ts
+ *   node --import tsx scripts/coffre-migrer.ts --dry-run               # lit et déchiffre, n'écrit rien
+ *   node --import tsx scripts/coffre-migrer.ts --table=evenement_abonnement
+ *
+ * Prérequis (hors dry-run) : COFFRE_WORKER_URL, MCP_SIGNING_JWK (le Hub signe son jeton `hub`), VAULT_ENC_KEY (le déchiffrement legacy).
+ * Sorties : 0 = tout vérifié ; 1 = des échecs (comptés, jamais de valeur) ; 2 = non abouti.
  */
-import { ouvrir } from '@/lib/coffre/chiffre';
-import { migrerCoffreLegacy } from '@/lib/coffre/migration';
-import { clientCoffreCloudflare } from '@/lib/coffre/magasin-cloudflare';
-import { effacerAncienCoffre, lireAncienCoffre } from '@/lib/coffre/magasin-prisma';
-import { prisma } from '@/lib/prisma';
+import { migrerTable, type RapportTable } from './coffre-migrer/moteur';
+import { evenementAbonnement } from './coffre-migrer/evenement_abonnement';
+import { coffreSecrets } from './coffre-migrer/coffre_secrets';
+import { secretsHubParDefaut, type SecretsHub } from '@/lib/coffre/secrets';
 
-/** Émet un jeton de compte de service pour une organisation. Branché à VER-283 : aucun compte n'existe encore. */
-async function jetonDeServiceVer283(_tenantId: string, _portees: string[]): Promise<string> {
-  throw new Error('jeton_service_requis (VER-283 non fusionné)');
-}
+/** Une entrée par table : son nom et la façon de la migrer. Chaque table garde son type de ligne. */
+const REGISTRE: Array<{ table: string; migrer: (s: SecretsHub, o: { dryRun: boolean }) => Promise<RapportTable> }> = [
+  { table: coffreSecrets.table, migrer: (s, o) => migrerTable(coffreSecrets, s, o) },
+  { table: evenementAbonnement.table, migrer: (s, o) => migrerTable(evenementAbonnement, s, o) },
+];
 
-async function principal(): Promise<number> {
-  const vault = (process.env.VAULT_ENC_KEY ?? '').trim();
-  const url = (process.env.COFFRE_WORKER_URL ?? '').trim();
-  if (!vault || !url) {
-    console.error(JSON.stringify({ etat: 'non_abouti', raison: !vault ? 'VAULT_ENC_KEY_absente' : 'COFFRE_WORKER_URL_absente' }));
+async function principal(argv: string[]): Promise<number> {
+  const dryRun = argv.includes('--dry-run');
+  const choix = argv.find((a) => a.startsWith('--table='))?.slice('--table='.length);
+  const tables = choix ? REGISTRE.filter((t) => t.table === choix) : REGISTRE;
+  if (tables.length === 0) {
+    console.error(JSON.stringify({ etat: 'non_abouti', raison: 'table_inconnue' }));
     return 2;
   }
-  const lignes = await lireAncienCoffre(prisma);
-  try {
-    const rapport = await migrerCoffreLegacy({
-      lignes,
-      dechiffrer: (l) => ouvrir(l.scelle, `veridian-hub/coffre/${l.genre}/v2`, 'v2', { VAULT_ENC_KEY: vault } as unknown as NodeJS.ProcessEnv),
-      clients: clientCoffreCloudflare(url),
-      jetonEcriture: (t) => jetonDeServiceVer283(t, ['coffre:ecriture', 'coffre:lecture']),
-      jetonLecture: (t) => jetonDeServiceVer283(t, ['coffre:lecture']),
-      effacer: (id) => effacerAncienCoffre(prisma, id),
-    });
+  if (!process.env.VAULT_ENC_KEY) {
+    console.error(JSON.stringify({ etat: 'non_abouti', raison: 'VAULT_ENC_KEY_absente' }));
+    return 2;
+  }
+  if (!dryRun && (!process.env.COFFRE_WORKER_URL || !process.env.MCP_SIGNING_JWK)) {
+    console.error(JSON.stringify({ etat: 'non_abouti', raison: 'COFFRE_WORKER_URL_ou_MCP_SIGNING_JWK_absente' }));
+    return 2;
+  }
+  let code = 0;
+  for (const t of tables) {
+    const r = await t.migrer(secretsHubParDefaut(), { dryRun });
     // Comptes seulement : aucune valeur, aucun nom de secret.
-    console.log(JSON.stringify({ etat: rapport.echecs.length ? 'avec_echecs' : 'fait', lignes: lignes.length, migrees: rapport.migrees, deja: rapport.deja, echecs: rapport.echecs.length }));
-    return rapport.echecs.length ? 1 : 0;
-  } catch (e) {
-    console.error(JSON.stringify({ etat: 'non_abouti', raison: e instanceof Error ? e.message : 'erreur' }));
-    return 2;
+    console.log(
+      JSON.stringify({
+        etat: r.echecs.length ? 'avec_echecs' : 'fait',
+        table: r.table,
+        dryRun,
+        lues: r.lues,
+        ecrites: r.ecrites,
+        verifiees: r.verifiees,
+        videes: r.videes,
+        echecs: r.echecs.length,
+      }),
+    );
+    if (r.echecs.length > 0) code = 1;
   }
+  return code;
 }
 
-principal().then((code) => process.exit(code));
+principal(process.argv.slice(2)).then((code) => process.exit(code));
