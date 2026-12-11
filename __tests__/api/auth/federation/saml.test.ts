@@ -8,7 +8,7 @@ const m = vi.hoisted(() => ({ idp: vi.fn(), terminer: vi.fn(), ouvrir: vi.fn() }
 vi.mock('@/lib/federation/conclure', () => ({ idpDe: () => m.idp(), sortieDe: () => ({ vers: (c: string) => new (require('next/server').NextResponse)(null, { status: 303, headers: { location: c } }), refus: (c: string) => new (require('next/server').NextResponse)(null, { status: 303, headers: { location: `refus:${c}` } }) }) }));
 vi.mock('@/lib/federation/oidc', async (o) => ({ ...(await o<object>()), ouvrir: () => m.ouvrir() }));
 vi.mock('@/lib/federation/saml', async (o) => ({ ...(await o<object>()), terminerSaml: (...a: unknown[]) => m.terminer(...a), scellerSuite: () => 'suite' }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 
 import { POST } from '@/app/api/auth/federation/saml/route';
 

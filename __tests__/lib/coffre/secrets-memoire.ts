@@ -12,6 +12,9 @@ export function secretsMemoire(): { secrets: SecretsHub; valeurs: Map<string, { 
     async ecrire(org, nom, genre, valeur) {
       valeurs.set(cle(org, nom), { genre, valeur });
     },
+    async supprimer(org, nom) {
+      return valeurs.delete(cle(org, nom));
+    },
   };
   return { secrets, valeurs };
 }

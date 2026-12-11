@@ -8,7 +8,7 @@ vi.mock('@/lib/auth/get-user', () => ({ getCurrentUser: () => m.user() }));
 vi.mock('@/lib/auth/email-proof', () => ({ consumeEmailProof: (...a: unknown[]) => m.consommer(...a) }));
 vi.mock('@/lib/identity/push-user', () => ({ pushUserToApps: (...a: unknown[]) => m.push(...a) }));
 vi.mock('@/lib/notifuse/adresse', () => ({ suivreAdresseMail: m.mail }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 
 import { POST } from '@/app/api/auth/email-proof/confirm/route';
 

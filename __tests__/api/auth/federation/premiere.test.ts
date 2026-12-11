@@ -8,7 +8,7 @@ const m = vi.hoisted(() => ({ idp: vi.fn(), ouvrir: vi.fn(), demander: vi.fn(), 
 vi.mock('@/lib/federation/conclure', async () => { const { NextResponse: R } = await import('next/server'); return { ouvrirSession: (...a: unknown[]) => m.session(...a), sortieDe: () => ({ refus: (c: string) => new R(null, { status: 303, headers: { location: `refus:${c}` } }) }) }; });
 vi.mock('@/lib/federation/idp', () => ({ idpPret: () => m.idp() }));
 vi.mock('@/lib/federation/premiere', () => ({ COOKIE_PREMIERE: 'veridian-premiere-entree', ouvrirPremiere: () => m.ouvrir(), demanderPremiere: (...a: unknown[]) => m.demander(...a), confirmerPremiere: (...a: unknown[]) => m.confirmer(...a) }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
 
 import { POST } from '@/app/api/auth/federation/premiere/route';

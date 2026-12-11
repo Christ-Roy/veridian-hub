@@ -7,7 +7,7 @@ vi.mock('@/lib/admin/authenticate', () => ({ authenticateAdmin: async (...a: unk
 vi.mock('@/lib/admin/audit-log', async (o) => ({ ...(await o<object>()), writeAuditLog: (...a: unknown[]) => m.audit(...a) }));
 vi.mock('@/lib/prisma', () => ({ prisma: { tenantIdp: { findUnique: () => m.idp(), deleteMany: () => m.retirer() }, tenant: { findFirst: async () => ({ slug: 'client' }) } } }));
 vi.mock('@/lib/federation/idp', async (o) => ({ ...(await o<object>()), poserIdp: (...a: unknown[]) => m.poser(...a) }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 
 import { DELETE, GET, PUT } from '@/app/api/admin/organisations/[id]/idp/route';
 
