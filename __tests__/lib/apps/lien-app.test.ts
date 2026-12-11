@@ -9,3 +9,14 @@ it.each([
   ['prospection', 'https://atlas.test/'],
 ])('%s passe par le rebond, sans jeton', (cle, cible) => expect(lienApp(cle, env)).toBe(`/login?next=${encodeURIComponent(cible)}`));
 it('app non branchée, ou inconnue : aucun lien', () => expect([lienApp('academy', env), lienApp('x', env)]).toEqual([null, null]));
+
+// VER-275 : une app listée dans APPS_OIDC s'ouvre à son entrée OIDC ; retirée de la liste, elle retombe sur le rebond.
+it('APPS_OIDC : Mail et Prospection ouvrent leur entrée OIDC, le CRM reste au rebond', () => {
+  const e = { ...(env as object), APPS_OIDC: 'notifuse, prospection' } as never;
+  expect(lienApp('notifuse', e)).toBe('https://mail.test/veridian/oidc/start?prompt=none');
+  expect(lienApp('prospection', e)).toBe('https://atlas.test/');
+  expect(lienApp('crm', e)).toBe(`/login?next=${encodeURIComponent('https://crm.test/')}`);
+});
+it('APPS_OIDC vide ou absent : le rebond partout', () => {
+  expect(lienApp('notifuse', { ...(env as object), APPS_OIDC: '' } as never)).toBe(`/login?next=${encodeURIComponent('https://mail.test/console/')}`);
+});
