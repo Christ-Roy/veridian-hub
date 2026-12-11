@@ -71,6 +71,71 @@ export async function signerAction(
     .sign(cle.privee);
 }
 
+/**
+ * Identité d'un compte de service présentée aux apps par la porte (docs/CONTRAT-CLI.md §4) : `sub` = id du compte, sujet `service`,
+ * jamais d'email. `veridian_org` seulement pour un compte d'organisation. 5 min, comme le jeton des personnes.
+ */
+export async function signerPourServiceApp(
+  c: { audience: string; compteId: string; tenantId: string | null; clientId: string; scope: string },
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string> {
+  const cle = await cleSignature(env);
+  if (!cle) throw new Error('MCP_SIGNING_JWK absente : la porte ne peut pas présenter l\'identité aux apps');
+  const claims = {
+    scope: c.scope,
+    client_id: c.clientId,
+    veridian_sujet: 'service',
+    veridian_compte: c.compteId,
+    ...(c.tenantId ? { veridian_org: c.tenantId } : {}),
+  };
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: 'ES256', kid: cle.kid, typ: 'JWT' })
+    .setIssuer(hubIssuer(env))
+    .setAudience(c.audience)
+    .setSubject(c.compteId)
+    .setIssuedAt()
+    .setExpirationTime(`${DOWNSTREAM_TTL_S}s`)
+    .setJti(randomUUID())
+    .sign(cle.privee);
+}
+
+export async function signerJetonEchange(
+  c: {
+    audience: string;
+    sujet: string;
+    personne: { email: string; orgs: string[]; role?: 'admin_plateforme' } | null;
+    service: { compteId: string; tenantId: string | null } | null;
+    clientId: string;
+    scope: string;
+    ttlS: number;
+  },
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string> {
+  const cle = await cleSignature(env);
+  if (!cle) throw new Error('MCP_SIGNING_JWK absente');
+  const claims: Record<string, unknown> = { scope: c.scope, client_id: c.clientId };
+  if (c.personne) {
+    claims.veridian_sujet = 'personne';
+    claims.email = c.personne.email;
+    claims.email_verified = true;
+    claims.orgs = c.personne.orgs;
+    if (c.personne.role) claims.veridian_role = c.personne.role;
+  } else if (c.service) {
+    claims.veridian_sujet = 'service';
+    claims.veridian_compte = c.service.compteId;
+    if (c.service.tenantId) claims.veridian_org = c.service.tenantId;
+  }
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: 'ES256', kid: cle.kid, typ: 'JWT' })
+    .setIssuer(hubIssuer(env))
+    .setAudience(c.audience)
+    .setSubject(c.sujet)
+    .setIssuedAt()
+    .setExpirationTime(`${c.ttlS}s`)
+    .setJti(randomUUID())
+    .sign(cle.privee);
+}
+
 export async function jwksPublic(env: NodeJS.ProcessEnv = process.env): Promise<{ keys: JWK[] }> {
   const cle = await cleSignature(env);
   return { keys: cle ? [cle.publique] : [] };

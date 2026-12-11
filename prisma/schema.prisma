@@ -1265,6 +1265,60 @@ model OauthToken {
   @@schema("hub_app")
 }
 
+/// Device flow (RFC 8628) des CLI : un code à saisir sur /oauth/device, usage unique, 10 min.
+model OauthDeviceCode {
+  deviceHash   String    @id @map("device_hash")
+  userCodeHash String    @unique @map("user_code_hash")
+  clientId     String    @map("client_id")
+  scope        String
+  resource     String
+  /// pending | approved | denied | used
+  status       String    @default("pending")
+  hubUserId    String?   @map("hub_user_id")
+  orgs         String[]  @default([])
+  services     Boolean   @default(false)
+  intervalS    Int       @default(5) @map("interval_s")
+  lastPollAt   DateTime? @map("last_poll_at") @db.Timestamptz(6)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("oauth_device_codes")
+  @@schema("hub_app")
+}
+
+/// Compte de service (client_credentials, VER-283). `tenantId` absent = compte PLATEFORME (admin seul). Secret jamais stocké en clair.
+model OauthServiceAccount {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String?   @map("tenant_id") @db.Uuid
+  nom        String
+  clientId   String    @unique @map("client_id")
+  secretHash String    @map("secret_hash")
+  scopes     String[]
+  creePar    String    @map("cree_par")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@map("oauth_service_accounts")
+  @@schema("hub_app")
+}
+
+/// Jeton d'un compte de service (1 h). Empreinte seulement.
+model OauthServiceToken {
+  tokenHash String   @id @map("token_hash")
+  compteId  String   @map("compte_id") @db.Uuid
+  scope     String
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([compteId])
+  @@index([expiresAt])
+  @@map("oauth_service_tokens")
+  @@schema("hub_app")
+}
+
 /// Registre des MCP d'apps. Ajouter une app = une ligne, aucun code au Hub.
 model McpApp {
   appKey    String   @id @map("app_key")

@@ -7,7 +7,8 @@ import type { PrismaClient } from '@prisma/client';
 
 import { cacheEchecs, cacheOutils, cle, oublierUtilisateur, TTL_ECHEC_MS, TTL_OUTILS_MS } from './cache';
 import { AppInjoignable, CompteAbsent, SessionApp, type OutilApp, type SessionOutils } from './client-app';
-import { signerPourApp } from './identite';
+import { estService, compteDeService } from './comptes-service';
+import { signerPourApp, signerPourServiceApp } from './identite';
 import type { Appelant } from './oauth';
 import type { Provisionneur } from './provisionneurs';
 
@@ -18,7 +19,7 @@ import { appsAccessibles } from '@/lib/tenant-apps/acces';
 
 export { viderCache } from './cache';
 
-export type Db = Pick<PrismaClient, 'mcpApp' | 'tenantApp' | 'tenant' | 'tenantTrial' | 'tenantMember' | 'organisation'> & DbObligation & Partial<Pick<PrismaClient, 'connexionExterne' | 'connecteurClient' | 'connecteurOutilVu' | 'auditLog' | 'user'>>;
+export type Db = Pick<PrismaClient, 'mcpApp' | 'tenantApp' | 'tenant' | 'tenantTrial' | 'tenantMember' | 'organisation' | 'oauthServiceAccount'> & DbObligation & Partial<Pick<PrismaClient, 'connexionExterne' | 'connecteurClient' | 'connecteurOutilVu' | 'auditLog' | 'user'>>;
 
 export type Outil = {
   nom: string;
@@ -67,7 +68,7 @@ export async function appsDe(db: Db, hubUserId: string, preuve: Preuve): Promise
     .map((a) => ({ appKey: a.appKey, label: a.label, mcpUrl: a.mcpUrl }));
 }
 
-export type DbEspaces = Pick<PrismaClient, 'tenant' | 'tenantMember'> & DbObligation;
+export type DbEspaces = Pick<PrismaClient, 'tenant' | 'tenantMember' | 'oauthServiceAccount'> & DbObligation;
 export type Espace = { id: string; nom: string; slug: string; role: string };
 
 /** Espaces où l'utilisateur agit : les siens, et ceux dont il est membre. Un espace suspendu n'en est pas (VER-245). */
@@ -77,6 +78,8 @@ export async function espacesDe(db: DbEspaces, hubUserId: string, preuve: Preuve
 
 /** Les mêmes, avec ceux qui sont suspendus, et ceux que cette preuve n'ouvre pas, à part : ils se disent, ils ne s'ouvrent pas. */
 export async function tousEspaces(db: DbEspaces, hubUserId: string, preuve: Preuve): Promise<{ vivants: Espace[]; suspendus: Espace[]; fermes: (Espace & Pick<Fermee, 'fournisseur' | 'porte'>)[] }> {
+  // Compte de service (VER-283) : son organisation, et rien d'autre. Un compte plateforme n'a aucun espace.
+  if (estService(hubUserId)) return espacesDuService(db, compteDeService(hubUserId));
   const champs = { id: true, name: true, slug: true, status: true } as const;
   const [siens, membre] = await Promise.all([
     db.tenant.findMany({ where: { userId: hubUserId, deletedAt: null }, select: champs, orderBy: { createdAt: 'asc' } }),
@@ -101,6 +104,13 @@ export async function tousEspaces(db: DbEspaces, hubUserId: string, preuve: Preu
 }
 
 export async function sessionPour(app: AppInscrite, qui: Appelant, deps: Deps = {}, tenantId?: string): Promise<SessionApp> {
+  if (qui.service) {
+    // Compte de service : sujet `service`, jamais d'email, espace = son organisation (docs/CONTRAT-CLI.md §4).
+    const jetonService = await signerPourServiceApp({ audience: app.mcpUrl, compteId: qui.service.compteId, tenantId: qui.service.tenantId, clientId: qui.clientId, scope: qui.scope });
+    const s = new SessionApp(app.mcpUrl, jetonService, deps.fetchImpl, deps.session);
+    await s.ouvrir();
+    return s;
+  }
   const jeton = await signerPourApp({
     audience: app.mcpUrl,
     hubUserId: qui.hubUserId,
@@ -123,6 +133,8 @@ export async function sessionPour(app: AppInscrite, qui: Appelant, deps: Deps = 
  */
 export async function sessionOuCreation(app: AppInscrite, qui: Appelant, deps: Deps = {}, tenantId?: string): Promise<SessionOutils> {
   if (app.externe) return sessionExterne(deps.db as never, qui, app.appKey, deps.connecteur);
+  // Un compte de service n'est jamais créé à la volée chez une app : pas de provisionnement pour un sujet non humain.
+  if (qui.service) return sessionPour(app, qui, deps, tenantId);
   try {
     return await sessionPour(app, qui, deps, tenantId);
   } catch (err) {
@@ -184,6 +196,20 @@ export async function outilsApp(app: AppInscrite, qui: Appelant, deps: Deps = {}
 export type Catalogue = { outils: Outil[]; apps: AppInscrite[]; injoignables: { app: string; raison: string }[] };
 
 export async function catalogue(db: Db, qui: Appelant, outilsHub: Outil[], deps: Deps = {}): Promise<Catalogue> {
+  if (qui.service) {
+    // Compte de service : seulement les apps de ses portées, aucun outil du Hub, aucun service extérieur (ils sont à une personne).
+    const cles = Array.from(new Set(qui.service.scopes.map((p) => p.split(':')[2]).filter((k): k is string => Boolean(k))));
+    const reg = cles.length ? await db.mcpApp.findMany({ where: { enabled: true, appKey: { in: cles } }, orderBy: { appKey: 'asc' } }) : [];
+    const apps: AppInscrite[] = reg.map((a) => ({ appKey: a.appKey, label: a.label, mcpUrl: a.mcpUrl }));
+    const res = await Promise.allSettled(apps.map((a) => outilsApp(a, qui, { ...deps, db })));
+    const outils: Outil[] = [];
+    const injoignables: Catalogue['injoignables'] = [];
+    res.forEach((r, i) => {
+      if (r.status === 'fulfilled') outils.push(...r.value);
+      else injoignables.push({ app: apps[i].appKey, raison: r.reason instanceof Error ? r.reason.message : 'erreur' });
+    });
+    return { outils, apps, injoignables };
+  }
   const siennes = await appsDe(db, qui.hubUserId, qui.preuve);
   const services = await servicesDe(db as never, qui, () => tousEspaces(db, qui.hubUserId, qui.preuve)).catch((err) => (console.error('[mcp] services extérieurs', err instanceof Error ? err.message.slice(0, 120) : 'erreur'), []));
   // Une de nos apps garde son nom : un service extérieur ne la remplace jamais.
@@ -252,4 +278,16 @@ export function chercher(outils: Outil[], besoin: string, app?: string, max = 10
     .sort((a, b) => b.n - a.n)
     .slice(0, max)
     .map((x) => x.o);
+}
+
+/** Espace d'un compte de service : son organisation si elle est vivante. Le rôle est `service`, jamais propriétaire. */
+async function espacesDuService(db: DbEspaces, compteId: string): Promise<{ vivants: Espace[]; suspendus: Espace[]; fermes: (Espace & Pick<Fermee, 'fournisseur' | 'porte'>)[] }> {
+  const vide = { vivants: [], suspendus: [], fermes: [] };
+  const compte = await db.oauthServiceAccount.findUnique({ where: { id: compteId } });
+  if (!compte || compte.revokedAt || !compte.tenantId) return vide;
+  const t = await db.tenant.findFirst({ where: { id: compte.tenantId, deletedAt: null }, select: { id: true, name: true, slug: true, status: true } });
+  if (!t || t.status === 'deleted') return vide;
+  const espace: Espace = { id: t.id, nom: t.name, slug: t.slug, role: 'service' };
+  if (t.status === 'suspended') return { ...vide, suspendus: [espace] };
+  return { ...vide, vivants: [espace] };
 }

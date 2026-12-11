@@ -25,6 +25,7 @@ import { prisma } from '@/lib/prisma';
 import { COOKIE_ACTIF, organisationActive } from '@/lib/tenants/actif';
 import { listerPreinscriptions } from '@/lib/tenants/preinscription';
 
+import { ComptesService } from './ComptesService';
 import { Connexion } from './Connexion';
 import { Fournisseur } from './Fournisseur';
 
@@ -158,6 +159,7 @@ export default async function Organisation({ searchParams }: { searchParams: Pro
               </form>
               {e.idp || e.connexion.obligatoire ? <Connexion tenant={e.id} etat={e.connexion} fournisseur={e.idp ? nomFournisseur(e.idp.issuer) : null} reglable={e.au === 'owner' && session?.user?.federe !== true && session?.user?.impersonated !== true} /> : null}
               {e.au === 'owner' ? <Fournisseur tenant={e.id} idp={e.idp ? vueIdp(e.idp) : null} adresses={adressesDe(e.id, e.idp?.alias ?? e.slug)} /> : null}
+              <ComptesService tenant={e.id} />
               {e.preinscrits.length > 0 ? (
                 <div className="mt-6">
                   <p className="font-medium">Personnes attendues</p>
