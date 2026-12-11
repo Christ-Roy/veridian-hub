@@ -21,7 +21,13 @@ export function createPgClient() {
   if (!connectionString) {
     throw new Error('DATABASE_URL is required');
   }
-  return new Client({ connectionString });
+  // Délais bornés (11/12) : sans eux, un port qui accepte la connexion sans répondre (base en cours de
+  // redémarrage derrière le pgproxy) figeait le démarrage du conteneur, init-stripe avant server.js.
+  return new Client({
+    connectionString,
+    connectionTimeoutMillis: Number(process.env.PG_CONNECT_TIMEOUT_MS) || 10_000,
+    query_timeout: Number(process.env.PG_QUERY_TIMEOUT_MS) || 60_000,
+  });
 }
 
 /**
