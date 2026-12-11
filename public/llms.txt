@@ -30,7 +30,7 @@ Vérifie : `veridian help` doit afficher l'aide. Si `veridian` reste introuvable
 
 ## 3. Se connecter (device flow)
 
-Lance `veridian login`. La commande affiche une adresse et un code en quatre caractères, puis attend.
+Lance `veridian login`. La commande affiche une adresse et un code de la forme `ABCD-1234`, puis attend.
 
 - Donne à l'humain l'adresse et le code, mot pour mot. Ne les invente pas.
 - Attends qu'il valide dans son navigateur. Ne relance pas la commande en boucle.
