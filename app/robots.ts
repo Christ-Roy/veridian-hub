@@ -24,6 +24,8 @@ export default function robots(): MetadataRoute.Robots {
           '/legal',
           '/privacy',
           '/terms',
+          // Marche à suivre pour les agents (VER-285) : un agent la lit sans compte.
+          '/llms.txt',
         ],
         disallow: [
           // Tunnel de checkout (noindex) + zones privées + pages qui

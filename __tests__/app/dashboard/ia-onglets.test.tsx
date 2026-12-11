@@ -30,7 +30,7 @@ describe("onglet choisi par l'URL", () => {
 
   it('un lien direct rend le bon onglet actif, l\'autre panneau est masqué', () => {
     const h = renderToStaticMarkup(
-      <OngletsIa ongletInitial="cli" mcp={<p>PANNEAU_MCP</p>} cli={<p>PANNEAU_CLI</p>} />,
+      <OngletsIa ongletInitial="cli" mcp={<p>PANNEAU_MCP</p>} cli={<p>PANNEAU_CLI</p>} kit={<p>KIT</p>} />,
     );
     expect(h).toMatch(/id="onglet-cli"[^>]*aria-selected="true"/);
     expect(h).toMatch(/id="onglet-mcp"[^>]*aria-selected="false"/);
@@ -40,7 +40,7 @@ describe("onglet choisi par l'URL", () => {
 
   it('cliquer sur un onglet écrit ?onglet= dans l\'adresse, sans perdre les autres paramètres', () => {
     window.history.replaceState(null, '', '/dashboard/ia?connecter=claude&app=crm');
-    render(<OngletsIa ongletInitial="mcp" mcp={<p>MCP</p>} cli={<p>CLI</p>} />);
+    render(<OngletsIa ongletInitial="mcp" mcp={<p>MCP</p>} cli={<p>CLI</p>} kit={<p>KIT</p>} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Terminal (CLI)' }));
     const u = new URL(window.location.href);
     expect(u.pathname).toBe('/dashboard/ia');
@@ -52,7 +52,7 @@ describe("onglet choisi par l'URL", () => {
   });
 
   it('au clavier : flèche droite passe au second onglet, Début revient au premier, le focus suit', () => {
-    render(<OngletsIa ongletInitial="mcp" mcp={<p>MCP</p>} cli={<p>CLI</p>} />);
+    render(<OngletsIa ongletInitial="mcp" mcp={<p>MCP</p>} cli={<p>CLI</p>} kit={<p>KIT</p>} />);
     const mcp = screen.getByRole('tab', { name: 'Assistant IA (MCP)' });
     const cli = screen.getByRole('tab', { name: 'Terminal (CLI)' });
     expect(mcp.tabIndex).toBe(0);
@@ -65,11 +65,12 @@ describe("onglet choisi par l'URL", () => {
     expect(mcp.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(mcp);
     fireEvent.keyDown(mcp, { key: 'ArrowLeft' });
-    expect(cli.getAttribute('aria-selected')).toBe('true');
+    // Flèche gauche depuis le premier boucle sur le dernier onglet, « Kit agent » (VER-285).
+    expect(screen.getByRole('tab', { name: 'Kit agent' }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('chaque onglet pointe son panneau (aria-controls / aria-labelledby) et la liste a un nom', () => {
-    render(<OngletsIa ongletInitial="mcp" mcp={<p>MCP</p>} cli={<p>CLI</p>} />);
+    render(<OngletsIa ongletInitial="mcp" mcp={<p>MCP</p>} cli={<p>CLI</p>} kit={<p>KIT</p>} />);
     expect(screen.getByRole('tablist', { name: "Façon d'utiliser Veridian" })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Assistant IA (MCP)' }).getAttribute('aria-controls')).toBe('panneau-mcp');
     expect(screen.getByRole('tabpanel', { name: 'Assistant IA (MCP)' }).id).toBe('panneau-mcp');

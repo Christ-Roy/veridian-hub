@@ -25,6 +25,7 @@ import { ConnecterClaude, type EtatClaude } from './ConnecterClaude';
 import { MonIa } from './MonIa';
 import { OngletsIa, ongletDepuisUrl } from './OngletsIa';
 import { PanneauCli } from './PanneauCli';
+import { PanneauKit } from './PanneauKit';
 import { PanneauMcp } from './PanneauMcp';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,7 @@ export const dynamic = 'force-dynamic';
 const NOMS_APPS: Record<string, string> = { crm: 'Le CRM', twenty: 'Le CRM', academy: 'Academy', builder: 'Veridian Builder', notifuse: 'Mail', prospection: 'Atlas', analytics: 'Analytics' };
 
 // `?tenant=<hub_tenant_id>` (lien « Mon IA » des apps) : l'espace montré, s'il est à l'utilisateur ; sinon le premier ouvert.
-// `?onglet=mcp|cli` : l'onglet des branchements externes (MCP ou terminal).
+// `?onglet=mcp|cli|kit` : l'onglet des branchements externes (MCP, terminal ou kit agent).
 type Params = { connecter?: string | string[]; app?: string | string[]; retour?: string | string[]; cle?: string | string[]; tenant?: string | string[]; onglet?: string | string[] };
 const un = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
@@ -103,6 +104,7 @@ export default async function AssistantsIaPage(props: { searchParams: Promise<Pa
           ongletInitial={ongletDepuisUrl(params.onglet)}
           mcp={<PanneauMcp liens={liensInstallation()} appsPorte={appsPorte} />}
           cli={<PanneauCli />}
+          kit={<PanneauKit />}
         />
       </Card>
       <Card className="p-6 space-y-4">

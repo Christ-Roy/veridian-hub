@@ -211,3 +211,48 @@ Une sonde de prod (Academy, Mail `orphelins-e2e`…) se connecte avec un compte 
 - `veridian sonde session <adresse>` (impression du cookie), l'audit par session de sonde, et la classification « sonde »
   dans `hub reconcile` (aujourd'hui une sonde serait lue comme reste de test).
 - Garde de contrat « aucune session de sonde hors du domaine » : à écrire avec l'échange, pas avant.
+
+## 11. Kit agent (VER-285)
+
+Le Hub sert une marche à suivre pour un agent : `https://app.veridian.site/llms.txt` (fichier `public/llms.txt`, autorisé
+dans `app/robots.ts`). Un client colle la phrase « Installe le kit Veridian : lis https://app.veridian.site/llms.txt »
+(onglet « Kit agent » de `/dashboard/ia`, `app/dashboard/ia/PanneauKit.tsx`).
+
+**Commandes de la CLI (`public/cli/veridian.mjs`)** :
+
+| Commande | Effet | Écrit |
+|---|---|---|
+| `veridian <app>` | liste les outils de l'app (`chercher_outils`, 10 au plus) | rien |
+| `veridian <app> <outil> --help` | décrit l'outil (`decrire_outil`) | rien |
+| `veridian <app> <outil> --cle val` ou `'{json}'` | exécute (`executer_outil`), imprime le JSON | rien |
+| `veridian chercher <besoin>` | trouve un outil (`chercher_outils`) | rien |
+| `veridian kit install` / `kit update` | idempotent, voir ci-dessous | fichiers listés ci-dessous |
+
+Le jeton utilisé par les commandes d'outil est celui du cache de `login` (§7.1). Il n'est jamais écrit ailleurs.
+
+**`veridian kit install` et `kit update`** (même traitement, relançable sans effet) :
+
+- Exige une connexion (`veridian login`), sinon rien n'est écrit.
+- `~/.agents/skills/veridian/SKILL.md` (entrée) et `~/.agents/skills/veridian-<app>/SKILL.md` par app ouverte au compte.
+  Front-matter `name` et `description`. Un fichier n'est réécrit que si son contenu change. Une skill d'app fermée est
+  retirée seulement si elle porte la marque générée par le kit.
+- Aucun secret : ni jeton, ni préfixe `mcpt_`/`mcpr_` dans `~/.agents`. Contrôle : `__tests__/cli/veridian.test.mjs`.
+- Harnais détectés par leur dossier (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.cursor`) :
+
+| Harnais | Skills | Config MCP | Source officielle (lue le 11/12/2026) |
+|---|---|---|---|
+| Claude Code | lien `~/.claude/skills/<nom>` vers `~/.agents/skills/<nom>` | `~/.claude.json`, clé `mcpServers.veridian` = `{type: "http", url}` | code.claude.com/docs/en/skills et /en/mcp. La clé racine `mcpServers` vient du format projet de la page MCP, appliquée à la portée utilisateur. |
+| Codex | lues directement dans `~/.agents/skills` | `~/.codex/config.toml`, bloc `[mcp_servers.veridian]` avec `url` | learn.chatgpt.com/docs/build-skills ; learn.chatgpt.com/docs/extend/mcp?surface=cli |
+| Gemini CLI | lues directement dans `~/.agents/skills` (alias de `~/.gemini/skills`) | `~/.gemini/settings.json`, `mcpServers.veridian` = `{httpUrl}` | geminicli.com/docs/cli/skills/ (30/04/2026) ; geminicli.com/docs/tools/mcp-server/ (08/12/2026) |
+| Cursor | aucune | **aucune écriture** : la doc officielle redirige vers un autre domaine, non suivi | non vérifié |
+
+- Fusion : seule la clé `veridian` est touchée, les autres serveurs et réglages sont gardés. Un fichier modifié est
+  copié en `.bak` avant écriture ; un fichier déjà à jour n'est ni réécrit ni sauvegardé.
+- Un JSON illisible fait échouer la commande sans rien écrire.
+- Un bloc `[mcp_servers.veridian]` avec une autre adresse est laissé tel quel et signalé.
+
+**Limite connue** : `chercher_outils` plafonne à 10 résultats sans besoin. Un kit ne liste donc que les 10 premiers outils
+de chaque app. Une liste complète demande une évolution de la porte MCP (hors de ce périmètre).
+
+**Preuve** : `node --test __tests__/cli/` (CLI avec fausse porte et faux HOME, et `llms.txt` : chaque commande citée existe
+dans l'aide de la CLI). Composant : `__tests__/app/dashboard/ia-kit.test.tsx`.
