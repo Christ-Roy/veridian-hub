@@ -1,7 +1,7 @@
 # ============================================================================
 # STAGE 1: Dependencies
 # ============================================================================
-FROM node:22-alpine AS deps
+FROM node:25-alpine AS deps
 
 # Install dependencies needed for node-gyp
 RUN apk add --no-cache libc6-compat
@@ -24,7 +24,7 @@ RUN pnpm exec prisma generate
 # ============================================================================
 # STAGE 2: Builder
 # ============================================================================
-FROM node:22-alpine AS builder
+FROM node:25-alpine AS builder
 
 WORKDIR /app
 
@@ -72,7 +72,7 @@ RUN pnpm run build
 # ============================================================================
 # STAGE 3: Runner (Production)
 # ============================================================================
-FROM node:22-alpine AS runner
+FROM node:25-alpine AS runner
 # Ordre voulu (24/11) : d'abord ce qui ne change pas d'un push à l'autre (paquets, CLI Prisma, atelier, prison), puis le Hub.
 # Une couche lourde recopiée à chaque push remplissait le disque du nœud de staging. Dans chaque RUN : le cache npm est retiré
 # là où il naît (une couche suivante ne retire rien), et les droits sont posés à la création (un chown ou chmod tardif recopie).
@@ -247,7 +247,7 @@ CMD ["sh", "-c", "NODE_PATH=/opt/prisma-cli/node_modules node /opt/prisma-cli/no
 # ============================================================================
 # STAGE 4: Development (with hot reload)
 # ============================================================================
-FROM node:22-alpine AS dev
+FROM node:25-alpine AS dev
 
 WORKDIR /app
 
