@@ -29,7 +29,8 @@ vi.mock('@/lib/admin/audit-log', () => ({
 vi.mock('@/lib/admin/authenticate', () => ({
   authenticateAdmin: (...args: unknown[]) => authenticateAdminMock(...args),
 }));
-vi.mock('@/lib/prisma', () => ({ prisma: {} }));
+const updateManyMock = vi.hoisted(() => vi.fn(async () => ({ count: 1 })));
+vi.mock('@/lib/prisma', () => ({ prisma: { user: { updateMany: updateManyMock } } }));
 const assurerMock = vi.hoisted(() => vi.fn(async () => 't-org'));
 vi.mock('@/lib/tenants/assurer', () => ({ assurerTenantHub: assurerMock }));
 // La provision en max (VER-279) a son épreuve : create-provisionne.test.ts.
@@ -273,5 +274,25 @@ afterAll(() => {
     const sans = await (await POST(makeReq({ email: 'e2e-x@veridian.site' }, { 'x-admin-secret': 'admin-test-secret' }) as never)).json();
     expect(sans.organisation).toBeUndefined();
     expect(assurerMock).not.toHaveBeenCalled();
+  });
+
+  // VER-283 (12/12) : un espace jetable naît au Hub avec une adresse de TEST prouvée d'office, puis s'ouvre par `hub open`.
+  it('adresse_de_test_prouvee : seule une adresse e2e-…@test.veridian.site est prouvée d\'office, jamais une autre', async () => {
+    writeAuditLogMock.mockResolvedValue(undefined);
+    const { POST } = await import('@/app/api/admin/users/create/route');
+    updateManyMock.mockClear();
+    for (const email of ['robert@veridian.site', 'e2e-x@veridian.site', 'e2e-x@test.veridian.site.evil.com', 'x-e2e-a@test.veridian.site']) {
+      const r = await POST(makeReq({ email, adresse_de_test_prouvee: true }, { 'x-admin-secret': 'admin-test-secret' }) as never);
+      expect(r.status, email).toBe(400);
+    }
+    expect(updateManyMock).not.toHaveBeenCalled();
+    upsertHubUserMock.mockResolvedValue({ userId: 'u7', supabaseUserId: 'uuid-7', email: 'e2e-jetable-a1@test.veridian.site', created: true, alreadyExisted: false });
+    const ok = await POST(makeReq({ email: 'e2e-jetable-a1@test.veridian.site', adresse_de_test_prouvee: true, organisation: true }, { 'x-admin-secret': 'admin-test-secret' }) as never);
+    expect(ok.status).toBe(200);
+    expect(updateManyMock).toHaveBeenCalledWith({ where: { id: 'u7', emailVerified: null }, data: { emailVerified: expect.any(Date) } });
+    expect(writeAuditLogMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ payload: expect.objectContaining({ adresse_de_test_prouvee: true }) }));
+    updateManyMock.mockClear();
+    await POST(makeReq({ email: 'e2e-jetable-a1@test.veridian.site' }, { 'x-admin-secret': 'admin-test-secret' }) as never);
+    expect(updateManyMock).not.toHaveBeenCalled();
   });
 });

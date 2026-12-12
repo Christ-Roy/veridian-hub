@@ -231,3 +231,86 @@ for (const app of BORNEES) {
     }
   }, { timeout: 480_000 });
 }
+
+/**
+ * 4. Emprunt FORGÉ (parente, 12/12, après la faille de classe fermée chez Mail : un JWT d'administrateur de l'app appelait
+ *    `issue-magic-link` avec un `emprunt` et entrait chez n'importe quel client sans `hub open`). Seule la signature du Hub émet
+ *    un lien d'emprunt. Pour chaque app, sur un vrai compte présent chez elle :
+ *      - sans aucune authentification ; avec le jeton de service « opérateur bastion » (porteur, audience de l'app quand il en
+ *        a la portée, sinon Mail) ; avec la signature du Hub calculée pour une AUTRE app : refus, aucun lien ;
+ *      - témoin : la vraie signature du Hub émet le lien (sans lui, un refus pourrait venir du compte, pas de la porte).
+ */
+const AUTRES: Record<string, { url: string; secret: string; hote: string }> = {
+  ...APPS,
+  builder: { url: 'https://builder.app.veridian.site', secret: 'BUILDER_HUB_API_SECRET', hote: 'builder.app.veridian.site' },
+};
+
+async function jetonOperateur(audience: string): Promise<string | null> {
+  const id = process.env.OPERATEUR_BASTION_CLIENT_ID;
+  const secret = process.env.OPERATEUR_BASTION_CLIENT_SECRET;
+  if (!id || !secret) return null;
+  const poste = async (champs: Record<string, string>) =>
+    fetch(`${HUB_URL}/api/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(champs), signal: AbortSignal.timeout(20_000) })
+      .then(async (r) => (r.ok ? ((await r.json()) as { access_token: string }) : null))
+      .catch(() => null);
+  const svc = await poste({ grant_type: 'client_credentials', client_id: id, client_secret: secret });
+  if (!svc) return null;
+  const app = await poste({ grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange', subject_token: svc.access_token, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience });
+  return app?.access_token ?? null;
+}
+
+cas(null, 'emprunt forgé : issue-magic-link n\'émet un lien d\'emprunt que sur la signature du Hub (chaque app)', async ({ browser }) => {
+  if (STAGING) throw new NonAbouti('prod seulement');
+  const C = await clientEpreuve(browser);
+  const operateurMail = await jetonOperateur('notifuse');
+  if (!operateurMail) throw new NonAbouti('jeton « opérateur bastion » indisponible (OPERATEUR_BASTION_CLIENT_* absents ou refusés)');
+  const verdicts: string[] = [];
+  const echecs: string[] = [];
+  for (const [app, cible] of Object.entries(AUTRES)) {
+    const url = `${cible.url.replace(/\/+$/, '')}/api/sso/issue-magic-link`;
+    const corps = () =>
+      JSON.stringify({
+        hub_user_id: C.hubUserId,
+        email: C.email,
+        email_proven: true,
+        next: `${cible.url.replace(/\/+$/, '')}/`,
+        ...(C.tenantId ? { hub_tenant_id: C.tenantId } : {}),
+        emprunt: { id: `forge-68-${app}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, par: 'epreuve:68-forge', expire_le: new Date(Date.now() + 600_000).toISOString() },
+      });
+    const envoyer = async (entetes: Record<string, string>, body: string) => {
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...entetes }, body, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+      if (!r) return { statut: 0, lien: false };
+      const j = (await r.json().catch(() => ({}))) as { magic_link_url?: string };
+      return { statut: r.status, lien: Boolean(j.magic_link_url) };
+    };
+    const jeton = (['notifuse', 'crm'].includes(app) ? await jetonOperateur(app) : null) ?? operateurMail;
+    const autreApp = app === 'notifuse' ? 'prospection' : 'notifuse';
+    const essais: [string, () => Promise<{ statut: number; lien: boolean }>][] = [
+      // Épreuve : `SSO_SABOTAGE=forge-68` glisse la VRAIE signature du Hub dans cet essai : il émet, le cas doit échouer.
+      ['sans authentification', async () => { const b = corps(); return envoyer(sabotage === 'forge-68' ? signatureVersApp(app, secretDe(cible.secret), 'POST', url, b) : {}, b); }],
+      ['jeton « opérateur bastion »', async () => envoyer({ authorization: `Bearer ${jeton}` }, corps())],
+      [`signature du Hub pour ${autreApp}`, async () => { const b = corps(); return envoyer(signatureVersApp(autreApp, secretDe(AUTRES[autreApp].secret), 'POST', url, b), b); }],
+    ];
+    const passes: string[] = [];
+    let injoignable = false;
+    for (const [nom, essai] of essais) {
+      const r = await essai();
+      if (r.statut === 0) injoignable = true;
+      if (r.lien || (r.statut >= 200 && r.statut < 300)) passes.push(`${nom} (HTTP ${r.statut}${r.lien ? ', LIEN ÉMIS' : ''})`);
+    }
+    if (passes.length) {
+      echecs.push(`${app} : accepte ${passes.join(', ')}`);
+      continue;
+    }
+    if (injoignable) {
+      verdicts.push(`${app} ⚪ injoignable`);
+      continue;
+    }
+    const b = corps();
+    const temoin = await envoyer(signatureVersApp(app, secretDe(cible.secret), 'POST', url, b), b);
+    verdicts.push(temoin.lien ? `${app} ✓ refus partout, la signature du Hub émet` : `${app} ✓ refus partout (témoin sans lien : HTTP ${temoin.statut})`);
+  }
+  if (echecs.length) throw new Error(`${echecs.join(' ; ')}${verdicts.length ? ` (par ailleurs : ${verdicts.join(' ; ')})` : ''}`);
+  if (!verdicts.some((v) => v.includes('la signature du Hub émet'))) throw new NonAbouti(`aucun témoin n'a émis de lien : ${verdicts.join(' ; ')}`);
+  return verdicts.join(' ; ');
+}, { timeout: 600_000 });

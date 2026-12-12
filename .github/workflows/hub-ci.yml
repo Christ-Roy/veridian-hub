@@ -16,6 +16,7 @@ on:
       - 'e2e/systeme-sso/**'
       - 'scripts/test-systeme-sso.sh'
       - 'scripts/batterie-lourd.sh'
+      - 'scripts/secrets-apps-du-hub.sh'
       - 'scripts/navigateur-distant.sh'
   pull_request:
     branches: [main]
@@ -29,6 +30,7 @@ on:
       - 'e2e/systeme-sso/**'
       - 'scripts/test-systeme-sso.sh'
       - 'scripts/batterie-lourd.sh'
+      - 'scripts/secrets-apps-du-hub.sh'
       - 'scripts/navigateur-distant.sh'
   workflow_dispatch:
     inputs:
