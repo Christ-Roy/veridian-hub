@@ -19,7 +19,7 @@ let s: Awaited<ReturnType<typeof ouvrirService>>;
 const base = fausseBaseConnexions();
 const db = base as never;
 const clients = () => base.connecteurClient.lignes;
-beforeAll(async () => { vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40)); s = await ouvrirService(); reg.c = { cle: 'essai', nom: 'Essai', texte: '', mcpUrl: s.mcpUrl, oauth: s.hotes, outils: {} }; });
+beforeAll(async () => { vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40)); s = await ouvrirService(); reg.c = { cle: 'essai', nom: 'Essai', texte: '', mcpUrl: s.mcpUrl, oauth: s.hotes, outils: {} }; });
 afterAll(() => s.fermer());
 beforeEach(() => { definirSecretsHub(secretsMemoire().secrets); s.mentir(null); base.connecteurClient.vider(); vi.spyOn(console, 'error').mockReturnValue(); });
 
@@ -90,7 +90,7 @@ describe('client préinscrit (Google, 27/11)', () => {
       expect([a.url.searchParams.get('client_id'), a.url.searchParams.get('access_type'), s.vu.enregistrements - avant, clients().length]).toEqual(['pre-1', 'offline', 0, 0]);
       expect((await terminer(db, a.t, a.retour, RETOUR, D)).acces).toBeTruthy();
       expect(await desinscrire(db, reg.c, RETOUR, D)).toBe('sans_jeton');
-    } finally { remettre(); vi.unstubAllEnvs(); vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40)); }
+    } finally { remettre(); vi.unstubAllEnvs(); vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40)); }
   });
   it('variables absentes : pas branchable, et JAMAIS une inscription automatique à la place', async () => {
     const remettre = avec({});
@@ -107,7 +107,7 @@ describe('client préinscrit (Google, 27/11)', () => {
       vi.stubEnv('PRE_ID', 'pre-2'); vi.stubEnv('PRE_SECRET', 'sec-2');
       const p = (await aller()).url.searchParams;
       expect([p.get('state') === 'force', p.get('code_challenge') === 'force', p.get('redirect_uri')]).toEqual([false, false, RETOUR]);
-    } finally { remettre(); vi.unstubAllEnvs(); vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40)); }
+    } finally { remettre(); vi.unstubAllEnvs(); vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40)); }
   });
 });
 

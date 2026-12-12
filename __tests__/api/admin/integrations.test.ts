@@ -18,7 +18,7 @@ const req = (corps: object, origin: string | null = BASE) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
   vi.stubEnv('NEXTAUTH_URL', BASE);
   vi.stubEnv('NEXT_PUBLIC_SITE_URL', BASE);
   vi.stubEnv('INTEG_MICROSOFT_CLIENT_ID', 'ms-client');

@@ -96,7 +96,7 @@ services:
       # ─── Services tiers prod ───────────────────────────────────────────
       BREVO_API_KEY: ${BREVO_API_KEY}
       CRON_SECRET: ${CRON_SECRET}
-      VAULT_ENC_KEY: ${VAULT_ENC_KEY}
+      FLUX_COOKIE_KEY: ${FLUX_COOKIE_KEY}
       NEXT_PUBLIC_GTM_ID: ${GTM_ID_APP_VERIDIAN}
 
       # ─── CORS landing cross-subdomain (cf. docs/CROSS-SUBDOMAIN-LANDING.md) ─

@@ -9,50 +9,35 @@
  */
 import { createHash } from 'node:crypto';
 
-import { CoffreIndisponible, masquer, ouvrir, ouvrirAvec, sceller, scellerAvec, finDeCle } from '@/lib/coffre/chiffre';
+import { CoffreIndisponible, masquer, ouvrirAvec, scellerAvec, finDeCle } from '@/lib/coffre/chiffre';
 
 export { CoffreIndisponible, finDeCle, masquer };
 
 /**
- * Scellés des flux (cookies de fédération, connecteurs, fournisseurs, première entrée) : le préfixe dit quelle clé a scellé,
- * ainsi `dechiffrer` n'essaie jamais une clé au hasard.
- * - `f1` : `FLUX_COOKIE_KEY`, la clé dédiée. Toujours utilisée pour sceller dès qu'elle est posée.
- * - `v1` : `VAULT_ENC_KEY`, l'ancienne clé. Lue seulement tant qu'elle est posée (double lecture pendant la bascule).
- * Sans `FLUX_COOKIE_KEY`, le scellé reste `v1` comme avant. Journal `[cookie-flux][ancienne-cle]` à chaque ouverture `v1`.
- * Les lignes en base (`lib/coffre/*`, Worker) ne passent pas par cette façade.
+ * Scellés des flux (cookies de fédération, connecteurs, fournisseurs, première entrée), tous sous `FLUX_COOKIE_KEY`
+ * (préfixe `f1`). L'ancienne clé du coffre est retirée (12/12) : un ancien scellé `v1` est refusé sans être lu, il expire de
+ * lui-même (cookie de 900 s au plus). Les lignes en base (`lib/coffre/*`, Worker) ne passent pas par cette façade.
  */
-const VERSION = 'v1';
 const CONTEXTE = 'veridian-hub/mon-ia/cles/v1';
 const VERSION_FLUX = 'f1';
 const CONTEXTE_FLUX = 'veridian-hub/flux-cookies/f1';
 
-/** La clé dédiée des flux, si elle est posée. Posée mais trop courte : refus net, jamais un repli sur l'ancienne. */
-function fluxPosee(env: NodeJS.ProcessEnv): string | undefined {
+/** La clé dédiée des flux, ou refus net : absente ou trop courte, aucun repli. */
+function fluxCle(env: NodeJS.ProcessEnv): string {
   const v = env.FLUX_COOKIE_KEY?.trim();
-  if (v === undefined || v === '') return undefined;
-  if (v.length < 32) throw new CoffreIndisponible('coffre_indisponible : FLUX_COOKIE_KEY trop courte');
+  if (!v || v.length < 32) throw new CoffreIndisponible('coffre_indisponible : FLUX_COOKIE_KEY absente ou trop courte');
   return v;
 }
 
 export function chiffrer(clair: string, env: NodeJS.ProcessEnv = process.env): string {
-  const flux = fluxPosee(env);
-  if (flux) return scellerAvec(flux, clair, CONTEXTE_FLUX, VERSION_FLUX);
-  return sceller(clair, CONTEXTE, VERSION, env);
+  return scellerAvec(fluxCle(env), clair, CONTEXTE_FLUX, VERSION_FLUX);
 }
 
 export function dechiffrer(scelle: string, env: NodeJS.ProcessEnv = process.env): string {
   const version = scelle.split('.', 1)[0];
-  if (version === VERSION_FLUX) {
-    const flux = fluxPosee(env);
-    if (!flux) throw new CoffreIndisponible('coffre_indisponible : FLUX_COOKIE_KEY absente, scellé de flux refusé');
-    return ouvrirAvec(flux, scelle, CONTEXTE_FLUX, VERSION_FLUX);
-  }
-  if (version === VERSION) {
-    const clair = ouvrir(scelle, CONTEXTE, VERSION, env);
-    console.warn('[cookie-flux][ancienne-cle]');
-    return clair;
-  }
-  throw new Error('coffre : format inconnu');
+  if (version === 'v1') throw new Error('coffre : scellé v1 refusé');
+  if (version !== VERSION_FLUX) throw new Error('coffre : format inconnu');
+  return ouvrirAvec(fluxCle(env), scelle, CONTEXTE_FLUX, VERSION_FLUX);
 }
 
 /** Pour reconnaître une clé (doublon, révocation) sans la garder en clair. Empreinte historique, non keyed : ne pas changer (lignes existantes). */

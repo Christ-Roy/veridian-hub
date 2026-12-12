@@ -55,7 +55,7 @@ const jetonOk = (extra: object = {}) => new Response(JSON.stringify({ access_tok
 beforeEach(() => {
   mem = secretsMemoire();
   definirSecretsHub(mem.secrets);
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
 });
 
 /** Fixture : les jetons sont déjà au Worker sous une version (écrit tout de suite dans la mémoire), et la colonne porte cette marque. */

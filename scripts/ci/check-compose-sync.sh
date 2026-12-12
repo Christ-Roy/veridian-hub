@@ -63,7 +63,7 @@ PROD_VARS="DEPLOY_ENV=prod HUB_HOST=app.veridian.site HUB_IMAGE_TAG=latest \
   NOTIFUSE_SECRET_KEY=x NOTIFUSE_ROOT_EMAIL=x NOTIFUSE_HUB_API_SECRET=x \
   NOTIFUSE_HUB_WEBHOOK_SECRET=x TWENTY_APP_SECRET=x \
   PROSPECTION_TENANT_API_SECRET=x BREVO_API_KEY=x CRON_SECRET=x \
-  VAULT_ENC_KEY=x GTM_ID_APP_VERIDIAN=x"
+  FLUX_COOKIE_KEY=x GTM_ID_APP_VERIDIAN=x"
 
 if env $PROD_VARS docker compose -f compose/base.yml -f compose/prod.yml config -q 2>/dev/null; then
   ok "compose/base.yml + compose/prod.yml : valide"

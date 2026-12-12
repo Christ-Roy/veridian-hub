@@ -27,4 +27,4 @@ export function table(uniques: string[][] = []) {
   };
 }
 export const base = () => ({ organisation: table(), evenementAbonnement: table(), evenementRecu: table([['source', 'evenementId'], ['source', 'messageId'], ['source', 'cleRfc']]), integrationLien: table(), integrationPause: table(), integrationPaire: table(), tenant: table(), tenantMember: table(), mcpApp: table(), auditLog: table() });
-export const cleDeTest = async (): Promise<NodeJS.ProcessEnv> => ({ NODE_ENV: 'test', VAULT_ENC_KEY: 'k'.repeat(40), MCP_SIGNING_JWK: JSON.stringify({ ...(await exportJWK((await generateKeyPair('ES256', { extractable: true })).privateKey)), kid: 'k1' }) });
+export const cleDeTest = async (): Promise<NodeJS.ProcessEnv> => ({ NODE_ENV: 'test', FLUX_COOKIE_KEY: 'k'.repeat(40), MCP_SIGNING_JWK: JSON.stringify({ ...(await exportJWK((await generateKeyPair('ES256', { extractable: true })).privateKey)), kid: 'k1' }) });

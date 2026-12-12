@@ -1,7 +1,7 @@
 # Intégrations : le Hub, courtier de jetons des fournisseurs
 
 Un espace relie son compte Microsoft 365, Google Workspace ou Infomaniak une fois ; le Hub garde le refresh token chiffré
-(`fournisseur_connexions`, `VAULT_ENC_KEY`) et rend aux apps (CRM, Mail) un jeton d'accès frais, par usage, sur appel signé.
+(`fournisseur_connexions`, Worker coffre) et rend aux apps (CRM, Mail) un jeton d'accès frais, par usage, sur appel signé.
 
 ## Code
 

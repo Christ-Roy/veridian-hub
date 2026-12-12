@@ -21,7 +21,7 @@ nouveau tiers reste un geste de Robert. **Aucune épreuve n'appelle un service r
 - **Échange** (`oauth.ts`) : émetteur figé (RFC 8414), chaque adresse annoncée comparée avant usage, code, PKCE, `state`, jeton demandé pour CE service
   (RFC 8707). Transaction scellée dans le navigateur, 10 min, finie par la seule personne qui l'a ouverte, jamais par une session d'organisation ou d'emprunt.
   Seul `partir` inscrit notre client ; le jeton de gestion de l'inscription est gardé chiffré (RFC 7592).
-- **Coffre** (`coffre.ts`) : jetons chiffrés (`VAULT_ENC_KEY`), jamais rendus ni journalisés. Chaque écriture compare ce qu'elle a lu : coupure,
+- **Coffre** (`coffre.ts`) : jetons chiffrés (Worker coffre, `docs/COFFRE.md`), jamais rendus ni journalisés. Chaque écriture compare ce qu'elle a lu : coupure,
   renouvellement et rebranchement peuvent se croiser. Un jeton neuf sans connexion est révoqué, jamais rendu.
   Rebrancher ne remplace rien : les deux comptes se montrent, la personne choisit, l'autre jeu est révoqué. « Coupé » se dit de chez eux seulement confirmé.
 - **Porte MCP** (`porte.ts`) : `notion.<outil>`, avec le jeton de la personne, aucune identité du Hub. Visible d'une connexion IA dont le consentement

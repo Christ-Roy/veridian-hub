@@ -54,7 +54,7 @@ function fauxDb(perdreLaCourse = false) {
 let journal: ReturnType<typeof vi.spyOn>;
 let mem: ReturnType<typeof secretsMemoire>;
 beforeEach(() => {
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
   mem = secretsMemoire();
   journal = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });

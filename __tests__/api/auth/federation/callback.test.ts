@@ -88,11 +88,11 @@ describe('GET callback', () => {
     expect((await revenir()).headers.getSetCookie().join('\n')).not.toMatch(/veridian-porte=/);
   });
   it('identifiant inconnu d\'un fournisseur sans adresse : première entrée, identité scellée, aucune session', async () => {
-    vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+    vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
     m.resoudre.mockResolvedValue({ refus: 'non_relie' });
     const r = await revenir();
     expect(lieu(r)).toBe('/auth/premiere-entree');
-    expect(r.headers.getSetCookie().join('\n')).toMatch(/veridian-premiere-entree=v1\..*Max-Age=900/i);
+    expect(r.headers.getSetCookie().join('\n')).toMatch(/veridian-premiere-entree=f1\..*Max-Age=900/i);
     expect([m.ticket.mock.calls.length, m.signIn.mock.calls.length]).toEqual([0, 0]);
   });
   it('venu d\'une app : il y retourne', async () => expect(lieu(await revenir({ bounce: true }))).toBe('/api/auth/bounce/complete'));

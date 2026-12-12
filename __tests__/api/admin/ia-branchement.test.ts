@@ -40,7 +40,7 @@ beforeEach(() => {
   mem = secretsMemoire();
   definirSecretsHub(mem.secrets);
   process.env.ADMIN_SECRET = SECRET;
-  process.env.VAULT_ENC_KEY = 'k'.repeat(48);
+  process.env.FLUX_COOKIE_KEY = 'k'.repeat(48);
   m.findUnique.mockResolvedValue({ email: 'r@veridian.site', supabaseUserId: 'hub-robert', emailVerified: new Date() });
   m.upsert.mockImplementation(async ({ create }: { create: Record<string, string> }) => ({ ...create, updatedAt: new Date() }));
   m.verifier.mockResolvedValue({ etat: 'reconnue', statut: 200 });

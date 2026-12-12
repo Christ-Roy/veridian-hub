@@ -34,7 +34,7 @@ beforeEach(() => {
   mem = secretsMemoire();
   definirSecretsHub(mem.secrets);
   vi.clearAllMocks();
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
   vi.spyOn(console, 'error').mockReturnValue();
   m.audits.length = 0;
   base.connexionExterne.vider();

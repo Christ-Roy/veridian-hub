@@ -26,7 +26,7 @@ const db = {
 let delies: string[] = [];
 let obligatoire: string | null = null;
 beforeEach(() => {
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
   definirSecretsHub(secretsMemoire().secrets);
   tenants = [{ id: 'T', slug: 'client', status: 'active', metadata: {} }, { id: 'E', slug: 'epreuve', status: 'active', metadata: TEST }];
   idps = [];

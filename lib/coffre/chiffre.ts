@@ -2,14 +2,12 @@
  * Chiffrement au repos du coffre (VER-284, docs/COFFRE.md). Primitives communes au coffre d'organisation et au coffre
  * des clés d'IA (`lib/ia/coffre.ts`, façade).
  *
- * AES-256-GCM. La clé de chiffrement est dérivée de `VAULT_ENC_KEY` (Nomad Variable `nomad/jobs/hub`) par HKDF-SHA256,
- * avec un CONTEXTE propre à l'usage : une clé d'un genre ne se déchiffre jamais avec le contexte d'un autre genre.
- * IV aléatoire de 12 octets par chiffrement, étiquette GCM vérifiée au déchiffrement.
- *
- * L'empreinte (reconnaître un doublon ou une rotation sans garder la valeur) est un HMAC-SHA256 dont la clé est dérivée
- * de `VAULT_ENC_KEY` : sans la clé maîtresse, un déroulement de la base ne permet pas de deviner une valeur.
+ * AES-256-GCM. La clé de chiffrement est dérivée d'une clé maîtresse PASSÉE PAR L'APPELANT (`scellerAvec`, `ouvrirAvec` ;
+ * aujourd'hui `FLUX_COOKIE_KEY` via `lib/ia/coffre.ts`) par HKDF-SHA256, avec un CONTEXTE propre à l'usage : une clé d'un
+ * genre ne se déchiffre jamais avec le contexte d'un autre genre. IV aléatoire de 12 octets, étiquette GCM vérifiée.
+ * Ce module ne lit aucune variable d'environnement (l'ancienne clé du coffre est retirée depuis le 12/12).
  */
-import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 
 export const GENRES = ['cle-ia', 'jeton-fournisseur', 'cle-api-app', 'autre'] as const;
 export type Genre = (typeof GENRES)[number];
@@ -19,27 +17,15 @@ export const estGenre = (v: unknown): v is Genre => typeof v === 'string' && (GE
 export const contexteGenre = (g: Genre): string => `veridian-hub/coffre/${g}/v2`;
 
 export class CoffreIndisponible extends Error {
-  constructor(message = 'coffre_indisponible : VAULT_ENC_KEY absente') {
+  constructor(message = 'coffre_indisponible : clé absente') {
     super(message);
     this.name = 'CoffreIndisponible';
   }
 }
 
-/** Une clé maîtresse de 32 caractères au moins, ou refus net. */
-function valider(m: string | undefined, nom: string): string {
-  const v = m?.trim();
-  if (!v || v.length < 32) throw new CoffreIndisponible(`coffre_indisponible : ${nom} absente ou trop courte`);
-  return v;
-}
-
-/** La clé de l'ancien coffre (`VAULT_ENC_KEY`). Retirée du job : tout ce qui la lit refuse net. */
-function maitre(env: NodeJS.ProcessEnv): string {
-  return valider(env.VAULT_ENC_KEY, 'VAULT_ENC_KEY');
-}
-
-/** Clé dérivée pour un contexte donné (chiffrement) ou son HMAC (empreinte), à partir d'une clé maîtresse explicite. */
-function cleDerivee(master: string, contexte: string, usage: 'chiffre' | 'empreinte' = 'chiffre'): Buffer {
-  return Buffer.from(hkdfSync('sha256', master, Buffer.alloc(0), usage === 'chiffre' ? contexte : `${contexte}/empreinte`, 32));
+/** Clé dérivée pour un contexte donné, à partir d'une clé maîtresse explicite. */
+function cleDerivee(master: string, contexte: string): Buffer {
+  return Buffer.from(hkdfSync('sha256', master, Buffer.alloc(0), contexte, 32));
 }
 
 /** `<version>.<iv>.<etiquette>.<chiffre>`, chaque partie en base64url, scellé par la clé maîtresse donnée. */
@@ -56,19 +42,6 @@ export function ouvrirAvec(master: string, scelle: string, contexte: string, ver
   const d = createDecipheriv('aes-256-gcm', cleDerivee(master, contexte), Buffer.from(iv, 'base64url'));
   d.setAuthTag(Buffer.from(etiquette, 'base64url'));
   return Buffer.concat([d.update(Buffer.from(chiffre, 'base64url')), d.final()]).toString('utf8');
-}
-
-export function sceller(clair: string, contexte: string, version: string, env: NodeJS.ProcessEnv = process.env): string {
-  return scellerAvec(maitre(env), clair, contexte, version);
-}
-
-export function ouvrir(scelle: string, contexte: string, version: string, env: NodeJS.ProcessEnv = process.env): string {
-  return ouvrirAvec(maitre(env), scelle, contexte, version);
-}
-
-/** Empreinte keyed : reconnaît une valeur sans la garder en clair. */
-export function empreinte(clair: string, contexte: string, env: NodeJS.ProcessEnv = process.env): string {
-  return createHmac('sha256', cleDerivee(maitre(env), contexte, 'empreinte')).update(clair, 'utf8').digest('hex');
 }
 
 /** Ce qui peut s'afficher d'une valeur : ses 4 derniers caractères. */

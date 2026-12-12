@@ -37,7 +37,7 @@ const confirmer = (email: string, c: string, p = P, now = new Date(T0.getTime() 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('AUTH_SECRET', 's'.repeat(40));
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
   for (const l of [codesPremiere, essaisPremiere, codesParAdresse]) l.reset();
   m.secondaire = null;
   m.entrer.mockImplementation(async (_d: unknown, _i: unknown, q: object) => q);

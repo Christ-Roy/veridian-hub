@@ -1,8 +1,8 @@
 # Coffre : séparer la clé du chiffré (VER-284)
 
 Ordre de Robert, relayé par la parente (11/12/2026). Décision d'architecture : **la clé et le chiffré ne vivent plus
-au même endroit.** Aujourd'hui, un VPS compromis ou une sauvegarde volée de pg-saas livre tout : `VAULT_ENC_KEY` et les
-scellés sont chez nous. C'est aussi une exigence de CASA (vérification Google des portées Gmail restreintes).
+au même endroit.** Avant ce chantier, un VPS compromis ou une sauvegarde volée de pg-saas livrait tout : la clé maîtresse et les
+scellés étaient chez nous. C'est aussi une exigence de CASA (vérification Google des portées Gmail restreintes).
 
 ## Cible
 
@@ -120,7 +120,7 @@ pg-saas). Ops le relève avec la requête indiquée, avant toute migration.
 | `fournisseur_connexions.acces_chiffre`, `refresh_chiffre` | `lib/fournisseurs/connexion.ts` | jetons du tenant chez Microsoft, Google, Infomaniak | Worker, organisation = `tenantId`, genre `jeton-fournisseur`, nom `fx-<empreinte>-<version>` ; **colonnes = marques de version** | **sans repli (12/12)** ; colonnes conservées (marques, voir « Colonnes-marques ») |
 | `evenement_abonnements.secret_chiffre` | `lib/evenements/abonnement.ts` | secret Standard Webhooks d'une source d'événements | Worker sous l'organisation, nom `abo-<sha256>`, genre `abonnement-evenement` | **sans repli (12/12), colonne retirée** (migration `20261212030000_coffre_sans_repli`) |
 | `oidc_clients.secret_chiffre` | `lib/oidc/secrets-clients.ts` | secrets des clients OIDC du Hub (nos apps) | **reste au Hub** (décision du 12/12, ci-dessous) | hors coffre |
-| Cookies : flux OIDC, SAML, connecteurs, premier accès | `lib/federation/{oidc,saml,premiere}.ts`, `lib/connecteurs/oauth.ts` | état de flux de quelques minutes, **dans des cookies**, pas en base | aucune migration : ils ne sont pas dans le dump | à re-clé avant le retrait de `VAULT_ENC_KEY` |
+| Cookies : flux OIDC, SAML, connecteurs, premier accès | `lib/federation/{oidc,saml,premiere}.ts`, `lib/connecteurs/oauth.ts` | état de flux de quelques minutes, **dans des cookies**, pas en base | aucune migration : ils ne sont pas dans le dump | re-clé sur `FLUX_COOKIE_KEY` (12/12) |
 
 **Colonnes versionnées** (`lib/coffre/versions.ts`, pour les trois tables ci-dessus) : ces colonnes sont comparées avant d'écrire
 (`WHERE acces_chiffre = <lu>`). Elles ne portent donc plus le secret mais une marque `coffre:<version>`, et le Worker garde le secret
@@ -179,34 +179,22 @@ version neuve : la marque d'une connexion en service ne vaut donc plus `coffre:m
 autre clé de version casserait toutes les connexions en service** (aucune ligne ne saurait plus quelle version lire). Ces colonnes restent
 jusqu'à une décision : une colonne `coffre_version` (copie des marques, puis retrait) ou une version déterministe avec compteur.
 
-## Ce qui reste (et pourquoi la clé n'est pas encore retirée)
+## Historique
 
-`VAULT_ENC_KEY` ne peut pas être retirée tant que les modules du tableau ci-dessus lisent leurs colonnes avec elle. La retirer
-maintenant casserait les branchements IA, les connexions Gmail et Microsoft, les fournisseurs d'identité et les abonnements.
-Ordre proposé, chaque étape mesurée avant la suivante :
+12/12 : VAULT_ENC_KEY retirée, cookies sous FLUX_COOKIE_KEY. Le code (`lib/coffre/chiffre.ts`, `lib/ia/coffre.ts`), les gabarits
+Nomad, les compose et les exemples d'environnement ne la citent plus. Les secrets en base sont dans le Worker coffre.
 
-1. VER-283 fusionné (jeton de compte de service, échange RFC 8693).
-2. Porter `connexion_externe` et `fournisseur_connexions` (CASA), puis `tenant_idp`, `ia_branchements`, `connecteur_clients`, `evenement_abonnement`.
-3. Re-clé des cookies de flux sur une clé dédiée (pas `VAULT_ENC_KEY`). Code prêt (`FLUX_COOKIE_KEY`, section « Bascule des cookies de flux ») ; la bascule reste à faire par ops.
-4. Migration des données (`scripts/coffre-migrer.ts`, étendue à chaque table), puis preuve à zéro.
-5. Retrait du repli dans le code, puis migration Prisma séparée, « à appliquer après la migration des données » : vidage et suppression des colonnes chiffrées (la table `coffre_secrets` du premier dessin n'a jamais été déployée : retirée de la branche le 11/12).
-6. Retrait de `VAULT_ENC_KEY` du job Nomad (ops).
-
-L'étape 5 n'est pas écrite : elle serait fausse aujourd'hui.
-
-## Bascule des cookies de flux (`FLUX_COOKIE_KEY`)
+## Cookies de flux (`FLUX_COOKIE_KEY`)
 
 Les scellés de flux (cookies de fédération OIDC et SAML, première entrée, connecteurs, fournisseurs d'identité) sont dans
-`lib/ia/coffre.ts`. Ils ne sont jamais en base. Le préfixe du scellé dit quelle clé l'a posé, sans essai aveugle :
+`lib/ia/coffre.ts`. Ils ne sont jamais en base. Un seul format :
 
 | Préfixe | Clé | Usage |
 |---|---|---|
-| `f1.` | `FLUX_COOKIE_KEY` (≥ 32 caractères) | scellé dès qu'elle est posée |
-| `v1.` | `VAULT_ENC_KEY` (ancienne) | lu seulement tant que `VAULT_ENC_KEY` est posée ; journal `[cookie-flux][ancienne-cle]` à chaque ouverture |
+| `f1.` | `FLUX_COOKIE_KEY` (≥ 32 caractères, obligatoire dans le gabarit du job) | seul format scellé et lu |
 
-Sans `FLUX_COOKIE_KEY` : scellé `v1.` comme avant. Posée mais trop courte : refus net, jamais de repli sur l'ancienne.
-Un scellé `v1.` sans `VAULT_ENC_KEY` est refusé (`CoffreIndisponible`, attrapé par chaque appelant : refus, pas d'erreur non gérée).
-Tests : `__tests__/lib/ia/coffre.test.ts` (bascule vers FLUX_COOKIE_KEY).
+`FLUX_COOKIE_KEY` absente ou trop courte : `CoffreIndisponible`, refus net. Un scellé `v1.` (ancienne clé) est refusé sans être lu.
+Tests : `__tests__/lib/ia/coffre.test.ts` (« retrait de VAULT_ENC_KEY »).
 
 **Durée de vie maximale d'un cookie de flux, mesurée dans le code (au 12/12) :**
 
@@ -221,26 +209,7 @@ Tests : `__tests__/lib/ia/coffre.test.ts` (bascule vers FLUX_COOKIE_KEY).
 Le `state` du fournisseur d'identité (`lib/fournisseurs/connexion.ts`, `TRANSACTION_S`) ne vit pas dans un cookie : il voyage
 dans l'URL d'autorisation, valable 600 s par son `exp`. Aucun cookie de flux ne dépasse **900 s**.
 
-**Délai avant de retirer `VAULT_ENC_KEY` : 900 s après la fin du redémarrage roulant** (le dernier scellé `v1.` émis par
-une instance encore sur l'ancien code), donc 20 min de marge conseillées.
-
-### Procédure (ops, avec Robert)
-
-1. Poser `FLUX_COOKIE_KEY` dans `nomad/jobs/hub` (`openssl rand -hex 32`, rangée au coffre opérateur, jamais dans le dépôt).
-   Le job la rend seulement si elle est posée (`{{ with .FLUX_COOKIE_KEY }}`). Staging d'abord si on veut une répétition.
-2. Redémarrage roulant : `scripts/redemarrer-roulant.sh` (ou `nomad-v run hub` par la CI).
-3. Cas 76 AVANT : `SSO_COOKIE_ETAPE=avant bash scripts/test-systeme-sso.sh 76-` (démarre le parcours, garde l'état dans `.run/cookie-flux.json`).
-   Le cookie de flux est scellé `f1.` si la bascule est faite, `v1.` sinon : le résultat l'écrit.
-4. Cas 76 APRÈS : `SSO_COOKIE_ETAPE=apres bash scripts/test-systeme-sso.sh 76-` (le parcours doit aboutir : `federation=reliee`).
-   Un cookie `v1.` démarré avant la bascule doit donc encore s'ouvrir ; le journal `[cookie-flux][ancienne-cle]` le montre.
-5. Attendre 900 s après la fin du redémarrage roulant, puis vérifier **zéro** `[cookie-flux][ancienne-cle]` sur cette durée :
-   `obs search '[cookie-flux][ancienne-cle]'` (Loki). Une seule occurrence = un cookie encore à l'ancienne clé : attendre et recompter.
-6. Retirer `VAULT_ENC_KEY` du job Nomad (ops), puis la lecture `v1.` (branche `VERSION` de `lib/ia/coffre.ts`, la double lecture)
-   dans une PR de code à part, avec la preuve à zéro de l'étape 5 en tête du corps de commit.
-7. Vérifier qu'un cookie `v1.` est refusé net une fois la clé retirée (test de contrat, déjà couvert par `coffre.test.ts`).
-
-`empreinte()` de `lib/coffre/chiffre.ts` n'a aucun appelant en production (seul son test l'utilise) : rien de persisté ne dépend
-de `VAULT_ENC_KEY` par cette voie. Elle peut partir avec la clé, sans migration.
+Un cookie `v1.` encore en vol au retrait aurait expiré au plus tard 900 s après le dernier redémarrage roulant sur l'ancien code.
 
 ## Migration (script)
 

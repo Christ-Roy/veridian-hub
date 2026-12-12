@@ -38,7 +38,7 @@ const db = {
 } as never;
 const ligne = () => base.connexionExterne.lignes[0];
 beforeAll(async () => {
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
   s = await ouvrirService();
   reg.l.push({ cle: 'essai', nom: 'Essai', texte: '', mcpUrl: s.mcpUrl, oauth: s.hotes, outils: { chercher: { acces: 'lecture', empreinte: empreinteOutil(OUTILS_JETABLES[0]) }, ecrire: { acces: 'ecriture', empreinte: empreinteOutil(OUTILS_JETABLES[1]) } } });
 });

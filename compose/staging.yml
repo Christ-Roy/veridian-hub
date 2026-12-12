@@ -120,7 +120,7 @@ services:
       # ─── Services tiers staging ────────────────────────────────────────
       BREVO_API_KEY: ${BREVO_API_KEY_STAGING:-}
       CRON_SECRET: staging-cron-secret
-      VAULT_ENC_KEY: ${VAULT_ENC_KEY_STAGING:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+      FLUX_COOKIE_KEY: ${FLUX_COOKIE_KEY_STAGING:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
       NEXT_PUBLIC_GTM_ID: ""
 
       # ─── Admin API + Invitation HMAC (E2E only) ────────────────────────

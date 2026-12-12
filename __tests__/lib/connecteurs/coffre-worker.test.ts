@@ -30,7 +30,7 @@ const jeton = (secrets: SecretsHub, o: object = {}) => jetonDe(db, 'h', N, R, { 
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
   vi.spyOn(console, 'error').mockReturnValue();
   journal = vi.spyOn(console, 'warn').mockImplementation(() => {});
   base.connexionExterne.vider();
