@@ -259,7 +259,7 @@ jobs:
         id: build1
         if: steps.version.outputs.reprise != 'true'
         continue-on-error: true
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
@@ -275,7 +275,7 @@ jobs:
       # Échecs passagers du push GHCR (« context deadline exceeded »).
       - name: Build and push (second essai)
         if: steps.build1.outcome == 'failure' && steps.version.outputs.reprise != 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
