@@ -19,7 +19,7 @@ import { lookup } from './lib/hub-admin';
 import { contexteDe } from './lib/monde';
 import { creerCompteProuve, type Compte } from './lib/parcours';
 
-const WORKER = process.env.COFFRE_WORKER_URL || 'https://coffre-clients.brunon5robert.workers.dev';
+const WORKER = process.env.COFFRE_WORKER_URL || 'https://coffre.veridian.site';
 const sabotage = process.env.SSO_SABOTAGE ?? '';
 
 async function jetonToken(champs: Record<string, string>): Promise<{ statut: number; j: Record<string, string> }> {
