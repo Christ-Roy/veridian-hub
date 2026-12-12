@@ -43,6 +43,22 @@ const emailCrm = async (page: Page) =>
     })
     .catch(() => null);
 
+/**
+ * La session d'un contexte, lue par REQUÊTE avec son seul jar (`__Host-twenty-session`, host-only sur l'espace), sans jamais charger le front :
+ * sans les jetons du localStorage, le front se croit déconnecté, part sur /welcome et peut révoquer la session lui-même (CRM, 12/12), ce qui
+ * rendrait C muet avant la coupure, ou vert sans que le back-channel y soit pour rien.
+ */
+const emailParRequete = async (ctx: BrowserContext, origine: string) =>
+  ctx.request
+    .post(`${origine}/metadata`, {
+      headers: { 'content-type': 'application/json', 'x-twenty-session-cookie': '1', origin: origine },
+      data: { query: '{currentUser{email}}' },
+      timeout: 15_000,
+    })
+    .then((r) => r.json().catch(() => null))
+    .then((j) => (j as { data?: { currentUser?: { email?: string } } } | null)?.data?.currentUser?.email ?? null)
+    .catch(() => null);
+
 /** Seuls les cookies du Hub : une session CRM restée ferait passer A sans OIDC. */
 async function hubSeul(browser: Browser, ctxHub: BrowserContext) {
   const etat = await ctxHub.storageState();
@@ -124,19 +140,18 @@ cas('twenty', 'C. « Se déconnecter partout » au Hub : le cookie du CRM, gard�
     const espace = new URL(page.url()).origin;
     const etat = await ctx.storageState();
     garde = await browser.newContext({ storageState: { cookies: etat.cookies.filter((c) => duCrm(new URL(`https://${c.domain.replace(/^\./, '')}`))), origins: [] } });
-    const g = await garde.newPage();
-    await g.goto(`${espace}/`, { waitUntil: 'domcontentloaded' }).catch(() => undefined);
-    await g.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
-    if (!(await emailCrm(g))) throw new Error('le cookie gardé à part n\'ouvre pas le CRM avant la coupure : rien à juger');
+    if (!(await emailParRequete(garde, espace))) throw new Error('le cookie gardé à part n\'ouvre pas le CRM avant la coupure : rien à juger');
     const hp = await ctx.newPage();
     await hp.goto(`${HUB_URL}/dashboard`, { waitUntil: 'domcontentloaded' });
     const statut = await hp.evaluate(async () => (await fetch('/api/account/sessions/revoke-all', { method: 'POST' })).status);
     if (statut !== 200) throw new Error(`« se déconnecter partout » refusé par le Hub (HTTP ${statut})`);
     let apres: string | null = 'x';
     for (let i = 0; i < 15 && apres; i++) {
-      await g.waitForTimeout(1_000);
-      apres = await emailCrm(g);
+      await new Promise((f) => setTimeout(f, 1_000));
+      apres = await emailParRequete(garde, espace);
     }
+    // Capture de fin seulement, APRÈS la lecture : le front chargé ici ne peut plus fausser le verdict.
+    const g = await garde.newPage();
     await g.goto(`${espace}/`, { waitUntil: 'domcontentloaded' }).catch(() => undefined);
     await g.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
     await capturer(g, 'deconnexion-partout');
