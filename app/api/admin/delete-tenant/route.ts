@@ -10,6 +10,7 @@ import { deconnecterOidc } from '@/lib/oidc/deconnexion';
 import { resolveActor, writeAuditLog } from '@/lib/admin/audit-log';
 import { authenticateAdmin } from '@/lib/admin/authenticate';
 import { prisma } from '@/lib/prisma';
+import { isTestAccount } from '@/lib/sync/test-residue';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -81,11 +82,20 @@ export async function DELETE(request: NextRequest) {
       // Perf: 1 query updateMany au lieu de N×update
       // (cf. todo/2026-05-21-fix-n1-soft-delete-tenants.md).
       // Atomicité Postgres en bonus.
-      const result = await prisma.tenant.updateMany({
-        where: { id: { in: tenants.map((t) => t.id) } },
-        data: { status: 'deleted', deletedAt: new Date() },
-      });
-      actions.push(`Soft-deleted ${result.count} tenant(s)`);
+      // Compte de TEST (même critère que reconcile, lib/sync/test-residue.ts) : l'organisation s'efface vraiment. Robert, 12/12 :
+      // « pourquoi on a autant de workspace sur hub » — 1 210 organisations de batterie supprimées en douceur s'étaient
+      // accumulées. Un compte réel garde la suppression douce (trace, jamais reprise par userId).
+      const ids = tenants.map((t) => t.id);
+      if (isTestAccount(email)) {
+        const result = await prisma.tenant.deleteMany({ where: { id: { in: ids } } });
+        actions.push(`Purged ${result.count} test tenant(s)`);
+      } else {
+        const result = await prisma.tenant.updateMany({
+          where: { id: { in: ids } },
+          data: { status: 'deleted', deletedAt: new Date() },
+        });
+        actions.push(`Soft-deleted ${result.count} tenant(s)`);
+      }
 
       // Garde la trace par-tenant pour l'audit (IDs + warnings notifuse).
       for (const tenant of tenants) {

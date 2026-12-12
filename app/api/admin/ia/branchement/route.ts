@@ -18,9 +18,9 @@ import { z } from 'zod';
 import { authenticateAdmin } from '@/lib/admin/authenticate';
 import { writeAuditLog } from '@/lib/admin/audit-log';
 import { brancher, branchementsDe, FOURNISSEURS, revoquer, type Fournisseur } from '@/lib/ia/branchements';
-import { CoffreIndisponible } from '@/lib/ia/coffre';
 import { verifierCle } from '@/lib/ia/verifier-cle';
 import { prisma } from '@/lib/prisma';
+import { coffreIndisponible } from '@/lib/coffre/bascule';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ email: c.email, branchement: v, verification });
   } catch (err) {
-    if (err instanceof CoffreIndisponible) return NextResponse.json({ error: 'coffre_indisponible' }, { status: 503 });
+    if (coffreIndisponible(err)) return NextResponse.json({ error: 'coffre_indisponible' }, { status: 503 });
     if (err instanceof Error && err.message === 'cle_invalide') return NextResponse.json({ error: 'cle_invalide' }, { status: 400 });
     console.error('[ia] branchement admin : échec', err instanceof Error ? err.name : 'erreur'); // jamais le message
     return NextResponse.json({ error: 'erreur_interne' }, { status: 500 });

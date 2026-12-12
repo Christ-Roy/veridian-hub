@@ -55,7 +55,7 @@ export function sortieDe(base: URL, cookie: { nom: string; chemin: string }): So
 }
 
 /** Le fournisseur d'une transaction : actif, ou celui que son propriétaire essaie. */
-export const idpDe = (t: Transaction): Promise<IdpPret | null> => (t.essai ? idpPret(prisma, { id: t.idp }, process.env, true) : idpPret(prisma, { id: t.idp }));
+export const idpDe = (t: Transaction): Promise<IdpPret | null> => (t.essai ? idpPret(prisma, { id: t.idp }, true) : idpPret(prisma, { id: t.idp }));
 
 export async function conclure(request: NextRequest, base: URL, i: IdpPret, t: Transaction, identite: Identite, sortie: Sortie): Promise<NextResponse> {
   const { vers } = sortie;

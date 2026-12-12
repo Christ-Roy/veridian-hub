@@ -26,7 +26,7 @@ l'espace), jamais par le connecteur. Avant d'afficher « Mon IA », l'app lit `P
 
 | Élément | Où | Règle |
 |---|---|---|
-| Le branchement (`moteur`, fournisseur, modèle, clé) | table `ia_branchements`, une ligne par utilisateur et fournisseur | Clé chiffrée au repos (AES-256-GCM, `VAULT_ENC_KEY` de `nomad/jobs/hub`, IV par ligne, empreinte pour reconnaître sans révéler). Jamais renvoyée, affichée ni journalisée ; seuls les 4 derniers caractères se montrent. Révocable d'un clic, la ligne est effacée. |
+| Le branchement (`moteur`, fournisseur, modèle, clé) | table `ia_branchements`, une ligne par utilisateur et fournisseur | Clé chiffrée au repos (AES-256-GCM, coffre d'organisation, Worker coffre, `docs/COFFRE.md`). Jamais renvoyée, affichée ni journalisée ; seuls les 4 derniers caractères se montrent. Révocable d'un clic, la ligne est effacée. |
 | L'interrupteur | table `ia_activations` (`hub_user_id`, `tenant_id`, `app`) | **Allumé d'office** dès qu'une IA est branchée (Robert, 23/11 : « je ne veux pas avoir à cliquer »). Une ligne à `enabled = false` est un retrait volontaire pour cette app et ce tenant : la route refuse (`chat_desactive`). L'espace doit toujours être à l'utilisateur, et la session reste liée au triplet (menace 7). |
 | Le journal | `audit_log` (action `ia.*`) | Qui, quelle app, quel tenant, quel outil, combien de jetons, refus et confirmations. Jamais le contenu des messages ni la clé. |
 | Les plafonds | par branchement : messages par minute, jetons par jour, appels d'outils par tour | Valeurs par défaut prudentes, modifiables par l'utilisateur à la baisse. |

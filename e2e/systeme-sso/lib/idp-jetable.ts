@@ -2,7 +2,7 @@
  * Fournisseur OIDC JETABLE (VER-227 S2) : vit dans le processus qui l'ouvre, meurt avec lui. Découverte, code avec PKCE, jeton signé ES256. La
  * prochaine identité se choisit (`dire`), et chaque mensonge se commande (`mentir`) pour voir le Hub le refuser. Sert aux tests et à la batterie.
  */
-import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
 import { createServer } from 'node:http';
 
 export type IdentiteDite = { sub: string; email?: string; email_verified?: boolean; name?: string };
@@ -13,13 +13,21 @@ const signer = (cle: KeyObject, kid: string, claims: object, alg: 'ES256' | 'RS2
   return `${corps}.${sign('sha256', Buffer.from(corps), alg === 'RS256' ? cle : { key: cle, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
 };
 
-/** `RS256` : réglé comme Infomaniak (RS256 seul). */
-export async function ouvrirIdp(hote = '127.0.0.1', alg: 'ES256' | 'RS256' = 'ES256') {
+/**
+ * Ce qu'un fournisseur jetable doit garder pour REPRENDRE la même identité après un arrêt (cas 76, bascule des cookies) :
+ * sa clé de signature, son secret client et son port. Vit dans `.run/`, jamais affiché.
+ */
+export type Persistance = { privee: JsonWebKey; secret: string; port: number };
+
+/** `RS256` : réglé comme Infomaniak (RS256 seul). `persistant` : relance le MÊME fournisseur (mêmes clés, secret, port). */
+export async function ouvrirIdp(hote = '127.0.0.1', alg: 'ES256' | 'RS256' = 'ES256', persistant?: Persistance) {
   const paire = () => (alg === 'RS256' ? generateKeyPairSync('rsa', { modulusLength: 2048 }) : generateKeyPairSync('ec', { namedCurve: 'P-256' }));
-  const { privateKey, publicKey } = paire();
+  const { privateKey, publicKey } = persistant
+    ? (() => { const privee = createPrivateKey({ key: persistant.privee, format: 'jwk' }); return { privateKey: privee, publicKey: createPublicKey(privee) }; })()
+    : paire();
   const autre = paire().privateKey;
   let portee = '';
-  const client = { id: 'hub-epreuve', secret: randomBytes(24).toString('base64url') };
+  const client = { id: 'hub-epreuve', secret: persistant?.secret ?? randomBytes(24).toString('base64url') };
   const codes = new Map<string, { nonce: string; challenge: string; redirect: string; qui: IdentiteDite }>();
   let qui: IdentiteDite = { sub: 'personne' };
   let mensonge: Mensonge = null;
@@ -80,7 +88,7 @@ export async function ouvrirIdp(hote = '127.0.0.1', alg: 'ES256' | 'RS256' = 'ES
     }
     json({ error: 'not_found' }, 404);
   });
-  await new Promise<void>((ok, ko) => { serveur.once('error', ko); serveur.listen(0, hote, ok); });
+  await new Promise<void>((ok, ko) => { serveur.once('error', ko); serveur.listen(persistant?.port ?? 0, hote, ok); });
   base = `http://${hote}:${(serveur.address() as { port: number }).port}`;
   return {
     issuer: base,
@@ -94,6 +102,8 @@ export async function ouvrirIdp(hote = '127.0.0.1', alg: 'ES256' | 'RS256' = 'ES
     silencieux: (x: string | null) => { silence = x; },
     /** La dernière portée demandée. */
     portee: () => portee,
+    /** De quoi le relancer à l'identique (cas 76). */
+    persistance: (): Persistance => ({ privee: privateKey.export({ format: 'jwk' }) as JsonWebKey, secret: client.secret, port: (serveur.address() as { port: number }).port }),
     fermer: () => new Promise<void>((ok) => { serveur.closeAllConnections(); serveur.close(() => ok()); }),
   };
 }

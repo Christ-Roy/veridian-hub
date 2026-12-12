@@ -57,7 +57,7 @@ beforeAll(async () => {
   process.env.COFFRE_WORKER_URL = URL_WORKER;
   process.env.COFFRE_ALERTE_SECRET = ALERTE_SECRET;
   process.env.CRM_HUB_API_SECRET = SECRET_CRM;
-  process.env.VAULT_ENC_KEY = 'k'.repeat(43);
+  process.env.FLUX_COOKIE_KEY = 'k'.repeat(43);
 });
 afterAll(() => {
   vi.unstubAllGlobals();

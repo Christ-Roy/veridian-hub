@@ -38,13 +38,13 @@ type LigneClient = { connecteur: string; retour: string; secretChiffre: string |
 /** Le secret de notre client chez le service : le Worker (marque), sinon l'ancienne colonne chiffrée. */
 export const secretClient = async (l: LigneClient, d: Deps = {}): Promise<string | undefined> => {
   if (!l.secretChiffre) return undefined;
-  const x = await ouvrir<{ valeur: string }>(d.secrets ?? secretsHubCourant(), emplacementClient(l.connecteur, l.retour, 'secret'), l.secretChiffre, () => ({ valeur: dechiffrer(l.secretChiffre!) }));
+  const x = await ouvrir<{ valeur: string }>(d.secrets ?? secretsHubCourant(), emplacementClient(l.connecteur, l.retour, 'secret'), l.secretChiffre);
   return x?.valeur;
 };
 /** Jeton et adresse de gestion de notre inscription (RFC 7592). `null` : pas de jeton, ou illisible. */
 export const gestionClient = async (l: LigneClient, d: Deps = {}): Promise<{ jeton: string; adresse: string } | null> =>
   l.gestionChiffre
-    ? ouvrir<{ jeton: string; adresse: string }>(d.secrets ?? secretsHubCourant(), emplacementClient(l.connecteur, l.retour, 'gestion'), l.gestionChiffre, () => JSON.parse(dechiffrer(l.gestionChiffre!)) as { jeton: string; adresse: string })
+    ? ouvrir<{ jeton: string; adresse: string }>(d.secrets ?? secretsHubCourant(), emplacementClient(l.connecteur, l.retour, 'gestion'), l.gestionChiffre)
     : null;
 
 const Transaction = z.object({ t: z.literal('connecteur'), cle: z.string(), userId: z.string(), state: z.string(), verifier: z.string(), exp: z.number() });
@@ -128,9 +128,9 @@ async function inscrire(db: Db, c: Connecteur, retour: string, d: Deps): Promise
   let gestionChiffre: string | null = null;
   try {
     tenir(poser(conf, c, d), c, d);
-    // Worker d'abord ; absent (`coffre_indisponible`), l'ancienne colonne chiffrée comme avant.
-    if (i.secret) secretChiffre = (await sceller(secrets, emplacementClient(c.cle, retour, 'secret'), { valeur: i.secret })) ?? chiffrer(i.secret);
-    if (i.jeton) gestionChiffre = (await sceller(secrets, emplacementClient(c.cle, retour, 'gestion'), { jeton: i.jeton, adresse: i.adresse })) ?? chiffrer(JSON.stringify({ jeton: i.jeton, adresse: i.adresse }));
+    // Le Worker seul : absent (`coffre_indisponible`), l'inscription échoue et rien n'est gardé.
+    if (i.secret) secretChiffre = await sceller(secrets, emplacementClient(c.cle, retour, 'secret'), { valeur: i.secret });
+    if (i.jeton) gestionChiffre = await sceller(secrets, emplacementClient(c.cle, retour, 'gestion'), { jeton: i.jeton, adresse: i.adresse });
     await db.connecteurClient.create({ data: { connecteur: c.cle, retour, clientId: i.clientId, secretChiffre, gestionChiffre } });
   } catch (err) {
     // Rien n'a de ligne : les versions posées au Worker n'ont plus de lien.

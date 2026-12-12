@@ -6,10 +6,10 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { writeAuditLog } from '@/lib/admin/audit-log';
 import { brancher, branchementsDe, estFournisseur, revoquer } from '@/lib/ia/branchements';
-import { CoffreIndisponible } from '@/lib/ia/coffre';
 import { contexteUtilisateur } from '@/lib/ia/contexte';
 import { refusSiCroisee } from '@/lib/ia/requete';
 import { prisma } from '@/lib/prisma';
+import { coffreIndisponible } from '@/lib/coffre/bascule';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ branchement: v });
   } catch (err) {
-    if (err instanceof CoffreIndisponible) return NextResponse.json({ error: 'coffre_indisponible' }, { status: 503 });
+    if (coffreIndisponible(err)) return NextResponse.json({ error: 'coffre_indisponible' }, { status: 503 });
     if (err instanceof Error && err.message === 'cle_invalide') return NextResponse.json({ error: 'cle_invalide' }, { status: 400 });
     console.error('[ia] branchement : échec', err instanceof Error ? err.name : 'erreur'); // jamais le message : il peut porter la clé
     return NextResponse.json({ error: 'erreur_interne' }, { status: 500 });

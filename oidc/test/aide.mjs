@@ -6,6 +6,7 @@
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, verify } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,12 +33,43 @@ function migrationOidc() {
   return readFileSync(path.join(dossier, nom, 'migration.sql'), 'utf8');
 }
 
+/** Un port que le système déclare libre à l'instant (listen(0)), pas un tirage au hasard. */
+function portLibre() {
+  return new Promise((ok, ko) => {
+    const s = net.createServer();
+    s.once('error', ko);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => ok(port));
+    });
+  });
+}
+
+/**
+ * Postgres jetable. Pourquoi le port vient du système et qu'on réessaie (12/12) : le tirage au hasard dans 20000-40000 tombait,
+ * sur nos runners (nœuds Nomad, ports dynamiques 20000-32000), sur un port déjà pris ; le `before` échouait et tout le fichier
+ * sortait en échec sans aucun sous-test rouge (deux CI perdues le 12/12).
+ */
 export async function demarrerPg() {
-  const dir = mkdtempSync(path.join(tmpdir(), 'hub-oidc-pg-'));
-  const port = 20000 + Math.floor(Math.random() * 20000);
-  const moteur = new EmbeddedPostgres({ databaseDir: dir, user: 'hub', password: 'hub', port, persistent: false, onLog: () => {}, onError: () => {} });
-  await moteur.initialise();
-  await moteur.start();
+  let dernier;
+  for (let essai = 0; essai < 3; essai++) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'hub-oidc-pg-'));
+    const port = await portLibre();
+    const moteur = new EmbeddedPostgres({ databaseDir: dir, user: 'hub', password: 'hub', port, persistent: false, onLog: () => {}, onError: () => {} });
+    try {
+      await moteur.initialise();
+      await moteur.start();
+      return await finirPg(moteur, dir, port);
+    } catch (err) {
+      dernier = err;
+      await moteur.stop().catch(() => {});
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  throw dernier;
+}
+
+async function finirPg(moteur, dir, port) {
   await moteur.createDatabase('hub');
   const pool = new pg.Pool({ host: '127.0.0.1', port, user: 'hub', password: 'hub', database: 'hub', max: 5 });
   await pool.query('CREATE SCHEMA IF NOT EXISTS hub_app');

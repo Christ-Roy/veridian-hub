@@ -29,7 +29,7 @@ beforeEach(async () => {
   await db.tenant.create({ data: { id: 'T', userId: 'u', status: 'active', deletedAt: null, metadata: null } });
   await db.mcpApp.create({ data: { appKey: 'twenty', mcpUrl: 'https://crm.test/mcp', enabled: true } });
   await db.integrationPaire.create({ data: { tenantId: 'T', paire: 'notifuse>crm#activite', etat: 'allumee', consentiLe: new Date(), portees: empreintePortees(paire('notifuse>crm#activite')!) } });
-  await poserAbonnement(db as never, { tenantId: 'T', source: 'notifuse', cleExterne: 'ws1', secret: SECRET }, env);
+  await poserAbonnement(db as never, { tenantId: 'T', source: 'notifuse', cleExterne: 'ws1', secret: SECRET });
 });
 
 const ev = (o: Record<string, unknown> = {}) => ({ event: 'message.sent', occurred_at: ISO, rfc_message_id: '<A@Mail.Test>', thread_id: 't1', recipient_email: 'Client@Exemple.fr', from_email: 'nous@veridian.site', from_name: 'Veridian', subject: 'Offre', nature: 'campaign', ...o });

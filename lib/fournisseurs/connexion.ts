@@ -44,17 +44,14 @@ export const emplacementConnexion = (tenantId: string, fournisseur: string): Emp
 export type JetonsConnexion = { acces: string | null; refresh: string };
 type Colonnes = { tenantId: string; fournisseur: string; accesChiffre: string | null; refreshChiffre: string };
 
-/** Les jetons d'une ligne : le Worker d'abord (marque dans la colonne), sinon l'ancienne colonne chiffrée (`[coffre][legacy]`). */
+/** Les jetons d'une ligne : le Worker, désigné par la marque de la colonne. Rien d'autre (le repli a été retiré le 12/12). */
 export const jetonsDe = (secrets: SecretsHub, l: Colonnes): Promise<JetonsConnexion | null> =>
-  ouvrir<JetonsConnexion>(secrets, emplacementConnexion(l.tenantId, l.fournisseur), l.refreshChiffre || l.accesChiffre, () => ({
-    acces: l.accesChiffre ? dechiffrer(l.accesChiffre) : null,
-    refresh: l.refreshChiffre ? dechiffrer(l.refreshChiffre) : '',
-  }));
+  ouvrir<JetonsConnexion>(secrets, emplacementConnexion(l.tenantId, l.fournisseur), l.refreshChiffre || l.accesChiffre);
 
-/** Ce qu'il faut écrire dans les deux colonnes : une marque (Worker), ou les scellés d'avant (Worker absent). */
+/** Ce qu'il faut écrire dans les deux colonnes : la marque de la version neuve. Un Worker absent lève `coffre_indisponible`. */
 async function colonnesDe(secrets: SecretsHub, tenantId: string, fournisseur: string, acces: string, refresh: string): Promise<{ accesChiffre: string; refreshChiffre: string }> {
   const m = await sceller_coffre(secrets, emplacementConnexion(tenantId, fournisseur), { acces, refresh });
-  return m ? { accesChiffre: m, refreshChiffre: refresh ? m : '' } : { accesChiffre: chiffrer(acces), refreshChiffre: refresh ? chiffrer(refresh) : '' };
+  return { accesChiffre: m, refreshChiffre: refresh ? m : '' };
 }
 
 const base64url = (b: Buffer): string => b.toString('base64url');

@@ -88,11 +88,11 @@ describe('GET callback', () => {
     expect((await revenir()).headers.getSetCookie().join('\n')).not.toMatch(/veridian-porte=/);
   });
   it('identifiant inconnu d\'un fournisseur sans adresse : première entrée, identité scellée, aucune session', async () => {
-    vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+    vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
     m.resoudre.mockResolvedValue({ refus: 'non_relie' });
     const r = await revenir();
     expect(lieu(r)).toBe('/auth/premiere-entree');
-    expect(r.headers.getSetCookie().join('\n')).toMatch(/veridian-premiere-entree=v1\..*Max-Age=900/i);
+    expect(r.headers.getSetCookie().join('\n')).toMatch(/veridian-premiere-entree=f1\..*Max-Age=900/i);
     expect([m.ticket.mock.calls.length, m.signIn.mock.calls.length]).toEqual([0, 0]);
   });
   it('venu d\'une app : il y retourne', async () => expect(lieu(await revenir({ bounce: true }))).toBe('/api/auth/bounce/complete'));
@@ -165,7 +165,7 @@ describe('GET callback', () => {
     m.role.mockResolvedValue('owner');
     const r = await revenir({ cookie: 'essai' });
     expect([lieu(r), m.idpMaj.mock.calls[0][0].where, m.audit.mock.calls[0][1].action]).toEqual(['/dashboard/organisation?avis=essai_reussi', { id: 'i1' }, 'federation.idp_essaye']);
-    expect(m.pret.mock.calls[0][3], 'même inactif').toBe(true);
+    expect(m.pret.mock.calls[0][2], 'même inactif').toBe(true);
     expect([m.resoudre, m.relier, m.ticket, m.signIn].map((f) => f.mock.calls.length)).toEqual([0, 0, 0, 0]);
     await revenir();
     expect(m.pret.mock.calls.at(-1)!.length, 'sans essai, un fournisseur inactif reste fermé').toBe(2);

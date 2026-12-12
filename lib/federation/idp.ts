@@ -8,25 +8,17 @@ import type { PrismaClient, TenantIdp } from '@prisma/client';
 import { z } from 'zod';
 
 import { estPrivee } from '@/lib/auth/ip-client';
-import { coffreIndisponible, lireAvecRepli } from '@/lib/coffre/bascule';
 import { secretsHubCourant, type SecretsHub } from '@/lib/coffre/secrets';
-import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
 import { estDeTest } from '@/lib/tenants/marque-test';
 
-/** Nom de la table (migrateur, journaux). */
-export const TABLE_IDP = 'tenant_idp';
 /** Genre du secret au Worker (décision C). */
 export const GENRE_IDP = 'secret-idp';
 /** Nom déterministe : empreinte de l'organisation (une seule ligne par organisation). Le secret vit sous l'organisation elle-même. */
 export const nomSecretIdp = (tenantId: string): string => `idp-${createHash('sha256').update(tenantId).digest('hex').slice(0, 40)}`;
 
-/** Efface le secret d'un fournisseur retiré. Worker absent : rien n'y est rangé. Toute autre erreur remonte. */
+/** Efface le secret d'un fournisseur retiré. Appelé AVANT la suppression de la ligne : Worker absent (`coffre_indisponible`), la ligne reste et le retrait se refait. */
 export async function oublierSecretIdp(tenantId: string, secrets: SecretsHub = secretsHubCourant()): Promise<void> {
-  try {
-    await secrets.supprimer?.(tenantId, nomSecretIdp(tenantId));
-  } catch (e) {
-    if (!coffreIndisponible(e)) throw e;
-  }
+  await secrets.supprimer?.(tenantId, nomSecretIdp(tenantId));
 }
 
 /** Boîtes ouvertes à tous : les affirmer donnerait à un client les comptes de n'importe qui. */
@@ -118,21 +110,12 @@ export async function poserIdp(db: DbRegle, d: Pose, secrets: SecretsHub = secre
   if (d.libreService && avant && !avant.libreService) return { refus: 'pose_par_veridian' };
   if (d.libreService && (await db.tenantConnexion.findFirst({ where: { tenantId: d.tenantId, obligatoire: true }, select: { tenantId: true } }))) return { refus: 'obligatoire_actif' };
   if (d.alias && ((await db.tenantIdp.findFirst({ where: { alias: d.alias, NOT: { tenantId: d.tenantId } }, select: { id: true } })) || (await db.tenant.findFirst({ where: { slug: d.alias, NOT: { id: d.tenantId } }, select: { id: true } })))) return { refus: 'alias_pris' };
-  // Le secret OIDC part au Worker, sous l'organisation ; la colonne chiffrée reste vide. Seule exception : Worker non câblé ou
-  // muet, la colonne garde le secret chiffré comme avant. SAML : rien à ranger (la clé du fournisseur est publique).
-  let secretChiffre = '';
-  if (oidc) {
-    try {
-      await secrets.ecrire(d.tenantId, nomSecretIdp(d.tenantId), GENRE_IDP, oidc.client_secret);
-    } catch (e) {
-      if (!coffreIndisponible(e)) throw e;
-      secretChiffre = chiffrer(oidc.client_secret);
-      console.warn(JSON.stringify({ tag: '[coffre][legacy]', table: TABLE_IDP, msg: 'Worker indisponible : écrit dans la colonne chiffrée' }));
-    }
-  } else secretChiffre = chiffrer('');
+  // Le secret OIDC part au Worker, sous l'organisation, et seulement là (sans Worker : `coffre_indisponible`, rien n'est posé). SAML : rien à
+  // ranger (la clé du fournisseur est publique).
+  if (oidc) await secrets.ecrire(d.tenantId, nomSecretIdp(d.tenantId), GENRE_IDP, oidc.client_secret);
   const ligne = {
     // Un émetteur SAML est un nom, comparé à l'identique ; une adresse OIDC s'écrit sans barre finale.
-    issuer: saml ? saml.issuer : d.reglage.issuer.replace(/\/+$/, ''), clientId: oidc?.client_id ?? '', secretChiffre, domaines, creationAuto: !d.libreService && (oidc?.creation_auto ?? false),
+    issuer: saml ? saml.issuer : d.reglage.issuer.replace(/\/+$/, ''), clientId: oidc?.client_id ?? '', domaines, creationAuto: !d.libreService && (oidc?.creation_auto ?? false),
     protocole: saml ? 'saml' : 'oidc', samlSsoUrl: saml?.sso_url ?? null, samlCertificat: certificat, libreService: d.libreService ?? false, essaiLe: null, actif: !d.libreService && d.reglage.actif, posePar: d.acteur, poseLe: new Date(),
     ...(d.alias === undefined ? {} : { alias: d.alias }),
     ...(d.sessionJours === undefined ? {} : { sessionJours: d.sessionJours }),
@@ -149,7 +132,7 @@ export const vueIdp = (i: TenantIdp) => ({ id: i.id, issuer: i.issuer, client_id
 export type IdpPret = { id: string; tenantId: string; issuer: string; clientId: string; secret: string; domaines: string[]; creationAuto: boolean; test: boolean; protocole?: 'oidc' | 'saml'; saml?: { ssoUrl: string; certificat: string } };
 
 /** Le fournisseur actif d'une organisation vivante, par son slug, son alias ou son id de fournisseur. Null : rien à en dire. `essai` : même inactif, pour l'essayer. */
-export async function idpPret(db: Db, d: { slug: string } | { id: string }, env: NodeJS.ProcessEnv = process.env, essai = false, secrets: SecretsHub = secretsHubCourant()): Promise<IdpPret | null> {
+export async function idpPret(db: Db, d: { slug: string } | { id: string }, essai = false, secrets: SecretsHub = secretsHubCourant()): Promise<IdpPret | null> {
   const t = 'slug' in d ? await db.tenant.findFirst({ where: { slug: d.slug, deletedAt: null }, select: { id: true, status: true, metadata: true } }) : null;
   const i = await db.tenantIdp.findUnique({ where: 'slug' in d ? (t ? { tenantId: t.id } : { alias: d.slug }) : { id: d.id } });
   if (!i || (!i.actif && !essai)) return null;
@@ -160,9 +143,8 @@ export async function idpPret(db: Db, d: { slug: string } | { id: string }, env:
   const saml = i.protocole === 'saml';
   if (saml && !(i.samlSsoUrl && i.samlCertificat && certificatLu(i.samlCertificat))) return null;
   if (!issuerAccepte(saml ? i.samlSsoUrl!.split('?')[0] : i.issuer, test) || (!test && i.domaines.some((x) => DOMAINES_VERIDIAN.test(x)))) return null;
-  // SAML n'a aucun secret : le Worker n'est pas sollicité. OIDC : le Worker d'abord, sinon la colonne (repli sans faille : la
-  // connexion de l'organisation continue tant que la colonne porte le secret).
-  const secret = saml ? '' : await lireAvecRepli({ table: TABLE_IDP, worker: () => secrets.lire(i.tenantId, nomSecretIdp(i.tenantId)), legacy: () => (i.secretChiffre ? dechiffrer(i.secretChiffre, env) : null) });
+  // SAML n'a aucun secret : le Worker n'est pas sollicité. OIDC : le Worker seul ; sans secret, pas de fournisseur.
+  const secret = saml ? '' : await secrets.lire(i.tenantId, nomSecretIdp(i.tenantId));
   if (secret === null) return null;
   return { id: i.id, tenantId: i.tenantId, issuer: i.issuer, clientId: i.clientId, secret, domaines: i.domaines, creationAuto: i.creationAuto, test, ...(saml ? { protocole: 'saml' as const, saml: { ssoUrl: i.samlSsoUrl!, certificat: i.samlCertificat! } } : { protocole: 'oidc' as const }) };
 }
@@ -170,7 +152,7 @@ export async function idpPret(db: Db, d: { slug: string } | { id: string }, env:
 /** Le fournisseur d'une organisation, à essayer par son propriétaire avant de l'activer. */
 export async function idpEssai(db: Db, tenantId: string, secrets: SecretsHub = secretsHubCourant()): Promise<IdpPret | null> {
   const i = await db.tenantIdp.findUnique({ where: { tenantId }, select: { id: true, libreService: true } });
-  return i?.libreService ? idpPret(db, { id: i.id }, process.env, true, secrets) : null;
+  return i?.libreService ? idpPret(db, { id: i.id }, true, secrets) : null;
 }
 
 /** Activer après essai, couper, retirer : le propriétaire, sur ce qu'il a posé lui-même. Couper ferme la porte aussitôt, retirer oublie aussi les liens. */

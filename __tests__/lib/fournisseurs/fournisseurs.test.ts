@@ -5,12 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/admin/audit-log', () => ({ writeAuditLog: vi.fn(async () => {}) }));
 
-import { appAutorisee, clientDe, demarrer, ErreurFournisseur, jetonPour, ouvrirEtat, terminer, type Db } from '@/lib/fournisseurs/connexion';
+import { appAutorisee, clientDe, demarrer, emplacementConnexion, ErreurFournisseur, jetonPour, jetonsDe, ouvrirEtat, terminer, type Db } from '@/lib/fournisseurs/connexion';
 import { verifierAppelSigne } from '@/lib/fournisseurs/appel-signe';
 import { FOURNISSEURS, porteesDe, retourAutorise, usagesPermis } from '@/lib/fournisseurs/registre';
-import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
 import { definirSecretsHub } from '@/lib/coffre/secrets';
-import { secretsAbsent } from '../coffre/secrets-memoire';
+import { nomVersion } from '@/lib/coffre/versions';
+import { secretsMemoire } from '../coffre/secrets-memoire';
 
 const MS = FOURNISSEURS.microsoft;
 const PM = porteesDe(MS, ['mail'])!;
@@ -31,7 +31,7 @@ function fauxDb(opts: { tenantDeleted?: boolean; appActivee?: boolean } = {}) {
     tenant: { findUnique: vi.fn(async () => ({ userId: 'u-1', deletedAt: opts.tenantDeleted ? new Date() : null })) },
     tenantApp: { findUnique: vi.fn(async () => (opts.appActivee === false ? { enabled: false } : { enabled: true })) },
     fournisseurConnexion: {
-      findUnique: vi.fn(async (w: any) => cherche(w) ?? null),
+      findUnique: vi.fn(async (w: any) => { const x = cherche(w); return x ? { ...x } : null; }),
       upsert: vi.fn(async (w: any) => {
         const ex = cherche(w);
         if (ex) return Object.assign(ex, w.update);
@@ -53,9 +53,19 @@ function fauxDb(opts: { tenantDeleted?: boolean; appActivee?: boolean } = {}) {
 const jetonOk = (extra: object = {}) => new Response(JSON.stringify({ access_token: 'acces-neuf', expires_in: 3600, refresh_token: 'refresh-neuf', id_token: idToken({ oid: 'oid-1', iss: 'https://login.microsoftonline.com/tid-1/v2.0', aud: 'app-client-id', email: 'compte@exemple.test' }), ...extra }), { status: 200 });
 
 beforeEach(() => {
-  definirSecretsHub(secretsAbsent);
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  mem = secretsMemoire();
+  definirSecretsHub(mem.secrets);
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
 });
+
+/** Fixture : les jetons sont déjà au Worker sous une version (écrit tout de suite dans la mémoire), et la colonne porte cette marque. */
+let versions = 0;
+let mem = secretsMemoire();
+function marqueDe(fournisseur: string, acces: string | null, refresh: string | null): string {
+  const version = `f${++versions}`;
+  mem.valeurs.set(`${TENANT}\u0000${nomVersion(emplacementConnexion(TENANT, fournisseur), version)}`, { genre: 'jeton-fournisseur', valeur: JSON.stringify({ acces, refresh }) });
+  return `coffre:${version}`;
+}
 
 describe('appel signé app vers Hub', () => {
   const corps = '{"tenantId":"x"}';
@@ -133,7 +143,7 @@ describe('consentement', () => {
     const ligne = db.lignes[0];
     expect(ligne).toMatchObject({ tenantId: TENANT, fournisseur: 'microsoft', compteId: 'oid-1', compte: 'compte@exemple.test', etat: 'active' });
     expect(ligne.refreshChiffre).not.toContain('refresh-neuf');
-    expect(dechiffrer(ligne.refreshChiffre)).toBe('refresh-neuf');
+    expect((await jetonsDe(mem.secrets, ligne))?.refresh).toBe('refresh-neuf');
   });
 
   it('renvoie refus quand la personne a refusé, sans rien garder', async () => {
@@ -177,12 +187,13 @@ describe('consentement', () => {
 describe('jeton d’accès frais', () => {
   const avec = (ligne: object) => {
     const db = fauxDb();
-    db.lignes.push({ id: 'L1', tenantId: TENANT, fournisseur: 'microsoft', compteId: 'oid-1', compte: 'c@x.test', etat: 'active', refreshChiffre: chiffrer('refresh-1'), accesChiffre: null, expireLe: null, scopes: PM.join(' '), ...ligne });
+    db.lignes.push({ id: 'L1', tenantId: TENANT, fournisseur: 'microsoft', compteId: 'oid-1', compte: 'c@x.test', etat: 'active', refreshChiffre: marqueDe('microsoft', null, 'refresh-1'), accesChiffre: null, expireLe: null, scopes: PM.join(' '), ...ligne });
     return db;
   };
 
   it('rend le jeton en cache sans rien appeler tant qu’il vaut plus de deux minutes', async () => {
-    const db = avec({ accesChiffre: chiffrer('acces-cache'), expireLe: new Date(NOW + 30 * 60_000) });
+    const X = marqueDe('microsoft', 'acces-cache', 'refresh-1');
+    const db = avec({ accesChiffre: X, refreshChiffre: X, expireLe: new Date(NOW + 30 * 60_000) });
     const fetchImpl = vi.fn();
     const r = await jetonPour({ f: MS, tenantId: TENANT, usage: 'mail', db: db as never }, { env: ENV, now: NOW, fetchImpl: fetchImpl as never });
     expect(r).toMatchObject({ statut: 'ok', access_token: 'acces-cache' });
@@ -190,12 +201,12 @@ describe('jeton d’accès frais', () => {
   });
 
   it('renouvelle et fait tourner le refresh token', async () => {
-    const db = avec({ accesChiffre: chiffrer('vieux'), expireLe: new Date(NOW - 1000) });
+    const X = marqueDe('microsoft', 'vieux', 'refresh-1');
+    const db = avec({ accesChiffre: X, refreshChiffre: X, expireLe: new Date(NOW - 1000) });
     const fetchImpl = vi.fn(async () => jetonOk());
-    const r = await jetonPour({ f: MS, tenantId: TENANT, usage: 'mail', db: db as never }, { env: ENV, now: NOW, fetchImpl: fetchImpl as never });
+    const r = await jetonPour({ f: MS, tenantId: TENANT, usage: 'mail', db: db as never }, { env: ENV, now: NOW, fetchImpl: fetchImpl as never }, mem.secrets);
     expect(r).toMatchObject({ statut: 'ok', access_token: 'acces-neuf' });
-    expect(dechiffrer(db.lignes[0].refreshChiffre)).toBe('refresh-neuf');
-    expect(dechiffrer(db.lignes[0].accesChiffre)).toBe('acces-neuf');
+    expect(await jetonsDe(mem.secrets, db.lignes[0])).toEqual({ acces: 'acces-neuf', refresh: 'refresh-neuf' });
   });
 
   it('marque à rebrancher quand le fournisseur refuse le renouvellement (invalid_grant)', async () => {
@@ -242,7 +253,7 @@ describe('usages et consentement incrémental', () => {
   });
   it('le consentement agenda s’ajoute au mail sans le faire perdre', async () => {
     const db = fauxDb();
-    db.lignes.push({ id: 'L1', tenantId: TENANT, fournisseur: 'microsoft', compteId: 'oid-1', compte: 'c@x.test', etat: 'active', refreshChiffre: chiffrer('r'), accesChiffre: null, expireLe: null, scopes: PM.join(' ') });
+    db.lignes.push({ id: 'L1', tenantId: TENANT, fournisseur: 'microsoft', compteId: 'oid-1', compte: 'c@x.test', etat: 'active', refreshChiffre: marqueDe('microsoft', null, 'r'), accesChiffre: null, expireLe: null, scopes: PM.join(' ') });
     const u = new URL(demarrer({ f: MS, tenantId: TENANT, app: 'twenty', usages: ['agenda'], retour: RETOUR, base: BASE }, { env: ENV, now: NOW }));
     expect(u.searchParams.get('scope')).toContain('Calendars.ReadWrite');
     const fetchImpl = vi.fn(async () => jetonOk());
@@ -252,7 +263,7 @@ describe('usages et consentement incrémental', () => {
   });
   it('refuse un usage non accordé à l’espace, puis le sert une fois accordé', async () => {
     const db = fauxDb();
-    db.lignes.push({ id: 'L1', tenantId: TENANT, fournisseur: 'microsoft', compteId: 'oid-1', compte: 'c@x.test', etat: 'active', refreshChiffre: chiffrer('r'), accesChiffre: chiffrer('acces'), expireLe: new Date(NOW + 3_600_000), scopes: PM.join(' ') });
+    db.lignes.push({ id: 'L1', tenantId: TENANT, fournisseur: 'microsoft', compteId: 'oid-1', compte: 'c@x.test', etat: 'active', refreshChiffre: marqueDe('microsoft', 'acces', 'r'), accesChiffre: marqueDe('microsoft', 'acces', 'r'), expireLe: new Date(NOW + 3_600_000), scopes: PM.join(' ') });
     expect(await jetonPour({ f: MS, tenantId: TENANT, usage: 'agenda', db: db as never }, { env: ENV, now: NOW })).toEqual({ statut: 'usage_non_accorde' });
     db.lignes[0].scopes = [...PM, ...porteesDe(MS, ['agenda'])!].join(' ');
     expect(await jetonPour({ f: MS, tenantId: TENANT, usage: 'agenda', db: db as never }, { env: ENV, now: NOW })).toMatchObject({ statut: 'ok' });

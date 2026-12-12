@@ -8,7 +8,6 @@ import type { PrismaClient } from '@prisma/client';
 import { writeAuditLog } from '@/lib/admin/audit-log';
 import { ORGANISATION_PLATEFORME, secretsHubCourant, type SecretsHub } from '@/lib/coffre/secrets';
 import { empreinte, oublier, ouvrir, sceller as scellerAuCoffre, type Emplacement } from '@/lib/coffre/versions';
-import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
 import { oublierUtilisateur } from '@/lib/mcp/cache';
 
 import { renouveler, revoquer, type Deps, type Jetons } from './oauth';
@@ -42,24 +41,21 @@ type Cles = { hubUserId: string; connecteur: string };
 type Colonnes = Cles & { accesChiffre: string; refreshChiffre: string | null; attenteChiffre: string | null };
 const coffreDe = (d: Deps): SecretsHub => d.secrets ?? secretsHubCourant();
 
-/** Ce qu'il faut écrire pour des jetons : une marque (Worker), ou les scellés d'avant (Worker absent). */
+/** Ce qu'il faut écrire pour des jetons : une marque de version, le secret étant au Worker. Un Worker absent lève `coffre_indisponible`. */
 async function sceller(secrets: SecretsHub, hubUserId: string, cle: string, j: Jetons) {
   const m = await scellerAuCoffre(secrets, emplacementJetons(hubUserId, cle), { acces: j.acces, refresh: j.refresh });
-  return m
-    ? { accesChiffre: m, refreshChiffre: j.refresh ? m : null, expireLe: j.expireLe }
-    : { accesChiffre: chiffrer(j.acces), refreshChiffre: j.refresh ? chiffrer(j.refresh) : null, expireLe: j.expireLe };
+  return { accesChiffre: m, refreshChiffre: j.refresh ? m : null, expireLe: j.expireLe };
 }
-const scellerAttente = async (secrets: SecretsHub, hubUserId: string, cle: string, j: Jetons): Promise<string> =>
-  (await scellerAuCoffre(secrets, emplacementAttente(hubUserId, cle), enJson(j))) ?? chiffrer(JSON.stringify(enJson(j)));
+const scellerAttente = (secrets: SecretsHub, hubUserId: string, cle: string, j: Jetons): Promise<string> => scellerAuCoffre(secrets, emplacementAttente(hubUserId, cle), enJson(j));
 
-/** Les jetons d'une ligne. Lève s'ils sont illisibles (marque sans secret au Worker, scellé d'une autre clé). */
+/** Les jetons d'une ligne. Lève s'ils sont illisibles (marque sans secret au Worker, colonne non migrée). */
 async function lireJetons(secrets: SecretsHub, l: Colonnes): Promise<JetonsLus> {
-  const x = await ouvrir<JetonsLus>(secrets, emplacementJetons(l.hubUserId, l.connecteur), l.accesChiffre, () => ({ acces: dechiffrer(l.accesChiffre), refresh: l.refreshChiffre ? dechiffrer(l.refreshChiffre) : null }));
+  const x = await ouvrir<JetonsLus>(secrets, emplacementJetons(l.hubUserId, l.connecteur), l.accesChiffre);
   if (!x) throw new Error('illisible');
   return x;
 }
 async function ouvrirAttente(secrets: SecretsHub, l: Cles & { attenteChiffre: string }): Promise<Jetons> {
-  const x = await ouvrir<AttenteJson>(secrets, emplacementAttente(l.hubUserId, l.connecteur), l.attenteChiffre, () => JSON.parse(dechiffrer(l.attenteChiffre)) as AttenteJson);
+  const x = await ouvrir<AttenteJson>(secrets, emplacementAttente(l.hubUserId, l.connecteur), l.attenteChiffre);
   if (!x) throw new Error('illisible');
   return { ...x, expireLe: x.expireLe === null ? null : new Date(x.expireLe) };
 }

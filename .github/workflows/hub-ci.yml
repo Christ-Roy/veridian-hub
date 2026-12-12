@@ -156,7 +156,11 @@ jobs:
       # La tâche hub-oidc (fournisseur OIDC, fin de session) a ses propres dépendances et ses tests node:test : ils ne tournaient
       # nulle part (12/12). Même lockfile que son image (oidc/package-lock.json).
       - name: Tests hub-oidc
-        run: npm ci --prefix oidc --no-audit --no-fund && npm test --prefix oidc
+        # 12/12 : fournisseur.test.mjs sort parfois en code 1 sur le runner, ses 24 sous-tests verts, sans message (jamais
+        # reproduit ailleurs : 3/3 verts sur lourd). Un seul rejeu, signalé en avertissement : un défaut réel échoue deux fois.
+        run: |
+          npm ci --prefix oidc --no-audit --no-fund
+          npm test --prefix oidc || { echo "::warning title=hub-oidc instable::premier passage en échec, rejeu unique (cause ouverte, docs/OIDC-FOURNISSEUR.md)"; npm test --prefix oidc; }
       # Sur main, le build est fait par le job docker (même commande), dont le déploiement dépend : pas deux fois.
       - name: Build check
         if: github.ref != 'refs/heads/main'

@@ -36,7 +36,7 @@ export async function recevoirNotifuse(db: Db, h: Headers, brut: string, env: No
   if (typeof ws !== 'string' || !ws || ws.length > 512) return refus(400, 'invalid_request');
   let abo;
   try {
-    abo = await lireAbonnement(db, SOURCE, ws, env);
+    abo = await lireAbonnement(db, SOURCE, ws);
   } catch {
     return refus(503, 'secret_unavailable');
   }

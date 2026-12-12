@@ -30,11 +30,16 @@ export type TestResidue = {
   /** Workspaces de test Notifuse : chacun garde une base, c'est eux qui ont saturé. `null` = non lu. */
   notifuseWorkspaces: string[] | null;
   tenantsWithoutUser: number;
+  /**
+   * Organisations de la batterie (nom « TEST SYSTEME SSO … »), SUPPRIMÉES COMPRISES. Robert, 12/12 : 1 210 s'étaient accumulées,
+   * supprimées en douceur, invisibles des autres mesures. Un passage de batterie qui en laisse une est rouge.
+   */
+  organisationsTest: number;
   total: number;
 };
 
 export async function measureTestResidue(
-  prisma: Pick<PrismaClient, 'user'>,
+  prisma: Pick<PrismaClient, 'user' | 'tenant'>,
   identity: IdentityAudit | undefined,
   tenantsWithoutUser: number,
   listNotifuseWorkspaces?: (prefix: string) => Promise<string[]>,
@@ -62,12 +67,16 @@ export async function measureTestResidue(
         .then((l) => l.flat())
         .catch(() => null)
     : null;
+  const organisationsTest = await Promise.resolve()
+    .then(() => prisma.tenant.count({ where: { name: { startsWith: 'TEST SYSTEME SSO', mode: 'insensitive' } } }))
+    .catch(() => 0);
   const total =
     hub.length +
+    organisationsTest +
     Object.values(apps).reduce((n, l) => n + l.length, 0) +
     (notifuseWorkspaces?.length ?? 0) +
     tenantsWithoutUser;
-  return { hub, apps, notifuseWorkspaces, tenantsWithoutUser, total };
+  return { hub, apps, notifuseWorkspaces, tenantsWithoutUser, organisationsTest, total };
 }
 
 /** Version sans adresse, pour les logs. */
@@ -78,6 +87,7 @@ export function residueCounts(r: TestResidue | undefined) {
     apps: Object.fromEntries(Object.entries(r.apps).map(([a, l]) => [a, l.length])),
     notifuseWorkspaces: r.notifuseWorkspaces?.length ?? null,
     tenantsWithoutUser: r.tenantsWithoutUser,
+    organisationsTest: r.organisationsTest,
     total: r.total,
   };
 }

@@ -12,7 +12,7 @@ const BASE = new URL('https://hub.test');
 let idp: Awaited<ReturnType<typeof ouvrirSaml>>;
 let i: IdpPret;
 beforeAll(async () => {
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
   idp = await ouvrirSaml();
   i = { id: 'idp1', tenantId: 'T', issuer: idp.issuer, clientId: '', secret: '', domaines: [], creationAuto: false, test: true, protocole: 'saml', saml: { ssoUrl: idp.sso, certificat: idp.certificat } };
 });

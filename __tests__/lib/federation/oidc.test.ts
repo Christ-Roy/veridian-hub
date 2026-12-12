@@ -14,7 +14,7 @@ let idp: Awaited<ReturnType<typeof ouvrirIdp>>;
 let i: IdpPret;
 const RETOUR = 'https://hub.test/api/auth/federation/callback';
 beforeAll(async () => {
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
   idp = await ouvrirIdp(); // 127.0.0.1 : refusé en vrai, admis ici par le mock ci-dessous
   i = { id: 'idp1', tenantId: 'T', issuer: idp.issuer, clientId: idp.client.id, secret: idp.client.secret, domaines: ['client.test'], creationAuto: false, test: true };
 });

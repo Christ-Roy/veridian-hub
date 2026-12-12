@@ -1,5 +1,5 @@
 // @vitest-environment node
-// connexion_externe portée au Worker coffre-clients (VER-284) : Worker présent, repli, Worker absent, refus qui remonte, course perdue.
+// connexion_externe portée au Worker coffre-clients (VER-284, sans repli depuis le 12/12) : Worker présent, marque, Worker absent, refus qui remonte, course perdue.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ renouveler: vi.fn(), revoquer: vi.fn() }));
@@ -9,7 +9,6 @@ vi.mock('@/lib/mcp/cache', () => ({ oublierUtilisateur: () => {} }));
 
 import { couper, emplacementJetons, garder, jetonDe, trancher } from '@/lib/connecteurs/coffre';
 import { connecteur } from '@/lib/connecteurs/registre';
-import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
 import { ErreurCoffre } from '@/lib/coffre/service';
 import type { SecretsHub } from '@/lib/coffre/secrets';
 
@@ -31,7 +30,7 @@ const jeton = (secrets: SecretsHub, o: object = {}) => jetonDe(db, 'h', N, R, { 
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
   vi.spyOn(console, 'error').mockReturnValue();
   journal = vi.spyOn(console, 'warn').mockImplementation(() => {});
   base.connexionExterne.vider();
@@ -103,44 +102,39 @@ describe('Worker présent', () => {
   });
 });
 
-describe('repli de lecture pendant la bascule', () => {
-  it('une colonne chiffrée d\'avant sert quand le Worker n\'a rien, avec [coffre][legacy]', async () => {
-    await base.connexionExterne.create({ data: { hubUserId: 'h', connecteur: 'notion', accesChiffre: chiffrer('acces-1'), refreshChiffre: chiffrer('refresh-1'), expireLe: new Date(NOW + 3_600_000), etat: 'active' } });
-    expect(await jeton(mem.secrets)).toBe('acces-1');
-    expect(String(journal.mock.calls[0][0])).toContain('[coffre][legacy]');
-    expect(String(journal.mock.calls[0][0])).not.toContain('acces-1');
+describe('sans repli (12/12) : la colonne ne sert plus de secret', () => {
+  it('une colonne qui n\'est pas une marque (scellé d\'avant) lève : jamais lue, jamais un faux « rien »', async () => {
+    await base.connexionExterne.create({ data: { hubUserId: 'h', connecteur: 'notion', accesChiffre: 'v2.scelle-d-avant', refreshChiffre: null, expireLe: new Date(NOW + 3_600_000), etat: 'active' } });
+    await expect(jeton(mem.secrets)).rejects.toThrow('non migrée');
+    expect(journal).not.toHaveBeenCalled();
   });
 
-  it('le Worker est prioritaire sur la colonne chiffrée (version migrée)', async () => {
-    await base.connexionExterne.create({ data: { hubUserId: 'h', connecteur: 'notion', accesChiffre: chiffrer('ancien'), refreshChiffre: null, expireLe: new Date(NOW + 3_600_000), etat: 'active' } });
+  it('la marque m0 (version migrée) désigne la version au Worker', async () => {
+    await base.connexionExterne.create({ data: { hubUserId: 'h', connecteur: 'notion', accesChiffre: 'coffre:m0', refreshChiffre: 'coffre:m0', expireLe: new Date(NOW + 3_600_000), etat: 'active' } });
     const e = emplacementJetons('h', 'notion');
-    await mem.secrets.ecrire(e.organisation, `${e.base}-m0`, e.genre, JSON.stringify({ acces: 'du-worker', refresh: null }));
+    await mem.secrets.ecrire(e.organisation, `${e.base}-m0`, e.genre, JSON.stringify({ acces: 'du-worker', refresh: 'refresh-m0' }));
     expect(await jeton(mem.secrets)).toBe('du-worker');
     expect(journal).not.toHaveBeenCalled();
   });
 });
 
-describe('Worker pas encore déployé (COFFRE_WORKER_URL absente) : la prod ne change pas', () => {
-  it('garder écrit les colonnes chiffrées comme avant, jamais en clair ; le jeton se relit et se renouvelle', async () => {
-    expect(await poser(secretsAbsent)).toBe('branchee');
-    expect(/acces-|refresh-/.test(JSON.stringify(l()))).toBe(false);
-    expect(dechiffrer(l()[0].accesChiffre)).toBe('acces-1');
-    expect(dechiffrer(l()[0].refreshChiffre)).toBe('refresh-1');
-    expect(String(journal.mock.calls.at(-1)?.[0])).toContain('[coffre][legacy]');
-    expect(await jeton(secretsAbsent)).toBe('acces-1');
-    m.renouveler.mockResolvedValue(J({ acces: 'acces-2', refresh: 'refresh-2' }));
-    expect(await jeton(secretsAbsent, { force: true })).toBe('acces-2');
-    expect(dechiffrer(l()[0].refreshChiffre)).toBe('refresh-2');
+describe('Worker absent (COFFRE_WORKER_URL absente) : une erreur claire, rien n\'est écrit ailleurs', () => {
+  it('garder lève coffre_indisponible, et aucune ligne ni colonne ne reçoit le jeton', async () => {
+    await expect(poser(secretsAbsent)).rejects.toThrow('coffre_indisponible');
+    expect(l()).toHaveLength(0);
   });
 
-  it('le rebranchement, sa décision et la coupure marchent sur les colonnes', async () => {
-    await poser(secretsAbsent);
-    expect(await poser(secretsAbsent, { acces: 'acces-2', refresh: 'refresh-2' })).toBe('a_confirmer');
-    expect(dechiffrer(l()[0].attenteChiffre)).toContain('acces-2');
-    await trancher(db, 'h', 'notion', 'remplacer', R, { now: NOW, secrets: secretsAbsent });
-    expect(await jeton(secretsAbsent)).toBe('acces-2');
-    expect(await couper(db, 'h', 'notion', R, { now: NOW, secrets: secretsAbsent })).toEqual({ coupee: true, revoquee: true });
-    expect(revoques()).toEqual(['refresh-1', 'acces-1', 'refresh-2', 'acces-2']);
+  it('un jeton déjà gardé : la lecture lève coffre_indisponible, sans repli', async () => {
+    await poser(mem.secrets);
+    await expect(jeton(secretsAbsent)).rejects.toThrow('coffre_indisponible');
+  });
+
+  it('le renouvellement lève, la ligne garde l\'ancienne version', async () => {
+    await poser(mem.secrets);
+    const avant = l()[0].accesChiffre;
+    m.renouveler.mockResolvedValue(J({ acces: 'acces-2', refresh: 'refresh-2' }));
+    await expect(jeton(secretsAbsent, { force: true })).rejects.toThrow('coffre_indisponible');
+    expect(l()[0].accesChiffre).toBe(avant);
   });
 
   it('un refus du Worker (autre que l\'indisponibilité) remonte, et le jeton neuf n\'est pas gardé', async () => {

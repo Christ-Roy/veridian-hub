@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { definirSecretsHub } from '@/lib/coffre/secrets';
 import { activer, brancher, branchementsDe, cleEnClair, estActive, moteurActif, ouvrirSession, revoquer } from '@/lib/ia/branchements';
 
-const env = { VAULT_ENC_KEY: 'k'.repeat(43) } as NodeJS.ProcessEnv;
+import { secretsMemoire } from '../coffre/secrets-memoire';
+
 const CLE = 'sk-ant-api03-ROBERT-0123456789abcdefghijklmnop';
 
 /** Base en mémoire, juste assez de Prisma pour ces trois tables. */
@@ -56,27 +58,29 @@ function base() {
 let db: ReturnType<typeof base>;
 beforeEach(() => {
   db = base();
+  definirSecretsHub(secretsMemoire().secrets);
 });
+afterEach(() => definirSecretsHub(null));
 
 describe('branchement de l\'IA', () => {
   it('la clé est scellée en base et jamais rendue par la vue', async () => {
-    const v = await brancher(db as never, 'robert', { fournisseur: 'anthropic', cle: CLE }, env);
+    const v = await brancher(db as never, 'robert', { fournisseur: 'anthropic', cle: CLE });
     expect(v).toEqual(expect.objectContaining({ fournisseur: 'anthropic', cleFin: 'mnop' }));
     expect(JSON.stringify(v)).not.toContain(CLE);
     expect(JSON.stringify(await branchementsDe(db as never, 'robert'))).not.toContain(CLE);
     expect(JSON.stringify(db.branchements)).not.toContain(CLE);
-    expect((await cleEnClair(db as never, 'robert', env))?.cle).toBe(CLE);
+    expect((await cleEnClair(db as never, 'robert'))?.cle).toBe(CLE);
   });
 
   it('révoquer efface le branchement', async () => {
-    await brancher(db as never, 'robert', { fournisseur: 'anthropic', cle: CLE }, env);
+    await brancher(db as never, 'robert', { fournisseur: 'anthropic', cle: CLE });
     expect(await revoquer(db as never, 'robert', 'anthropic')).toBe(true);
-    expect(await cleEnClair(db as never, 'robert', env)).toBeNull();
+    expect(await cleEnClair(db as never, 'robert')).toBeNull();
   });
 
   it('une clé vide ou à espaces est refusée', async () => {
-    await expect(brancher(db as never, 'robert', { fournisseur: 'openai', cle: 'court' }, env)).rejects.toThrow('cle_invalide');
-    await expect(brancher(db as never, 'robert', { fournisseur: 'openai', cle: 'sk-avec espace-0123456789' }, env)).rejects.toThrow('cle_invalide');
+    await expect(brancher(db as never, 'robert', { fournisseur: 'openai', cle: 'court' })).rejects.toThrow('cle_invalide');
+    await expect(brancher(db as never, 'robert', { fournisseur: 'openai', cle: 'sk-avec espace-0123456789' })).rejects.toThrow('cle_invalide');
   });
 });
 
@@ -121,7 +125,7 @@ describe('menace 7 : reprise de session', () => {
 describe('moteur actif', () => {
   it('l\'abonnement passe devant une clé branchée après lui ; sans abonnement, la clé', async () => {
     expect(await moteurActif(db as never, 'hub-robert')).toBeNull();
-    await brancher(db as never, 'hub-robert', { fournisseur: 'anthropic', cle: CLE }, env);
+    await brancher(db as never, 'hub-robert', { fournisseur: 'anthropic', cle: CLE });
     expect(await moteurActif(db as never, 'hub-robert')).toBe('cle-api');
     await db.iaBranchement.upsert({
       where: { hubUserId_fournisseur: { hubUserId: 'hub-robert', fournisseur: 'claude-abonnement' } },
@@ -129,7 +133,7 @@ describe('moteur actif', () => {
       update: {},
     });
     // La clé est rangée de nouveau après l'abonnement (hub ia brancher) : l'abonnement reste le moteur.
-    await brancher(db as never, 'hub-robert', { fournisseur: 'openrouter', cle: CLE.replace('ant', 'or') }, env);
+    await brancher(db as never, 'hub-robert', { fournisseur: 'openrouter', cle: CLE.replace('ant', 'or') });
     expect(await moteurActif(db as never, 'hub-robert')).toBe('claude-code-abonnement');
   });
 });

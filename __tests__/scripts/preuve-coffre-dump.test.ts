@@ -79,4 +79,20 @@ describe('anciennes colonnes chiffrées (décision du 12/12) : 0 valeur non null
     expect(r.etat).toBe('zero');
     expect(r.colonnesNonVides).toEqual({});
   });
+
+  // 12/12, après la migration en prod : les colonnes NOT NULL gardent une MARQUE `coffre:m0` (la référence du secret au Worker).
+  it('VERTE : une marque coffre:m0 n\'est pas une valeur : comptée à part, zéro', () => {
+    const dump = dumpAvec(['f1\tT\tcoffre:m0\tcoffre:m0'], 'fournisseur_connexions', 'id, tenant_id, acces_chiffre, refresh_chiffre');
+    const r = preuve({ dump, vaultAncienne: VAULT_TEST, authSecret: AUTH_TEST });
+    expect(r.etat).toBe('zero');
+    expect(r.colonnesNonVides).toEqual({});
+    expect(r.marques).toEqual({ 'fournisseur_connexions.acces_chiffre': 1, 'fournisseur_connexions.refresh_chiffre': 1 });
+  });
+
+  it('ROUGE : à côté d\'une marque, une vraie valeur restée fait toujours échouer (une marque ne couvre rien d\'autre)', () => {
+    const dump = dumpAvec(['f1\tT\tcoffre:m0\tun-refresh-oublie', 'f2\tT\tcoffre:m0-faux\t\\N'], 'fournisseur_connexions', 'id, tenant_id, acces_chiffre, refresh_chiffre');
+    const r = preuve({ dump, vaultAncienne: VAULT_TEST, authSecret: AUTH_TEST });
+    expect(r.etat).toBe('trouve');
+    expect(r.colonnesNonVides).toEqual({ 'fournisseur_connexions.refresh_chiffre': 1, 'fournisseur_connexions.acces_chiffre': 1 });
+  });
 });

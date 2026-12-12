@@ -33,7 +33,7 @@ it('un refus porte l\'organisation quand on la connaît, jamais une adresse : un
 it('idpDe : même inactif seulement pour un essai', async () => {
   await idpDe({ idp: 'i' } as never);
   await idpDe({ idp: 'i', essai: { userId: 'U' } } as never);
-  expect((m.pret.mock.calls as unknown[][]).map((c) => c[3])).toEqual([undefined, true]);
+  expect((m.pret.mock.calls as unknown[][]).map((c) => c[2])).toEqual([undefined, true]);
 });
 it('conclure : sans personne connectée, un essai ne vaut rien', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);

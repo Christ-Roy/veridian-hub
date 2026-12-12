@@ -5,6 +5,9 @@
   "name": "coffre-clients",
   "main": "src/index.ts",
   "compatibility_date": "2025-09-02",
+  // Domaine à nous (parente, 12/12) ; workers.dev coupé le 12/12 (le Hub, seul client, pointe sur coffre.veridian.site).
+  "routes": [{ "pattern": "coffre.veridian.site", "custom_domain": true }],
+  "workers_dev": false,
   "d1_databases": [
     {
       "binding": "DB",

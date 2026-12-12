@@ -5,13 +5,10 @@ import { createHash } from 'node:crypto';
 
 import type { PrismaClient } from '@prisma/client';
 
-import { coffreIndisponible, lireAvecRepli } from '@/lib/coffre/bascule';
 import { ORGANISATION_PLATEFORME, secretsHubCourant, type SecretsHub } from '@/lib/coffre/secrets';
 
-import { chiffrer, dechiffrer, empreinteCle, finDeCle } from './coffre';
+import { empreinteCle, finDeCle } from './coffre';
 
-/** Nom de la table (migrateur, journaux). */
-export const TABLE_BRANCHEMENT = 'ia_branchements';
 /** Genre du secret au Worker (décision C). */
 export const GENRE_CLE_IA = 'cle-ia';
 /**
@@ -54,26 +51,16 @@ export async function brancher(
   db: Db,
   hubUserId: string,
   entree: { fournisseur: Fournisseur; modele?: string | null; cle: string },
-  env?: NodeJS.ProcessEnv,
   secrets: SecretsHub = secretsHubCourant(),
 ): Promise<VueBranchement> {
   const cle = entree.cle.trim();
   if (cle.length < 16 || /\s/.test(cle)) throw new Error('cle_invalide');
   const modele = (entree.modele?.trim() || FOURNISSEURS[entree.fournisseur].modele).slice(0, 120);
-  // La clé part au Worker ; la colonne chiffrée reste vide. Seule exception : le Worker n'est pas câblé ou ne répond pas,
-  // et l'ancienne colonne chiffrée garde la clé (le migrateur la portera ensuite). L'empreinte et la fin restent en base.
-  let cleScellee = '';
-  try {
-    await secrets.ecrire(ORGANISATION_CLE_IA, nomCleIa(hubUserId, entree.fournisseur), GENRE_CLE_IA, cle);
-  } catch (e) {
-    if (!coffreIndisponible(e)) throw e;
-    cleScellee = chiffrer(cle, env);
-    console.warn(JSON.stringify({ tag: '[coffre][legacy]', table: TABLE_BRANCHEMENT, msg: 'Worker indisponible : écrit dans la colonne chiffrée' }));
-  }
+  // La clé part au Worker, et seulement là : sans lui, rien n'est écrit (`coffre_indisponible`). L'empreinte et la fin restent en base.
+  await secrets.ecrire(ORGANISATION_CLE_IA, nomCleIa(hubUserId, entree.fournisseur), GENRE_CLE_IA, cle);
   const donnees = {
     moteur: 'cle-api',
     modele,
-    cleScellee,
     cleEmpreinte: empreinteCle(cle),
     cleFin: finDeCle(cle),
   };
@@ -95,12 +82,9 @@ export async function branchementsDe(db: Db, hubUserId: string): Promise<VueBran
 }
 
 export async function revoquer(db: Db, hubUserId: string, fournisseur: Fournisseur, secrets: SecretsHub = secretsHubCourant()): Promise<boolean> {
-  // D'abord le Worker : s'il refuse, la ligne reste et le client peut recommencer. Worker absent : rien n'y est rangé.
-  try {
-    await secrets.supprimer?.(ORGANISATION_CLE_IA, nomCleIa(hubUserId, fournisseur));
-  } catch (e) {
-    if (!coffreIndisponible(e)) throw e;
-  }
+  // D'abord le Worker : s'il refuse ou est absent (coffre_indisponible), la ligne reste et le client peut recommencer. Sans cela le secret
+  // resterait au Worker, sans plus rien qui le désigne.
+  await secrets.supprimer?.(ORGANISATION_CLE_IA, nomCleIa(hubUserId, fournisseur));
   const r = await db.iaBranchement.deleteMany({ where: { hubUserId, fournisseur } });
   return r.count > 0;
 }
@@ -109,18 +93,13 @@ export async function revoquer(db: Db, hubUserId: string, fournisseur: Fournisse
 export async function cleEnClair(
   db: Db,
   hubUserId: string,
-  env?: NodeJS.ProcessEnv,
   secrets: SecretsHub = secretsHubCourant(),
 ): Promise<{ fournisseur: Fournisseur; modele: string; cle: string } | null> {
   const b = await db.iaBranchement.findFirst({ where: { hubUserId, moteur: 'cle-api' }, orderBy: { updatedAt: 'desc' } });
   if (!b || !estFournisseur(b.fournisseur)) return null;
   const fournisseur = b.fournisseur;
-  // Le Worker d'abord ; sans lui (ou sans le secret), la colonne chiffrée, avec une ligne [coffre][legacy].
-  const cle = await lireAvecRepli({
-    table: TABLE_BRANCHEMENT,
-    worker: () => secrets.lire(ORGANISATION_CLE_IA, nomCleIa(hubUserId, fournisseur)),
-    legacy: () => (b.cleScellee ? dechiffrer(b.cleScellee, env) : null),
-  });
+  // Le Worker seul. Absent : coffre_indisponible, jamais une réponse « pas de clé ».
+  const cle = await secrets.lire(ORGANISATION_CLE_IA, nomCleIa(hubUserId, fournisseur));
   return cle === null ? null : { fournisseur, modele: b.modele, cle };
 }
 

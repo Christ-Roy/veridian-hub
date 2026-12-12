@@ -17,7 +17,7 @@ import { viderCache } from '@/lib/mcp/cache';
 
 import { LIBRE } from '../federation/libre';
 import { definirSecretsHub } from '@/lib/coffre/secrets';
-import { secretsAbsent } from '../coffre/secrets-memoire';
+import { secretsAbsent, secretsMemoire } from '../coffre/secrets-memoire';
 import { fausseBaseConnexions } from './fausse-base';
 import { OUTILS_JETABLES, ouvrirService } from '../../../e2e/systeme-sso/lib/service-jetable';
 
@@ -38,13 +38,13 @@ const db = {
 } as never;
 const ligne = () => base.connexionExterne.lignes[0];
 beforeAll(async () => {
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  vi.stubEnv('FLUX_COOKIE_KEY', 'k'.repeat(40));
   s = await ouvrirService();
   reg.l.push({ cle: 'essai', nom: 'Essai', texte: '', mcpUrl: s.mcpUrl, oauth: s.hotes, outils: { chercher: { acces: 'lecture', empreinte: empreinteOutil(OUTILS_JETABLES[0]) }, ecrire: { acces: 'ecriture', empreinte: empreinteOutil(OUTILS_JETABLES[1]) } } });
 });
 afterAll(() => s.fermer());
 beforeEach(async () => {
-  definirSecretsHub(secretsAbsent);
+  definirSecretsHub(secretsMemoire().secrets);
   vi.spyOn(console, 'error').mockReturnValue();
   vi.spyOn(console, 'warn').mockReturnValue();
   s.mentir(null);

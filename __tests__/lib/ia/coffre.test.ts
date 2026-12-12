@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { chiffrer, CoffreIndisponible, dechiffrer, empreinteCle, finDeCle, masquer } from '@/lib/ia/coffre';
 
-const env = { VAULT_ENC_KEY: 'k'.repeat(43) } as NodeJS.ProcessEnv;
-const autre = { VAULT_ENC_KEY: 'z'.repeat(43) } as NodeJS.ProcessEnv;
+const env = { FLUX_COOKIE_KEY: 'k'.repeat(43) } as NodeJS.ProcessEnv;
+const autre = { FLUX_COOKIE_KEY: 'z'.repeat(43) } as NodeJS.ProcessEnv;
 const CLE = 'sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdef';
 
 describe('coffre des clés d\'IA', () => {
   it('chiffre puis déchiffre ; le scellé ne contient pas la clé', () => {
     const s = chiffrer(CLE, env);
-    expect(s.startsWith('v1.')).toBe(true);
+    expect(s.startsWith('f1.')).toBe(true);
     expect(s).not.toContain(CLE);
     expect(s).not.toContain(CLE.slice(10, 30));
     expect(dechiffrer(s, env)).toBe(CLE);
@@ -19,7 +19,7 @@ describe('coffre des clés d\'IA', () => {
     expect(chiffrer(CLE, env)).not.toBe(chiffrer(CLE, env));
   });
 
-  it('une autre VAULT_ENC_KEY ne déchiffre pas, un scellé altéré est refusé', () => {
+  it('une autre FLUX_COOKIE_KEY ne déchiffre pas, un scellé altéré est refusé', () => {
     const s = chiffrer(CLE, env);
     expect(() => dechiffrer(s, autre)).toThrow();
     const parts = s.split('.');
@@ -27,9 +27,9 @@ describe('coffre des clés d\'IA', () => {
     expect(() => dechiffrer(parts.join('.'), env)).toThrow();
   });
 
-  it('sans VAULT_ENC_KEY : coffre indisponible, jamais un chiffrement faible', () => {
+  it('sans FLUX_COOKIE_KEY : coffre indisponible, jamais un chiffrement faible', () => {
     expect(() => chiffrer(CLE, {} as NodeJS.ProcessEnv)).toThrow(CoffreIndisponible);
-    expect(() => chiffrer(CLE, { VAULT_ENC_KEY: 'court' } as NodeJS.ProcessEnv)).toThrow(CoffreIndisponible);
+    expect(() => chiffrer(CLE, { FLUX_COOKIE_KEY: 'court' } as NodeJS.ProcessEnv)).toThrow(CoffreIndisponible);
   });
 
   it('seuls les 4 derniers caractères s\'affichent, l\'empreinte ne contient pas la clé', () => {
@@ -56,5 +56,31 @@ describe('masquer : fuite provoquée', () => {
   it('une clé à forme inconnue mais déclarée est masquée', () => {
     const k = 'mistral-ZZZZYYYYXXXXWWWW1234';
     expect(masquer(`échec avec ${k}`, [k])).toBe('échec avec [clé masquée]');
+  });
+});
+
+describe('retrait de VAULT_ENC_KEY (12/12, docs/COFFRE.md)', () => {
+  const ANCIEN_V1 = `v1.${Buffer.alloc(12, 1).toString('base64url')}.${Buffer.alloc(16, 2).toString('base64url')}.${Buffer.from('x').toString('base64url')}`;
+
+  it('un scellé v1 est REFUSÉ, même avec l\'ancienne clé posée à côté : aucune lecture', () => {
+    const avecAncienne = { FLUX_COOKIE_KEY: 'k'.repeat(43), VAULT_ENC_KEY: 'v'.repeat(43) } as NodeJS.ProcessEnv;
+    expect(() => dechiffrer(ANCIEN_V1, avecAncienne)).toThrow(/v1 refusé/);
+    expect(() => dechiffrer(ANCIEN_V1, env)).toThrow(/v1 refusé/);
+  });
+
+  it('VAULT_ENC_KEY posée seule ne scelle rien : refus net, aucun repli', () => {
+    const ancienneSeule = { VAULT_ENC_KEY: 'v'.repeat(43) } as NodeJS.ProcessEnv;
+    expect(() => chiffrer(CLE, ancienneSeule)).toThrow(CoffreIndisponible);
+    expect(() => chiffrer(CLE, ancienneSeule)).toThrow(/FLUX_COOKIE_KEY/);
+  });
+
+  it('FLUX_COOKIE_KEY absente : un scellé f1 est refusé net, jamais une erreur non gérée', () => {
+    const s = chiffrer(CLE, env);
+    expect(() => dechiffrer(s, {} as NodeJS.ProcessEnv)).toThrow(CoffreIndisponible);
+  });
+
+  it('un préfixe inconnu est refusé', () => {
+    const s = chiffrer(CLE, env).replace(/^f1\./, 'f9.');
+    expect(() => dechiffrer(s, env)).toThrow('format inconnu');
   });
 });

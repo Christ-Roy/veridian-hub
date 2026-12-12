@@ -391,7 +391,7 @@ TRIAL_MACHINE_ENABLED={{ or .TRIAL_MACHINE_ENABLED.Value "1" }}
 AUTH_SECRET={{ .HUB_AUTH_SECRET }}
 ADMIN_SECRET={{ .ADMIN_SECRET }}
 CRON_SECRET={{ .CRON_SECRET }}
-VAULT_ENC_KEY={{ .VAULT_ENC_KEY }}
+FLUX_COOKIE_KEY={{ .FLUX_COOKIE_KEY }}
 {{ with nomadVar "nomad/jobs/hub/stack" }}CRM_HUB_API_SECRET={{ .CRM_HUB_API_SECRET }}{{ end }}
 # Invitations demandées par Mail (POST /api/invitations/create) : perdue à la bascule Nomad, 503 en prod jusqu'au 24/11. Variable de
 # la TÂCHE hub : ni les ateliers ni le moteur des programmes ne peuvent la lire.
@@ -431,6 +431,9 @@ NOTIFUSE_WEBHOOK_TOKEN={{ .NOTIFUSE_WEBHOOK_TOKEN }}
 {{ with .PROSPECTION_TENANT_API_SECRET }}PROSPECTION_TENANT_API_SECRET={{ .Value }}{{ end }}
 {{/* Apps ouvertes par leur entrée OIDC plutôt que par le rebond (lib/apps/lien-app.ts), une fois leur bascule prouvée. */}}
 {{ with .APPS_OIDC }}APPS_OIDC={{ .Value }}{{ end }}
+{{/* Coffre clients (VER-284, docs/COFFRE.md) : Worker coffre-clients ; absent = modules en repli sur leurs colonnes, écran du coffre fermé. */}}
+{{ with .COFFRE_WORKER_URL }}COFFRE_WORKER_URL={{ .Value }}{{ end }}
+{{ with .COFFRE_ALERTE_SECRET }}COFFRE_ALERTE_SECRET={{ .Value }}{{ end }}
 {{/* Seconds secrets, acceptés en ENTRÉE seulement pendant un renouvellement (lib/hmac/secrets-entrants.ts, 32 caractères au moins). */}}
 {{ with .NOTIFUSE_HUB_API_SECRET_SECOND }}NOTIFUSE_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
 {{ with .PROSPECTION_HUB_API_SECRET_SECOND }}PROSPECTION_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}

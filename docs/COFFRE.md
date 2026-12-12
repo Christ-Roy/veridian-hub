@@ -1,8 +1,8 @@
 # Coffre : séparer la clé du chiffré (VER-284)
 
 Ordre de Robert, relayé par la parente (11/12/2026). Décision d'architecture : **la clé et le chiffré ne vivent plus
-au même endroit.** Aujourd'hui, un VPS compromis ou une sauvegarde volée de pg-saas livre tout : `VAULT_ENC_KEY` et les
-scellés sont chez nous. C'est aussi une exigence de CASA (vérification Google des portées Gmail restreintes).
+au même endroit.** Avant ce chantier, un VPS compromis ou une sauvegarde volée de pg-saas livrait tout : la clé maîtresse et les
+scellés étaient chez nous. C'est aussi une exigence de CASA (vérification Google des portées Gmail restreintes).
 
 ## Cible
 
@@ -113,14 +113,14 @@ pg-saas). Ops le relève avec la requête indiquée, avant toute migration.
 
 | Table, colonne | Module qui chiffre | Nature | Migré par | Statut |
 |---|---|---|---|---|
-| `ia_branchements.cle_scellee` | `lib/ia/branchements.ts` | clé d'IA d'une PERSONNE (pas d'organisation) | `scripts/coffre-migrer/ia_branchements.ts` ; Worker sous `plateforme`, nom `ia-<sha256(hubUserId, fournisseur)>`, genre `cle-ia` ; empreinte et fin restent en base | **porté (11/12), repli sur la colonne tant que le Worker n'est pas câblé** |
-| `tenant_idp.secret_chiffre` | `lib/federation/idp.ts` | secret client OIDC du fournisseur d'identité d'une organisation (SAML : aucun secret) | `scripts/coffre-migrer/tenant_idp.ts` ; Worker sous l'organisation, nom `idp-<sha256(tenantId)>`, genre `secret-idp` | **porté (11/12), repli sur la colonne tant que le Worker n'est pas câblé** |
-| `connecteur_clients.secret_chiffre`, `gestion_chiffre` | `lib/connecteurs/oauth.ts` | notre client OAuth chez un service, et notre jeton de gestion | **porté** (code + migrateur `scripts/coffre-migrer/connecteur_clients.ts`) : organisation `plateforme`, genre `client-connecteur`, noms `cc-<empreinte>-secret|gestion-<version>` | porté, repli `[coffre][legacy]`, migration non lancée |
-| `connexion_externe.acces_chiffre`, `refresh_chiffre`, `attente_chiffre` | `lib/connecteurs/coffre.ts` | jetons personnels Gmail, Microsoft, Infomaniak | **porté** (migrateur `connexion_externe.ts`) : organisation `plateforme` (une connexion est à une personne, sans espace), genre `jeton-fournisseur`, noms `cx-<empreinte>-jetons|attente-<version>` | porté, repli `[coffre][legacy]`, migration non lancée |
-| `fournisseur_connexions.acces_chiffre`, `refresh_chiffre` | `lib/fournisseurs/connexion.ts` | jetons du tenant chez Microsoft, Google, Infomaniak | **porté** (migrateur `fournisseur_connexions.ts`) : organisation = `tenantId`, genre `jeton-fournisseur`, nom `fx-<empreinte>-<version>` | porté, repli `[coffre][legacy]`, migration non lancée |
-| `evenement_abonnement.secret_chiffre` | `lib/evenements/abonnement.ts` | secret Standard Webhooks d'une source d'événements | `scripts/coffre-migrer/evenement_abonnement.ts` | **porté, dormant** (repli tant que le Worker n'est pas câblé) |
+| `ia_branchements.cle_scellee` | `lib/ia/branchements.ts` | clé d'IA d'une PERSONNE (pas d'organisation) | Worker sous `plateforme`, nom `ia-<sha256(hubUserId, fournisseur)>`, genre `cle-ia` ; empreinte et fin restent en base | **sans repli (12/12), colonne retirée** (migration `20261212030000_coffre_sans_repli`) |
+| `tenant_idps.secret_chiffre` | `lib/federation/idp.ts` | secret client OIDC du fournisseur d'identité d'une organisation (SAML : aucun secret) | Worker sous l'organisation, nom `idp-<sha256(tenantId)>`, genre `secret-idp` | **sans repli (12/12), colonne retirée** (migration `20261212030000_coffre_sans_repli`) |
+| `connecteur_clients.secret_chiffre`, `gestion_chiffre` | `lib/connecteurs/oauth.ts` | notre client OAuth chez un service, et notre jeton de gestion | Worker, organisation `plateforme`, genre `client-connecteur`, noms `cc-<empreinte>-secret|gestion-<version>` ; **colonne = marque de version** | **sans repli (12/12)** ; colonne conservée (marque, voir « Colonnes-marques ») |
+| `connexions_externes.acces_chiffre`, `refresh_chiffre`, `attente_chiffre` | `lib/connecteurs/coffre.ts` | jetons personnels Gmail, Microsoft, Infomaniak | Worker, organisation `plateforme`, genre `jeton-fournisseur`, noms `cx-<empreinte>-jetons|attente-<version>` ; **colonnes = marques de version** | **sans repli (12/12)** ; colonnes conservées (marques, voir « Colonnes-marques ») |
+| `fournisseur_connexions.acces_chiffre`, `refresh_chiffre` | `lib/fournisseurs/connexion.ts` | jetons du tenant chez Microsoft, Google, Infomaniak | Worker, organisation = `tenantId`, genre `jeton-fournisseur`, nom `fx-<empreinte>-<version>` ; **colonnes = marques de version** | **sans repli (12/12)** ; colonnes conservées (marques, voir « Colonnes-marques ») |
+| `evenement_abonnements.secret_chiffre` | `lib/evenements/abonnement.ts` | secret Standard Webhooks d'une source d'événements | Worker sous l'organisation, nom `abo-<sha256>`, genre `abonnement-evenement` | **sans repli (12/12), colonne retirée** (migration `20261212030000_coffre_sans_repli`) |
 | `oidc_clients.secret_chiffre` | `lib/oidc/secrets-clients.ts` | secrets des clients OIDC du Hub (nos apps) | **reste au Hub** (décision du 12/12, ci-dessous) | hors coffre |
-| Cookies : flux OIDC, SAML, connecteurs, premier accès | `lib/federation/{oidc,saml,premiere}.ts`, `lib/connecteurs/oauth.ts` | état de flux de quelques minutes, **dans des cookies**, pas en base | aucune migration : ils ne sont pas dans le dump | à re-clé avant le retrait de `VAULT_ENC_KEY` |
+| Cookies : flux OIDC, SAML, connecteurs, premier accès | `lib/federation/{oidc,saml,premiere}.ts`, `lib/connecteurs/oauth.ts` | état de flux de quelques minutes, **dans des cookies**, pas en base | aucune migration : ils ne sont pas dans le dump | re-clé sur `FLUX_COOKIE_KEY` (12/12) |
 
 **Colonnes versionnées** (`lib/coffre/versions.ts`, pour les trois tables ci-dessus) : ces colonnes sont comparées avant d'écrire
 (`WHERE acces_chiffre = <lu>`). Elles ne portent donc plus le secret mais une marque `coffre:<version>`, et le Worker garde le secret
@@ -160,20 +160,56 @@ Une fois la migration des données prouvée en prod :
 Sans cela, le dump pg-saas garde des secrets déchiffrables. La preuve le vérifie explicitement : `COLONNES_LEGACY` de
 `scripts/preuve-coffre-dump.mjs` doit compter **0 valeur non nulle** (une colonne supprimée du dump compte pour 0).
 
-## Ce qui reste (et pourquoi la clé n'est pas encore retirée)
+### Décision du 12/12 (agent de portage) : le repli est retiré du code
 
-`VAULT_ENC_KEY` ne peut pas être retirée tant que les modules du tableau ci-dessus lisent leurs colonnes avec elle. La retirer
-maintenant casserait les branchements IA, les connexions Gmail et Microsoft, les fournisseurs d'identité et les abonnements.
-Ordre proposé, chaque étape mesurée avant la suivante :
+- Lecture : le Worker seul. Écriture : le Worker seul. Un Worker absent ou muet lève `coffre_indisponible` (routes IA : 503) ; plus jamais
+  d'écriture dans une colonne chiffrée. `lireAvecRepli`, `[coffre][legacy]` et les appels `chiffrer` des modules portés sont retirés.
+  Les cookies de flux (OIDC, SAML, connecteurs, premier accès) gardent `lib/ia/coffre.ts` : ce sont eux que la re-clé vise.
+- Migration `20261212030000_coffre_sans_repli` : retire `ia_branchements.cle_scellee`, `tenant_idps.secret_chiffre`,
+  `evenement_abonnements.secret_chiffre`. Tables réelles : `tenant_idps`, `connexions_externes` (le schéma les mappe ainsi).
+- Le migrateur `scripts/coffre-migrer.ts` (et `scripts/coffre-migrer/`, son build `build:scripts`, sa ligne Dockerfile, ses tests)
+  est retiré : la migration des données est faite (12/12), il n'a plus de colonne à lire pour les trois tables retirées.
 
-1. VER-283 fusionné (jeton de compte de service, échange RFC 8693).
-2. Porter `connexion_externe` et `fournisseur_connexions` (CASA), puis `tenant_idp`, `ia_branchements`, `connecteur_clients`, `evenement_abonnement`.
-3. Re-clé des cookies de flux sur une clé dédiée (pas `VAULT_ENC_KEY`).
-4. Migration des données (`scripts/coffre-migrer.ts`, étendue à chaque table), puis preuve à zéro.
-5. Retrait du repli dans le code, puis migration Prisma séparée, « à appliquer après la migration des données » : vidage et suppression des colonnes chiffrées (la table `coffre_secrets` du premier dessin n'a jamais été déployée : retirée de la branche le 11/12).
-6. Retrait de `VAULT_ENC_KEY` du job Nomad (ops).
+### Colonnes-marques : ce qui reste, et pourquoi elles ne sont pas retirées
 
-L'étape 5 n'est pas écrite : elle serait fausse aujourd'hui.
+`connexions_externes` (`acces_chiffre`, `refresh_chiffre`, `attente_chiffre`), `fournisseur_connexions` (`acces_chiffre`, `refresh_chiffre`)
+et `connecteur_clients` (`secret_chiffre`, `gestion_chiffre`) ne portent plus qu'une MARQUE `coffre:<version>`. Cette marque est la seule
+clé qui dit au Worker quelle version lire, et elle sert de jeton de comparaison (`WHERE acces_chiffre = <lu>`). Chaque renouvellement pose une
+version neuve : la marque d'une connexion en service ne vaut donc plus `coffre:m0` depuis le premier renouvellement. **La retirer sans une
+autre clé de version casserait toutes les connexions en service** (aucune ligne ne saurait plus quelle version lire). Ces colonnes restent
+jusqu'à une décision : une colonne `coffre_version` (copie des marques, puis retrait) ou une version déterministe avec compteur.
+
+## Historique
+
+12/12 : VAULT_ENC_KEY retirée, cookies sous FLUX_COOKIE_KEY. Le code (`lib/coffre/chiffre.ts`, `lib/ia/coffre.ts`), les gabarits
+Nomad, les compose et les exemples d'environnement ne la citent plus. Les secrets en base sont dans le Worker coffre.
+
+## Cookies de flux (`FLUX_COOKIE_KEY`)
+
+Les scellés de flux (cookies de fédération OIDC et SAML, première entrée, connecteurs, fournisseurs d'identité) sont dans
+`lib/ia/coffre.ts`. Ils ne sont jamais en base. Un seul format :
+
+| Préfixe | Clé | Usage |
+|---|---|---|
+| `f1.` | `FLUX_COOKIE_KEY` (≥ 32 caractères, obligatoire dans le gabarit du job) | seul format scellé et lu |
+
+`FLUX_COOKIE_KEY` absente ou trop courte : `CoffreIndisponible`, refus net. Un scellé `v1.` (ancienne clé) est refusé sans être lu.
+Tests : `__tests__/lib/ia/coffre.test.ts` (« retrait de VAULT_ENC_KEY »).
+
+**Durée de vie maximale d'un cookie de flux, mesurée dans le code (au 12/12) :**
+
+| Cookie | `maxAge` | Fichier:ligne |
+|---|---|---|
+| `veridian-premiere-entree` (première entrée, scellé `premiere`) | **900 s (15 min)** | `lib/federation/conclure.ts:106` (`PREMIERE_S` = `15 * 60`, `lib/federation/premiere.ts:25`) |
+| `veridian-federation` (OIDC, adresses) | 600 s | `lib/federation/depart.ts:18`, `app/api/account/adresses/route.ts:74` (`TRANSACTION_S`) |
+| `veridian-federation-saml` | 600 s | `lib/federation/depart.ts:15` (`TRANSACTION_S`) |
+| `veridian-federation-saml-suite` | 60 s | `app/api/auth/federation/saml/route.ts:38` (`SUITE_S`) |
+| `veridian-connecteur` | 600 s | `app/api/connecteurs/route.ts:62` (`TRANSACTION_CONNECTEUR_S`) |
+
+Le `state` du fournisseur d'identité (`lib/fournisseurs/connexion.ts`, `TRANSACTION_S`) ne vit pas dans un cookie : il voyage
+dans l'URL d'autorisation, valable 600 s par son `exp`. Aucun cookie de flux ne dépasse **900 s**.
+
+Un cookie `v1.` encore en vol au retrait aurait expiré au plus tard 900 s après le dernier redémarrage roulant sur l'ancien code.
 
 ## Migration (script)
 
