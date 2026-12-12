@@ -14,6 +14,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { APP_URL, HUB_URL } from './lib/cibles';
 import { cas } from './lib/etat';
 import { compte, contexteDe } from './lib/monde';
+import { creerCompteProuve } from './lib/parcours';
 import { RUN_DIR } from './lib/versions';
 
 const P = APP_URL.prospection;
@@ -130,8 +131,8 @@ cas('prospection', 'C. « Se déconnecter partout » au Hub : le cookie de Prosp
 
 cas('prospection', 'D. ancien lien /login?next=<Prospection> (favori, mail) : arrive connecté dans Prospection, sans le rebond coupé', async ({ browser }) => {
   // Le Hub envoie une app de APPS_OIDC droit à l'adresse demandée (bounce/complete, 12/12) ; avant, il appelait son issue-magic-link
-  // coupé (410) et finissait sur /auth/bounce/error.
-  const A = await compte(browser, 'A');
+  // coupé (410) et finissait sur /auth/bounce/error. Compte à part : C a révoqué toutes les sessions de A (12/12, D arrivait déconnecté).
+  const A = await creerCompteProuve(browser, 'oidcd');
   const hub = await contexteDe(browser, A);
   const ctx = await hubSeul(browser, hub);
   try {
