@@ -79,7 +79,11 @@ Appelé par le Hub à « se déconnecter partout », mot de passe changé, compt
 | session OIDC d'un autre compte que le Hub | la session OIDC suit le Hub | idem |
 
 Jetons : `sub` = `hub_user_id` ; scopes `openid email profile veridian` ; revendications `email`, `email_verified`, `name`,
-`veridian_orgs` (= `orgs`, les fermées exclues), `auth_time`, `amr`, `sid`. Code d'autorisation à usage unique, PKCE S256
+`veridian_orgs` (= `orgs`, les fermées exclues), `auth_time`, `amr`, `sid`.
+**`veridian_orgs` (12/12)** : toutes les organisations du compte, propriétaire ou membre, **sans ordre garanti** : aucune app ne prend
+`orgs[0]` pour l'organisation par défaut (le Builder le faisait : l'espace d'un autre pouvait passer en tête). Choisir explicitement :
+celle dont le compte est propriétaire (`role: owner`), sinon un choix de la personne. `role` est **facultatif** : absent pour un
+simple membre tant que la porte du rôle (`ROLE_PORTE`) de son organisation est fermée ; ne jamais en déduire un rôle. Code d'autorisation à usage unique, PKCE S256
 obligatoire, durée du code 60 s, jeton d'accès 10 min, id_token 10 min, refresh 30 jours glissants (rotation). Session OIDC
 alignée sur la session du Hub (jamais plus longue : le verdict est relu à chaque autorisation).
 
