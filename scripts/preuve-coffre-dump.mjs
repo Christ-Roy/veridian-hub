@@ -128,6 +128,10 @@ export function preuve({ dump, vaultAncienne, authSecret }) {
   // Hors coffre par décision : comptés à part. Le format OIDC n'a pas de préfixe de version, la recherche par motif ne le voit pas.
   const horsCoffre = {};
   const colonnesNonVides = {};
+  // Une MARQUE `coffre:<version>` (lib/coffre/versions.ts) n'est pas une valeur : la colonne NOT NULL n'y garde que la référence
+  // du secret, qui vit au Worker. Comptée à part (12/12, après la migration en prod), jamais comme un reste.
+  const marques = {};
+  const MARQUE = /^coffre:m[0-9]+$/;
   for (const b of lignesCopy(dump)) {
     if (b.table === 'oidc_clients') {
       const idx = b.colonnes.indexOf('secret_chiffre');
@@ -139,14 +143,17 @@ export function preuve({ dump, vaultAncienne, authSecret }) {
     for (const col of COLONNES_LEGACY[b.table] ?? []) {
       const idx = b.colonnes.indexOf(col);
       if (idx < 0) continue;
-      const n = b.rows.filter((r) => r[idx] && r[idx] !== '\\N').length;
+      const pleines = b.rows.filter((r) => r[idx] && r[idx] !== '\\N');
+      const m = pleines.filter((r) => MARQUE.test(r[idx])).length;
+      const n = pleines.length - m;
+      if (m > 0) marques[`${b.table}.${col}`] = (marques[`${b.table}.${col}`] ?? 0) + m;
       if (n > 0) colonnesNonVides[`${b.table}.${col}`] = (colonnesNonVides[`${b.table}.${col}`] ?? 0) + n;
     }
   }
   // Un scellé d'oidc_clients reconnu par la recherche de motif (aucun aujourd'hui) ne compte pas non plus : il est hors coffre.
   const dechiffrables = trouves.filter((x) => x.dechiffrable).length;
   const restes = Object.values(colonnesNonVides).reduce((a, n) => a + n, 0);
-  return { etat: dechiffrables === 0 && restes === 0 ? 'zero' : 'trouve', epreuves, trouves: resume(trouves), dechiffrables, colonnesNonVides, horsCoffre };
+  return { etat: dechiffrables === 0 && restes === 0 ? 'zero' : 'trouve', epreuves, trouves: resume(trouves), dechiffrables, colonnesNonVides, marques, horsCoffre };
 }
 
 function resume(trouves) {
@@ -178,7 +185,7 @@ function principal() {
     console.log(JSON.stringify({ etat: 'non_abouti', raison: r.raison, epreuves: r.epreuves.map((e) => ({ cle: e.cle, ok: e.ok })) }));
     process.exit(2);
   }
-  console.log(JSON.stringify({ etat: r.etat, dechiffrables: r.dechiffrables, colonnesNonVides: r.colonnesNonVides, horsCoffre: r.horsCoffre, epreuves: r.epreuves.map((e) => ({ cle: e.cle, ok: e.ok })), trouves: r.trouves }));
+  console.log(JSON.stringify({ etat: r.etat, dechiffrables: r.dechiffrables, colonnesNonVides: r.colonnesNonVides, marques: r.marques, horsCoffre: r.horsCoffre, epreuves: r.epreuves.map((e) => ({ cle: e.cle, ok: e.ok })), trouves: r.trouves }));
   process.exit(r.etat === 'zero' ? 0 : 1);
 }
 
