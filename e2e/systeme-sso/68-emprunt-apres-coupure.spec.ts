@@ -16,7 +16,8 @@ import { expect, type Page } from '@playwright/test';
 import { APP_URL, HUB_URL } from './lib/cibles';
 import { cas, NonAbouti } from './lib/etat';
 import { activerAnalyticsAuHub, activerTwentyAuHub, admin, adminOk, lookup, secretDe } from './lib/hub-admin';
-import { creerCompteProuve, noterEspaceTwenty, type Compte } from './lib/parcours';
+import { contexteDe } from './lib/monde';
+import { creerCompteProuve, noterEspaceTwenty, ouvrirApp, type Compte } from './lib/parcours';
 import { signatureVersApp } from './lib/signature-app';
 import { RUN_DIR } from './lib/versions';
 
@@ -125,22 +126,46 @@ for (const app of COUPEES) {
 /**
  * 3. Session d'emprunt BORNÉE à `expire_le` (§6bis.8.3) : un emprunt signé par le Hub, qui expire dans 90 s, pour un vrai compte ; la session que
  *    l'app ouvre porte cette fin (JWT `exp`), sert avant, et ne sert plus 35 s après. Le Hub borne `hub open` à IMPERSONATION_SESSION_TTL_S ;
- *    l'épreuve raccourcit la borne pour la voir tomber sans attendre. Apps déclarées (`SSO_EMPRUNT_BORNE`) : Mail (d2071c0d4, 12/12).
+ *    l'épreuve raccourcit la borne pour la voir tomber sans attendre. Apps déclarées (`SSO_EMPRUNT_BORNE`) : Mail (d2071c0d4) et CRM (979981d, témoin : sa session ordinaire survit), 12/12.
  */
-type LectureSession = (p: Page) => Promise<{ jeton: string; appel: () => Promise<number> } | null>;
+/** Ce qu'une app dit de la session : vivante (true), refusée (false) ; une lecture sans réponse lève NonAbouti, jamais un faux vert. */
+type Session = { exp?: number; vivante: () => Promise<boolean> };
+type LectureSession = (p: Page, C: Compte) => Promise<Session | null>;
+const statut = (app: string, s: number) => {
+  if (s === 0 || s >= 500) throw new NonAbouti(`${app} : lecture de session sans réponse (HTTP ${s})`);
+  return s;
+};
+/** Session CRM lue par requête sur l'hôte de l'espace, avec le seul pot du contexte (jamais le front : 74 C). */
+const sessionCrm = (ctx: import('@playwright/test').BrowserContext, origine: string, email: string) => async () => {
+  const r = await ctx.request
+    .post(`${origine}/metadata`, { headers: { 'content-type': 'application/json', 'x-twenty-session-cookie': '1', origin: origine }, data: { query: '{currentUser{email}}' }, timeout: 15_000 })
+    .catch(() => null);
+  statut('crm', r?.status() ?? 0);
+  const j = (await r!.json().catch(() => null)) as { data?: { currentUser?: { email?: string } | null } } | null;
+  return (j?.data?.currentUser?.email ?? '').toLowerCase() === email.toLowerCase();
+};
 const SESSIONS: Record<string, LectureSession> = {
   notifuse: async (p) => {
     const brut = await p.evaluate(() => Object.entries(localStorage).find(([k]) => /token/i.test(k))?.[1] ?? null).catch(() => null);
     if (!brut) return null;
     const jeton = String(brut).replace(/^"|"$/g, '');
     return {
-      jeton,
-      appel: async () =>
-        (await fetch(`${APP_URL.notifuse}/api/user.me`, { headers: { authorization: `Bearer ${jeton}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null))?.status ?? 0,
+      exp: expDuJwt(jeton),
+      vivante: async () => {
+        const r = await fetch(`${APP_URL.notifuse}/api/user.me`, { headers: { authorization: `Bearer ${jeton}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+        return statut('notifuse', r?.status ?? 0) === 200;
+      },
     };
   },
+  // CRM (979981d, 12/12) : session cookie plafonnée à expire_le, refusée après ; pas de JWT lisible côté navigateur.
+  crm: async (p, C) => {
+    const origine = new URL(p.url()).origin;
+    if (!new URL(origine).hostname.endsWith(`.${new URL(APP_URL.twenty).hostname}`)) return null;
+    const vivante = sessionCrm(p.context(), origine, C.email);
+    return (await vivante()) ? { vivante } : null;
+  },
 };
-const BORNEES = (process.env.SSO_EMPRUNT_BORNE ?? 'notifuse').split(',').map((s) => s.trim()).filter(Boolean);
+const BORNEES = (process.env.SSO_EMPRUNT_BORNE ?? 'notifuse,crm').split(',').map((s) => s.trim()).filter(Boolean);
 const expDuJwt = (jeton: string) => {
   try {
     return Number((JSON.parse(Buffer.from(jeton.split('.')[1], 'base64url').toString()) as { exp?: number }).exp);
@@ -156,8 +181,11 @@ for (const app of BORNEES) {
     const lire = SESSIONS[app];
     if (!cible || !lire) throw new Error(`app sans lecteur de session : ${app}`);
     const C = await creerCompteProuve(browser, `borne${app.slice(0, 3)}`);
+    // Témoin (CRM) : une session ORDINAIRE du même client, ouverte par la tuile du Hub ; elle doit survivre à l'emprunt échu.
+    const hubC = app === 'crm' ? await contexteDe(browser, C) : null;
+    if (hubC) await ouvrirApp(hubC, 'twenty');
     const T = (await lookup(C.email)).json?.tenants?.[0] as { id: string } | undefined;
-    const fin = new Date(Date.now() + 90_000);
+    const fin = new Date(Date.now() + 120_000);
     const corps = {
       hub_user_id: C.hubUserId,
       email: C.email,
@@ -170,28 +198,36 @@ for (const app of BORNEES) {
     const url = `${cible.url.replace(/\/+$/, '')}/api/sso/issue-magic-link`;
     const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...signatureVersApp(app, secretDe(cible.secret), 'POST', url, body) }, body, signal: AbortSignal.timeout(30_000) }).catch(() => null);
     if (!r) throw new NonAbouti(`${app} injoignable`);
-    const j = (await r.json().catch(() => ({}))) as { magic_link_url?: string; error?: string };
+    const j = (await r.json().catch(() => ({}))) as { magic_link_url?: string; error?: string; emprunt_journalise?: boolean };
     if (!j.magic_link_url) throw new NonAbouti(`${app} n'émet pas de lien d'emprunt pour ce compte (HTTP ${r.status} ${j.error ?? ''})`);
     const x = await browser.newContext();
     try {
       const p = await x.newPage();
       await p.goto(j.magic_link_url, { waitUntil: 'domcontentloaded', timeout: 45_000 }).catch(() => undefined);
-      await p.waitForURL((u) => u.host === cible.hote && !/signin|magic|verify/i.test(u.pathname), { timeout: 45_000 }).catch(() => undefined);
+      await p
+        .waitForURL((u) => (u.host === cible.hote || u.host.endsWith(`.${cible.hote}`)) && !/signin|magic|verify|welcome|\/auth\//i.test(u.pathname), { timeout: 45_000 })
+        .catch(() => undefined);
       await p.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => undefined);
       await capture(p, `borne-${app}`);
-      const s = await lire(p);
+      const s = await lire(p, C);
       if (!s) throw new Error(`aucune session ${app} ouverte par l'emprunt (${p.url().split('?')[0]})`);
-      const ecart = Math.abs(expDuJwt(s.jeton) - Math.floor(fin.getTime() / 1000));
-      if (!(ecart <= 5)) throw new Error(`la session ne porte pas la fin de l'emprunt (exp du JWT à ${Number.isNaN(ecart) ? 'illisible' : `${ecart} s`} de expire_le)`);
-      const avant = await s.appel();
-      if (avant !== 200) throw new NonAbouti(`la session d'emprunt ne sert pas avant expire_le (HTTP ${avant})`);
+      const origine = new URL(p.url()).origin;
+      let ecart: number | null = null;
+      if (s.exp !== undefined) {
+        ecart = Math.abs(s.exp - Math.floor(fin.getTime() / 1000));
+        if (!(ecart <= 5)) throw new Error(`la session ne porte pas la fin de l'emprunt (exp du JWT à ${Number.isNaN(ecart) ? 'illisible' : `${ecart} s`} de expire_le)`);
+      }
+      if (!(await s.vivante())) throw new NonAbouti('la session d\'emprunt ne sert pas avant expire_le');
+      const temoin = hubC ? sessionCrm(hubC, origine, C.email) : null;
+      if (temoin && !(await temoin())) throw new NonAbouti('témoin : la session ordinaire du client ne sert pas avant l\'échéance');
       // Épreuve : `SSO_SABOTAGE=borne-68` relit sans attendre, AVANT expire_le : la session sert encore, le cas doit échouer.
       if (sabotage !== 'borne-68') await new Promise((f) => setTimeout(f, Math.max(0, fin.getTime() - Date.now()) + 35_000));
-      const apres = await s.appel();
-      if (apres !== 401 && apres !== 403) throw new Error(`la session d'emprunt sert encore 35 s après expire_le (HTTP ${apres})`);
-      return `exp du JWT = expire_le (${ecart} s) ; HTTP ${avant} avant, ${apres} 35 s après`;
+      if (await s.vivante()) throw new Error(`la session d'emprunt sert encore ${sabotage === 'borne-68' ? 'avant' : '35 s après'} expire_le`);
+      if (temoin && !(await temoin())) throw new Error('la session ORDINAIRE du client est tombée avec l\'emprunt');
+      return `${ecart === null ? '' : `exp du JWT = expire_le (${ecart} s) ; `}servie avant, refusée 35 s après${temoin ? ' ; session ordinaire du client intacte' : ''}${j.emprunt_journalise ? ' ; emprunt journalisé chez l\'app' : ''}`;
     } finally {
       await x.close().catch(() => undefined);
+      await hubC?.close().catch(() => undefined);
     }
-  }, { timeout: 300_000 });
+  }, { timeout: 480_000 });
 }
