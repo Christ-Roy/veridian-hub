@@ -24,6 +24,7 @@ import { z } from 'zod';
 
 import { prisma } from '@/lib/prisma';
 import { upsertHubUser } from '@/lib/admin/users';
+import { assurerTenantHub } from '@/lib/tenants/assurer';
 import { writeAuditLog, resolveActor } from '@/lib/admin/audit-log';
 import { authenticateAdmin } from '@/lib/admin/authenticate';
 import { buildNotifuseClient } from '@/lib/notifuse/admin-helpers';
@@ -49,6 +50,9 @@ const bodySchema = z.object({
   supabaseUserId: z.string().uuid().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
   provisionne: z.boolean().optional(),
+  // L'organisation Hub du compte, créée s'il n'en a pas (12/12 : un compte de test, jamais provisionné, n'en avait aucune ;
+  // `grant-plan` répondait « No tenant found » et Analytics ne pouvait pas prouver son correctif en prod).
+  organisation: z.boolean().optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -64,7 +68,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { provisionne: demande, ...entree } = parsed.data;
+  const { provisionne: demande, organisation: avecOrganisation, ...entree } = parsed.data;
   const result = await upsertHubUser(prisma, entree);
   const actor = resolveActor(request.headers, authResult.sessionEmail);
 
@@ -83,6 +87,10 @@ export async function POST(request: NextRequest) {
     });
   }
 
+  const organisation = avecOrganisation
+    ? { tenant_id: await assurerTenantHub(prisma, result.email, result.supabaseUserId, entree.name ?? null) }
+    : null;
+
   await writeAuditLog(prisma, {
     action: 'admin.user.create',
     actor,
@@ -92,6 +100,7 @@ export async function POST(request: NextRequest) {
       email: result.email,
       already_existed: result.alreadyExisted,
       metadata: parsed.data.metadata,
+      organisation,
       provisionne: provision && 'tenantId' in provision ? { plan: 'provisionne_max', origine: provision.origine, tenant_id: provision.tenantId } : provision,
     },
   });
@@ -102,6 +111,7 @@ export async function POST(request: NextRequest) {
     email: result.email,
     created: result.created,
     already_existed: result.alreadyExisted,
+    ...(organisation ? { organisation } : {}),
     provisionne:
       provision && 'tenantId' in provision
         ? { plan: 'provisionne_max', origine: provision.origine, tenant_id: provision.tenantId, plans: provision.plans, apps: provision.apps }
