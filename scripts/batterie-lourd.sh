@@ -50,7 +50,7 @@ f="$HOME/credentials/.all-creds.env"
 [ -r "$f" ] || { echo "✗ NON ABOUTI : ~/credentials/.all-creds.env illisible"; exit 2; }
 set -a; . "$f" >/dev/null 2>&1; set +a
 NOMS=""
-for n in ADMIN_SECRET ADMIN_SECRET_STAGING ACADEMY_HUB_API_SECRET ANALYTICS_HUB_API_SECRET CRM_HUB_API_SECRET CRM_HUB_API_SECRET_PROD \
+for n in ADMIN_SECRET ADMIN_SECRET_STAGING ACADEMY_HUB_API_SECRET ANALYTICS_HUB_API_SECRET BUILDER_HUB_API_SECRET CRM_HUB_API_SECRET CRM_HUB_API_SECRET_PROD \
          CRM_HUB_API_SECRET_STAGING HUB_INVITATION_SECRET_NOTIFUSE_PROD NOTIFUSE_HUB_API_SECRET NOTIFUSE_HUB_WEBHOOK_SECRET OPENROUTER_API_KEY \
          PROSPECTION_TENANT_API_SECRET PROSPECTION_HUB_API_SECRET RYBBIT_PROD_UI_EMAIL RYBBIT_PROD_UI_PASSWORD STRIPE_SECRET_KEY_TEST STRIPE_WEBHOOK_SECRET_TEST; do
   [ -n "${!n:-}" ] && NOMS="${NOMS:+$NOMS,}$n"
@@ -72,8 +72,14 @@ RC=$?
 # 5. .run revient : résultat, captures, restes mesurés. Le chemin est celui de lourd (dépôt, genre « nav », clé du chemin).
 RACINE="$(git rev-parse --show-toplevel)"
 CLE="$(printf '%s' "$RACINE" | sha256sum | cut -c1-10)"
-rsync -a -e "ssh -o BatchMode=yes" "node02:/home/ubuntu/lourd/$(basename "$RACINE")-nav-$CLE/e2e/systeme-sso/.run/" "$RUN/" 2>/dev/null \
-  || echo "⚠ .run non rapatrié de node02 : le résultat ci-dessus est celui de lourd, sans les captures"
+# lourd choisit node02 OU rise (11/12 : node02 plein, la batterie a tourné sur rise et ses captures n'étaient pas rapatriées) : le
+# plus récent des deux gagne.
+RAPATRIE=""
+for N in $(for n in node02 rise; do t=$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$n" "stat -c %Y /home/ubuntu/lourd/$(basename "$RACINE")-nav-$CLE/e2e/systeme-sso/.run/resultat.txt" 2>/dev/null) && echo "$t $n"; done | sort -rn | awk '{print $2}'); do
+  rsync -a -e "ssh -o BatchMode=yes" "$N:/home/ubuntu/lourd/$(basename "$RACINE")-nav-$CLE/e2e/systeme-sso/.run/" "$RUN/" 2>/dev/null && { RAPATRIE=$N; break; }
+done
+[ -n "$RAPATRIE" ] && echo "↩ .run rapatrié de $RAPATRIE" \
+  || echo "⚠ .run non rapatrié (ni node02 ni rise) : le résultat ci-dessus est celui de lourd, sans les captures"
 [ "$RC" = 255 ] && { echo "✗ NON ABOUTI : lourd n'a rien fait tourner"; exit 2; }
 
 # 6. Restes laissés par node02 : le retrait d'un compte Rybbit passe par un script de ~/.claude qui n'existe qu'ici (27/11 : 12 restes, le

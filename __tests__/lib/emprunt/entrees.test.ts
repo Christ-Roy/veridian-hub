@@ -59,4 +59,9 @@ it('entreeDe : le rebond signé, Analytics comprise ; null si non branchée', ()
   expect([entreeDe('hub'), entreeDe('analytics', { ANALYTICS_API_URL: 'https://ana/' } as never), entreeDe('crm', {} as never), entreeDe('analytics', {} as never)]).toEqual(['/dashboard', '/login?next=https%3A%2F%2Fana%2F', null, null]);
 });
 
+it('entreeDe : une app passée en OIDC garde le rebond signé pour l\'emprunt, jamais son entrée OIDC absolue (12/12 : app.veridian.site/https:/…)', () => {
+  const env = { APPS_OIDC: 'academy,prospection', ACADEMY_API_URL: 'https://academy.x', NEXT_PUBLIC_PROSPECTION_URL: 'https://prosp.x' } as never;
+  expect([entreeDe('academy', env), entreeDe('prospection', env)]).toEqual(['/login?next=https%3A%2F%2Facademy.x%2F', '/login?next=https%3A%2F%2Fprosp.x%2F']);
+});
+
 it('chercherClients : un texte trop court ne lit rien', async () => expect(await chercherClients({} as never, ' a ')).toEqual({ trouves: [], tronque: false }));

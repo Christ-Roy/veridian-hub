@@ -6,6 +6,8 @@
 import type { PrismaClient } from '@prisma/client';
 
 import { writeAuditLog } from '@/lib/admin/audit-log';
+import { ORGANISATION_PLATEFORME, secretsHubCourant, type SecretsHub } from '@/lib/coffre/secrets';
+import { empreinte, oublier, ouvrir, sceller as scellerAuCoffre, type Emplacement } from '@/lib/coffre/versions';
 import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
 import { oublierUtilisateur } from '@/lib/mcp/cache';
 
@@ -23,16 +25,48 @@ const ou = (hubUserId: string, cle: string) => ({ hubUserId_connecteur: { hubUse
 const tracer = (db: Db, hubUserId: string, geste: string, payload: Record<string, unknown>) =>
   writeAuditLog(db as PrismaClient, { action: `connecteur.${geste}`, actor: `user:${hubUserId}`, targetType: 'user', targetId: hubUserId, payload: payload as never });
 
-const sceller = (j: Jetons) => ({ accesChiffre: chiffrer(j.acces), refreshChiffre: j.refresh ? chiffrer(j.refresh) : null, expireLe: j.expireLe });
-const scellerAttente = (j: Jetons): string => chiffrer(JSON.stringify({ ...j, expireLe: j.expireLe?.getTime() ?? null }));
-function ouvrirAttente(scelle: string): Jetons {
-  const x = JSON.parse(dechiffrer(scelle)) as Omit<Jetons, 'expireLe'> & { expireLe: number | null };
+/**
+ * Où vivent les jetons d'une connexion au Worker (VER-284) : une connexion est à une PERSONNE, sans espace : organisation `plateforme`
+ * (décision B), noms d'empreinte (ni personne ni service en clair). Deux secrets : les jetons, et le rebranchement en attente.
+ * Chaque écriture pose une version neuve ; la colonne ne porte qu'une marque, et reste l'arbitre des courses (voir lib/coffre/versions.ts).
+ */
+export const TABLE_CONNEXION_EXTERNE = 'connexion_externe';
+export const GENRE_CONNEXION_EXTERNE = 'jeton-fournisseur';
+export const emplacementJetons = (hubUserId: string, cle: string): Emplacement => ({ table: TABLE_CONNEXION_EXTERNE, organisation: ORGANISATION_PLATEFORME, base: `cx-${empreinte(hubUserId, cle)}-jetons`, genre: GENRE_CONNEXION_EXTERNE });
+export const emplacementAttente = (hubUserId: string, cle: string): Emplacement => ({ table: TABLE_CONNEXION_EXTERNE, organisation: ORGANISATION_PLATEFORME, base: `cx-${empreinte(hubUserId, cle)}-attente`, genre: GENRE_CONNEXION_EXTERNE });
+export type JetonsLus = { acces: string; refresh: string | null };
+export type AttenteJson = Omit<Jetons, 'expireLe'> & { expireLe: number | null };
+const enJson = (j: Jetons): AttenteJson => ({ ...j, expireLe: j.expireLe?.getTime() ?? null });
+
+type Cles = { hubUserId: string; connecteur: string };
+type Colonnes = Cles & { accesChiffre: string; refreshChiffre: string | null; attenteChiffre: string | null };
+const coffreDe = (d: Deps): SecretsHub => d.secrets ?? secretsHubCourant();
+
+/** Ce qu'il faut écrire pour des jetons : une marque (Worker), ou les scellés d'avant (Worker absent). */
+async function sceller(secrets: SecretsHub, hubUserId: string, cle: string, j: Jetons) {
+  const m = await scellerAuCoffre(secrets, emplacementJetons(hubUserId, cle), { acces: j.acces, refresh: j.refresh });
+  return m
+    ? { accesChiffre: m, refreshChiffre: j.refresh ? m : null, expireLe: j.expireLe }
+    : { accesChiffre: chiffrer(j.acces), refreshChiffre: j.refresh ? chiffrer(j.refresh) : null, expireLe: j.expireLe };
+}
+const scellerAttente = async (secrets: SecretsHub, hubUserId: string, cle: string, j: Jetons): Promise<string> =>
+  (await scellerAuCoffre(secrets, emplacementAttente(hubUserId, cle), enJson(j))) ?? chiffrer(JSON.stringify(enJson(j)));
+
+/** Les jetons d'une ligne. Lève s'ils sont illisibles (marque sans secret au Worker, scellé d'une autre clé). */
+async function lireJetons(secrets: SecretsHub, l: Colonnes): Promise<JetonsLus> {
+  const x = await ouvrir<JetonsLus>(secrets, emplacementJetons(l.hubUserId, l.connecteur), l.accesChiffre, () => ({ acces: dechiffrer(l.accesChiffre), refresh: l.refreshChiffre ? dechiffrer(l.refreshChiffre) : null }));
+  if (!x) throw new Error('illisible');
+  return x;
+}
+async function ouvrirAttente(secrets: SecretsHub, l: Cles & { attenteChiffre: string }): Promise<Jetons> {
+  const x = await ouvrir<AttenteJson>(secrets, emplacementAttente(l.hubUserId, l.connecteur), l.attenteChiffre, () => JSON.parse(dechiffrer(l.attenteChiffre)) as AttenteJson);
+  if (!x) throw new Error('illisible');
   return { ...x, expireLe: x.expireLe === null ? null : new Date(x.expireLe) };
 }
-/** Illisible (clé du coffre changée) : rien à révoquer, et ça ne doit pas passer pour révoqué. */
-const ouvrirOuRien = <T>(f: () => T): T | null => {
+/** Illisible (clé du coffre changée, secret absent du Worker) : rien à révoquer, et ça ne doit pas passer pour révoqué. */
+const ouvrirOuRien = async <T>(f: () => Promise<T>): Promise<T | null> => {
   try {
-    return f();
+    return await f();
   } catch {
     return null;
   }
@@ -41,13 +75,16 @@ const tousLes = (j: Pick<Jetons, 'acces' | 'refresh'>): string[] => [...(j.refre
 
 type Ligne = NonNullable<Awaited<ReturnType<Db['connexionExterne']['findUnique']>>>;
 /** Tous les jetons d'une ligne, celui en attente compris. Null : au moins un est illisible. */
-function jetonsDe(l: Pick<Ligne, 'accesChiffre' | 'refreshChiffre' | 'attenteChiffre'>, attente = true): string[] | null {
-  return ouvrirOuRien(() => [
-    ...(l.refreshChiffre ? [dechiffrer(l.refreshChiffre)] : []),
-    dechiffrer(l.accesChiffre),
-    ...(attente && l.attenteChiffre ? tousLes(ouvrirAttente(l.attenteChiffre)) : []),
+const jetonsDe = (secrets: SecretsHub, l: Colonnes, attente = true): Promise<string[] | null> =>
+  ouvrirOuRien(async () => [
+    ...tousLes(await lireJetons(secrets, l)),
+    ...(attente && l.attenteChiffre ? tousLes(await ouvrirAttente(secrets, { ...l, attenteChiffre: l.attenteChiffre })) : []),
   ]);
-}
+/** Retire du Worker les versions que ces colonnes désignaient (sans effet sur une colonne chiffrée d'avant). */
+const oublierColonnes = async (secrets: SecretsHub, l: Colonnes, o: { jetons: boolean; attente: boolean }) => {
+  if (o.jetons) await oublier(secrets, emplacementJetons(l.hubUserId, l.connecteur), l.accesChiffre);
+  if (o.attente) await oublier(secrets, emplacementAttente(l.hubUserId, l.connecteur), l.attenteChiffre);
+};
 
 /**
  * Garde des jetons neufs. Une connexion existe déjà, vivante ou non : on ne sait pas si c'est le même compte chez le service, donc rien n'est remplacé ; les
@@ -75,10 +112,14 @@ export async function garder(db: Db, hubUserId: string, cle: string, j: Jetons, 
 
 async function poserOuAttendre(db: Db, hubUserId: string, cle: string, j: Jetons, retour: string, d: Deps): Promise<'branchee' | 'a_confirmer'> {
   const now = new Date(d.now ?? Date.now());
+  const S = coffreDe(d);
   for (let i = 0; i < ESSAIS; i++) {
     const l = await db.connexionExterne.findUnique({ where: ou(hubUserId, cle) });
     if (!l) {
-      const cree = await db.connexionExterne.create({ data: { hubUserId, connecteur: cle, ...sceller(j), compte: j.compte, etat: 'active', renouveleLe: now } }).then(() => true, (err: { code?: string }) => {
+      const col = await sceller(S, hubUserId, cle, j);
+      const cree = await db.connexionExterne.create({ data: { hubUserId, connecteur: cle, ...col, compte: j.compte, etat: 'active', renouveleLe: now } }).then(() => true, async (err: { code?: string }) => {
+        // Rien n'a de ligne : la version posée au Worker n'a plus de lien.
+        await oublierColonnes(S, { hubUserId, connecteur: cle, accesChiffre: col.accesChiffre, refreshChiffre: col.refreshChiffre, attenteChiffre: null }, { jetons: true, attente: false });
         if (err.code === 'P2002') return false;
         throw err;
       });
@@ -87,12 +128,17 @@ async function poserOuAttendre(db: Db, hubUserId: string, cle: string, j: Jetons
       await tracer(db, hubUserId, 'branche', { connecteur: cle });
       return 'branchee';
     }
-    const { count } = await db.connexionExterne.updateMany({ where: { id: l.id, accesChiffre: l.accesChiffre, attenteChiffre: l.attenteChiffre }, data: { attenteChiffre: scellerAttente(j), attenteCompte: j.compte } });
-    if (count === 0) continue;
+    const attente = await scellerAttente(S, hubUserId, cle, j);
+    const { count } = await db.connexionExterne.updateMany({ where: { id: l.id, accesChiffre: l.accesChiffre, attenteChiffre: l.attenteChiffre }, data: { attenteChiffre: attente, attenteCompte: j.compte } });
+    if (count === 0) {
+      await oublierColonnes(S, { ...l, attenteChiffre: attente }, { jetons: false, attente: true });
+      continue;
+    }
     // Une attente d'avant, jamais tranchée : elle ne reste pas vivante chez lui.
     const c = connecteur(cle);
-    const avant = l.attenteChiffre ? ouvrirOuRien(() => ouvrirAttente(l.attenteChiffre!)) : null;
+    const avant = l.attenteChiffre ? await ouvrirOuRien(() => ouvrirAttente(S, { ...l, attenteChiffre: l.attenteChiffre! })) : null;
     const revoquee = c && avant ? await revoquer(db, c, tousLes(avant), retour, d) : undefined;
+    await oublierColonnes(S, l, { jetons: false, attente: true });
     await tracer(db, hubUserId, 'rebranche', { connecteur: cle, ...(l.attenteChiffre ? { attente_revoquee: revoquee ?? false } : {}) });
     return 'a_confirmer';
   }
@@ -102,18 +148,25 @@ async function poserOuAttendre(db: Db, hubUserId: string, cle: string, j: Jetons
 /** La personne tranche un rebranchement : prendre le compte neuf (l'ancien est révoqué), ou garder l'ancien (le neuf est révoqué). */
 export async function trancher(db: Db, hubUserId: string, cle: string, choix: 'remplacer' | 'garder', retour: string, d: Deps = {}): Promise<{ fait: boolean; revoquee: boolean }> {
   const c = connecteur(cle);
+  const S = coffreDe(d);
   for (let i = 0; c && i < ESSAIS; i++) {
     const l = await db.connexionExterne.findUnique({ where: ou(hubUserId, cle) });
     if (!l?.attenteChiffre) return { fait: false, revoquee: false };
-    const neufs = ouvrirOuRien(() => ouvrirAttente(l.attenteChiffre!));
+    const neufs = await ouvrirOuRien(() => ouvrirAttente(S, { ...l, attenteChiffre: l.attenteChiffre! }));
     if (!neufs && choix === 'remplacer') return { fait: false, revoquee: false };
-    const anciens = jetonsDe(l, false);
+    const anciens = await jetonsDe(S, l, false);
     const vide = { attenteChiffre: null, attenteCompte: null };
     const now = new Date(d.now ?? Date.now());
     // Un autre compte : l'écriture se rallume, elle ne s'hérite pas.
-    const data = choix === 'remplacer' ? { ...sceller(neufs!), ...vide, compte: neufs!.compte, etat: 'active', ecriture: false, creeLe: now, renouveleLe: now, renouvellementLe: null } : vide;
+    const col = choix === 'remplacer' ? await sceller(S, hubUserId, cle, neufs!) : null;
+    const data = choix === 'remplacer' ? { ...col!, ...vide, compte: neufs!.compte, etat: 'active', ecriture: false, creeLe: now, renouveleLe: now, renouvellementLe: null } : vide;
     const { count } = await db.connexionExterne.updateMany({ where: { id: l.id, accesChiffre: l.accesChiffre, attenteChiffre: l.attenteChiffre }, data });
-    if (count === 0) continue;
+    if (count === 0) {
+      if (col) await oublierColonnes(S, { ...l, accesChiffre: col.accesChiffre, refreshChiffre: col.refreshChiffre }, { jetons: true, attente: false });
+      continue;
+    }
+    // Tranché : l'attente part toujours ; les anciens jetons partent si les neufs les remplacent.
+    await oublierColonnes(S, l, { jetons: choix === 'remplacer', attente: true });
     oublierUtilisateur(hubUserId, cle);
     const aRevoquer = choix === 'remplacer' ? anciens?.filter((x) => !tousLes(neufs!).includes(x)) : neufs && tousLes(neufs).filter((x) => !(anciens ?? []).includes(x));
     const revoquee = aRevoquer ? aRevoquer.length === 0 || (await revoquer(db, c, aRevoquer, retour, d)) : false;
@@ -154,22 +207,23 @@ const enCours = new Map<string, Promise<string | null>>();
 /** Le jeton d'accès valable, renouvelé s'il le faut. Null : à rebrancher, ou absente. `force` : le service vient de le refuser. */
 export async function jetonDe(db: Db, hubUserId: string, c: Connecteur, retour: string, d: Deps & { force?: boolean } = {}): Promise<string | null> {
   const now = d.now ?? Date.now();
+  const S = coffreDe(d);
   const l = await db.connexionExterne.findUnique({ where: ou(hubUserId, c.cle) });
   if (!l || l.etat !== 'active') return null;
-  if (!d.force && (!l.expireLe || l.expireLe.getTime() - MARGE_MS > now)) return dechiffrer(l.accesChiffre);
+  if (!d.force && (!l.expireLe || l.expireLe.getTime() - MARGE_MS > now)) return (await lireJetons(S, l)).acces;
   const k = l.id;
   const deja = enCours.get(k);
   if (deja) return deja;
   const p = (async () => {
     /** Ce que la base dit maintenant : coupée, rebranchée, ou renouvelée par l'autre version pendant une bascule. */
     const relire = async () => db.connexionExterne.findUnique({ where: { id: l.id } });
-    const vivant = (r: Ligne | null) => (r?.etat === 'active' ? dechiffrer(r.accesChiffre) : null);
+    const vivant = async (r: Ligne | null) => (r?.etat === 'active' ? (await lireJetons(S, r)).acces : null);
     const aRebrancher = async () => {
       const { count } = await db.connexionExterne.updateMany({ where: { id: l.id, accesChiffre: l.accesChiffre }, data: { etat: 'a_rebrancher' } });
       return count ? null : vivant(await relire());
     };
     if (!l.refreshChiffre) return aRebrancher();
-    const ancien = dechiffrer(l.refreshChiffre);
+    const ancien = (await lireJetons(S, l)).refresh!;
     // Deux versions servent ensemble pendant une bascule : un même jeton de renouvellement présenté deux fois ferait tout révoquer par le service.
     const bail = await db.connexionExterne.updateMany({
       where: { id: l.id, accesChiffre: l.accesChiffre, OR: [{ renouvellementLe: null }, { renouvellementLe: { lt: new Date(now - BAIL_MS) } }] },
@@ -194,11 +248,18 @@ export async function jetonDe(db: Db, hubUserId: string, c: Connecteur, retour: 
       await db.connexionExterne.updateMany({ where: { id: l.id, accesChiffre: l.accesChiffre }, data: { renouvellementLe: null } });
       throw new Error('service_injoignable');
     }
-    const { count } = await db.connexionExterne.updateMany({ where: { id: l.id, accesChiffre: l.accesChiffre }, data: { ...sceller(j), etat: 'active', renouveleLe: new Date(now), renouvellementLe: null } });
-    if (count) return j.acces;
+    const col = await sceller(S, hubUserId, c.cle, j);
+    const { count } = await db.connexionExterne.updateMany({ where: { id: l.id, accesChiffre: l.accesChiffre }, data: { ...col, etat: 'active', renouveleLe: new Date(now), renouvellementLe: null } });
+    if (count) {
+      // L'ancienne version n'a plus de lien : elle part du Worker.
+      await oublierColonnes(S, l, { jetons: true, attente: false });
+      return j.acces;
+    }
+    // Perdu : c'est notre version qui part.
+    await oublierColonnes(S, { ...l, accesChiffre: col.accesChiffre, refreshChiffre: col.refreshChiffre }, { jetons: true, attente: false });
     // Coupée (ou remplacée) pendant l'échange : le neuf n'a plus de propriétaire. Révoqué, jamais rendu. Un jeton encore en service ailleurs ne l'est pas.
     const r = await relire();
-    const gardes = r ? [...(jetonsDe(r) ?? []), ancien] : [];
+    const gardes = r ? [...((await jetonsDe(S, r)) ?? []), ancien] : [];
     const orphelins = tousLes(j).filter((x) => !gardes.includes(x));
     const revoquee = orphelins.length === 0 || (await revoquer(db, c, orphelins, retour, d));
     console.error(JSON.stringify({ tag: '[connecteur]', level: 'error', msg: 'jeton neuf sans connexion', connecteur: c.cle, revoquee }));
@@ -212,6 +273,7 @@ export async function jetonDe(db: Db, hubUserId: string, c: Connecteur, retour: 
 /** Coupe : effacée chez nous quoi qu'il arrive. `revoquee` : le service a confirmé la coupure de TOUS ses jetons ; sinon l'accès vit peut-être encore chez lui. */
 export async function couper(db: Db, hubUserId: string, cle: string, retour: string, d: Deps = {}): Promise<{ coupee: boolean; revoquee: boolean }> {
   const c = connecteur(cle);
+  const S = coffreDe(d);
   let l = await db.connexionExterne.findUnique({ where: ou(hubUserId, cle) });
   if (!l) return { coupee: false, revoquee: false };
   for (let i = 0; ; i++) {
@@ -223,8 +285,10 @@ export async function couper(db: Db, hubUserId: string, cle: string, retour: str
     l = r;
   }
   oublierUtilisateur(hubUserId, cle);
-  const jetons = jetonsDe(l);
+  const jetons = await jetonsDe(S, l);
   const revoquee = c && jetons ? await revoquer(db, c, jetons, retour, d) : false;
+  // Coupée chez nous : ses secrets ne restent pas au Worker.
+  await oublierColonnes(S, l, { jetons: true, attente: true });
   await tracer(db, hubUserId, 'coupe', { connecteur: cle, revoquee });
   return { coupee: true, revoquee };
 }

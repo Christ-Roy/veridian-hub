@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ annuler: vi.fn() }));
 vi.mock('@/lib/adresses/annulation', () => ({ annuler: (...a: unknown[]) => m.annuler(...a) }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
 
 import { POST } from '@/app/api/account/adresses/annuler/route';

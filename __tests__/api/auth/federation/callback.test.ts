@@ -19,7 +19,7 @@ vi.mock('@/lib/federation/idp', () => ({ idpPret: (...a: unknown[]) => m.pret(..
 vi.mock('@/lib/federation/identite', () => ({ resoudreIdentite: (...a: unknown[]) => m.resoudre(...a) }));
 vi.mock('@/lib/federation/oidc', () => ({ CHEMIN_RETOUR: '/api/auth/federation/callback', COOKIE_FEDERATION: 'veridian-federation', ouvrir: (c?: string) => (c === 'bon' ? { idp: 'i1', state: 's' } : c === 'silence' ? { idp: 'i1', state: 's', silence: true, prouver: { userId: 'U' } } : c === 'silence-seul' ? { idp: 'i1', state: 's', silence: true } : c === 'prouver' ? { idp: 'i1', state: 's', prouver: { userId: 'U' } } : c === 'ajout' ? { idp: 'i1', state: 's', ajout: { userId: 'U', email: 'pro@client.test' } } : c === 'essai' ? { idp: 'i1', state: 's', essai: { userId: 'U' } } : c === 'relier' ? { idp: 'i1', state: 's', relier: { userId: 'U' } } : null), terminer: (...a: unknown[]) => m.terminer(...a) }));
 vi.mock('@/lib/federation/ticket', () => ({ FOURNISSEUR_FEDERATION: 'federation', emettreTicket: (...a: unknown[]) => m.ticket(...a) }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 
 import { GET } from '@/app/api/auth/federation/callback/route';
 

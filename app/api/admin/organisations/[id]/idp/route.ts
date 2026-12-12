@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { resolveActor, writeAuditLog } from '@/lib/admin/audit-log';
 import { authenticateAdmin } from '@/lib/admin/authenticate';
-import { Alias, poserIdp, ReglageIdp, ReglageSaml, SessionJours, vueIdp } from '@/lib/federation/idp';
+import { Alias, oublierSecretIdp, poserIdp, ReglageIdp, ReglageSaml, SessionJours, vueIdp } from '@/lib/federation/idp';
 import { CHEMIN_RETOUR } from '@/lib/federation/oidc';
 import { CHEMIN_ACS, entiteSp } from '@/lib/federation/saml';
 import { getHubBaseUrl } from '@/lib/mail/oauth-cookies';
@@ -52,6 +52,7 @@ export async function DELETE(request: NextRequest, { params }: Ctx) {
   if (!garde.ok) return garde.response;
   const id = IdTenant.safeParse((await params).id);
   if (!id.success) return rendre({ error: 'invalid' }, 400);
+  await oublierSecretIdp(id.data);
   const { count } = await prisma.tenantIdp.deleteMany({ where: { tenantId: id.data } });
   if (count) await writeAuditLog(prisma, { action: 'federation.idp_retire', actor: resolveActor(request.headers, null), targetType: 'tenant', targetId: id.data });
   return rendre({ retires: count });

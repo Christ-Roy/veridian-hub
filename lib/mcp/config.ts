@@ -4,6 +4,23 @@ export const MCP_SCOPE = 'veridian';
 export const ACCESS_TTL_S = 3600;
 export const REFRESH_TTL_S = 30 * 86400;
 export const CODE_TTL_S = 600;
+/** Device flow (RFC 8628) : code à saisir, 10 min, interrogation toutes les 5 s. */
+export const DEVICE_TTL_S = 600;
+export const DEVICE_INTERVAL_S = 5;
+/** Jeton d'app échangé (RFC 8693) : 15 min au plus, jamais plus long que le jeton d'accès qui l'a produit. */
+export const ECHANGE_TTL_S = 900;
+
+/** Audience du contrat → clé du registre `mcp_apps`, quand elles diffèrent (le CRM : `crm` au contrat, `twenty` au registre). */
+export const CLE_REGISTRE: Readonly<Record<string, string>> = { crm: 'twenty' };
+/** Compte de service : jeton de 1 h. */
+export const SERVICE_TTL_S = 3600;
+export const GRANTS_SUPPORTES = [
+  'authorization_code',
+  'refresh_token',
+  'urn:ietf:params:oauth:grant-type:device_code',
+  'urn:ietf:params:oauth:grant-type:token-exchange',
+  'client_credentials',
+] as const;
 export const DOWNSTREAM_TTL_S = 300;
 /** Plafond de texte rendu au client par appel d'outil. */
 export const SORTIE_MAX_CAR = 16_000;
@@ -32,9 +49,11 @@ export function authorizationServerMetadata(env: NodeJS.ProcessEnv = process.env
     token_endpoint: `${iss}/api/oauth/token`,
     registration_endpoint: `${iss}/api/oauth/register`,
     revocation_endpoint: `${iss}/api/oauth/revoke`,
+    device_authorization_endpoint: `${iss}/api/oauth/device_authorization`,
+    userinfo_endpoint: `${iss}/api/oauth/userinfo`,
     jwks_uri: `${iss}/.well-known/jwks.json`,
     response_types_supported: ['code'],
-    grant_types_supported: ['authorization_code', 'refresh_token'],
+    grant_types_supported: [...GRANTS_SUPPORTES],
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
     revocation_endpoint_auth_methods_supported: ['none'],

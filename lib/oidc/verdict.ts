@@ -13,9 +13,10 @@ import type { PrismaClient } from '@prisma/client';
 
 import { fermees, preuveDeSession, type DbObligation, type Preuve } from '@/lib/federation/obligation';
 import type { PreuveOrg } from '@/lib/federation/duree';
-import { organisationsPourRebond, type RoleOrg } from '@/lib/tenants/roles';
+import { organisationsDuCompte, type RoleOrg } from '@/lib/tenants/roles';
 
-export type OrgOidc = { id: string; nom: string; role: RoleOrg };
+/** `role` absent : membre d'une organisation dont la porte du rôle est fermée (ROLE_PORTE, VER-245). L'appartenance, elle, est toujours dite. */
+export type OrgOidc = { id: string; nom: string; role?: RoleOrg };
 export type OrgFermeeOidc = { id: string; porte: string };
 export type Verdict =
   | { connecte: false }
@@ -47,16 +48,9 @@ async function construire(db: DbVerdict, u: Compte & { supabaseUserId: string },
   const hubUserId = u.supabaseUserId;
   const f = await fermees(db, hubUserId, preuve);
   const ferme = new Set(f.map((x) => x.tenantId));
-  const parRebond = (await organisationsPourRebond(db, hubUserId, env)).filter((o) => !ferme.has(o.hub_tenant_id));
-  // Option (b) de la parente (30/11) : une organisation dont le compte est PROPRIÉTAIRE entre dans le jeton OIDC même si ROLE_PORTE
-  // ne lui est pas ouvert (aucun rôle délégué à protéger) ; sans elle, Builder ne pouvait servir aucun vrai compte. Un MEMBRE suit
-  // toujours ROLE_PORTE (VER-245, fermé sans Robert). Le rebond des apps ne change pas : ceci ne vit que dans le verdict OIDC.
-  const proprietes = await db.tenant.findMany({ where: { userId: hubUserId, deletedAt: null, status: { notIn: ['suspended', 'deleted'] } }, select: { id: true } });
-  const vues = new Set(parRebond.map((o) => o.hub_tenant_id));
-  const ouvertes = [
-    ...parRebond,
-    ...proprietes.filter((t) => !vues.has(t.id) && !ferme.has(t.id)).map((t) => ({ hub_tenant_id: t.id, role: 'owner' as const })),
-  ];
+  // Toutes les organisations du compte, propriétaire ou membre (parente, 12/12) ; les fermées par la connexion obligatoire exclues.
+  // Le rôle n'y est que là où ROLE_PORTE l'ouvre, ou pour le propriétaire (organisationsDuCompte).
+  const ouvertes = (await organisationsDuCompte(db, hubUserId, env)).filter((o) => !ferme.has(o.hub_tenant_id));
   const ids = ouvertes.map((o) => o.hub_tenant_id);
   const tenants = ids.length ? await db.tenant.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
   const noms = ids.length ? await db.organisation.findMany({ where: { tenantId: { in: ids } }, select: { tenantId: true, nomAffiche: true } }) : [];
@@ -68,7 +62,7 @@ async function construire(db: DbVerdict, u: Compte & { supabaseUserId: string },
     email_verified: Boolean(u.emailVerified),
     nom: u.name,
     ...auth,
-    orgs: ouvertes.map((o) => ({ id: o.hub_tenant_id, nom: nomDe(o.hub_tenant_id), role: o.role })),
+    orgs: ouvertes.map((o) => ({ id: o.hub_tenant_id, nom: nomDe(o.hub_tenant_id), ...(o.role ? { role: o.role } : {}) })),
     orgs_fermees: f.map((x) => ({ id: x.tenantId, porte: x.porte })),
   };
 }

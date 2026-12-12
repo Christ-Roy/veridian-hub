@@ -15,7 +15,8 @@ const chaine = (v) => typeof v === 'string' && v.length > 0;
 export function lireCompte(j) {
   if (!j || typeof j !== 'object' || !chaine(j.hub_user_id) || typeof j.email !== 'string' || typeof j.email_verified !== 'boolean') return null;
   const orgs = Array.isArray(j.orgs) ? j.orgs : null;
-  if (!orgs || !orgs.every((o) => o && chaine(o.id) && typeof o.nom === 'string' && ['owner', 'admin', 'member'].includes(o.role))) return null;
+  // `role` facultatif (12/12) : un membre est listé même quand la porte du rôle (ROLE_PORTE) de son organisation est fermée.
+  if (!orgs || !orgs.every((o) => o && chaine(o.id) && typeof o.nom === 'string' && (o.role === undefined || ['owner', 'admin', 'member'].includes(o.role)))) return null;
   const authTime = Number.isSafeInteger(j.auth_time) && j.auth_time > 0 ? j.auth_time : null;
   const amr = Array.isArray(j.amr) && j.amr.every(chaine) ? j.amr : [];
   return {
@@ -25,7 +26,7 @@ export function lireCompte(j) {
     nom: typeof j.nom === 'string' ? j.nom : '',
     auth_time: authTime,
     amr,
-    orgs: orgs.map((o) => ({ id: o.id, nom: o.nom, role: o.role })),
+    orgs: orgs.map((o) => ({ id: o.id, nom: o.nom, ...(o.role ? { role: o.role } : {}) })),
   };
 }
 
@@ -63,6 +64,8 @@ export function creerClientHub({ base, cle, fetchImpl = fetch, journal = console
   return {
     /** Verdict de la session du navigateur (cookie tel quel). */
     session: (cookie, clientId) => appeler('/api/oidc/interne/session', { client_id: clientId }, cookie ? { cookie } : {}),
+    /** Fin de session depuis une app : le Hub révoque CÔTÉ SERVEUR la session de ce navigateur (cookie tel quel). */
+    finSession: (cookie) => appeler('/api/oidc/interne/fin-session', {}, cookie ? { cookie } : {}),
     /** Le compte hors navigateur (jeton rafraîchi, userinfo). */
     compte: (hubUserId) => appeler('/api/oidc/interne/compte', { hub_user_id: hubUserId }),
   };

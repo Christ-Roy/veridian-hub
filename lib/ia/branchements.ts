@@ -1,9 +1,27 @@
 /**
  * « Mon IA » : branchement, interrupteurs et sessions (docs/MON-IA.md). Le Hub ne garde aucune conversation.
  */
+import { createHash } from 'node:crypto';
+
 import type { PrismaClient } from '@prisma/client';
 
+import { coffreIndisponible, lireAvecRepli } from '@/lib/coffre/bascule';
+import { ORGANISATION_PLATEFORME, secretsHubCourant, type SecretsHub } from '@/lib/coffre/secrets';
+
 import { chiffrer, dechiffrer, empreinteCle, finDeCle } from './coffre';
+
+/** Nom de la table (migrateur, journaux). */
+export const TABLE_BRANCHEMENT = 'ia_branchements';
+/** Genre du secret au Worker (décision C). */
+export const GENRE_CLE_IA = 'cle-ia';
+/**
+ * Un branchement appartient à une PERSONNE (`hubUserId`), pas à une organisation : la clé d'IA suit l'utilisateur dans tous ses
+ * espaces. Elle va donc sous l'organisation réservée `plateforme` (décision B), lisible par le seul jeton `hub`.
+ */
+export const ORGANISATION_CLE_IA = ORGANISATION_PLATEFORME;
+/** Nom déterministe : empreinte de (personne, fournisseur), jamais l'identifiant lui-même. */
+export const nomCleIa = (hubUserId: string, fournisseur: string): string =>
+  `ia-${createHash('sha256').update(`${hubUserId}\0${fournisseur}`).digest('hex').slice(0, 40)}`;
 
 export const FOURNISSEURS = {
   anthropic: { nom: 'Anthropic', modele: 'claude-sonnet-5-5' },
@@ -37,14 +55,25 @@ export async function brancher(
   hubUserId: string,
   entree: { fournisseur: Fournisseur; modele?: string | null; cle: string },
   env?: NodeJS.ProcessEnv,
+  secrets: SecretsHub = secretsHubCourant(),
 ): Promise<VueBranchement> {
   const cle = entree.cle.trim();
   if (cle.length < 16 || /\s/.test(cle)) throw new Error('cle_invalide');
   const modele = (entree.modele?.trim() || FOURNISSEURS[entree.fournisseur].modele).slice(0, 120);
+  // La clé part au Worker ; la colonne chiffrée reste vide. Seule exception : le Worker n'est pas câblé ou ne répond pas,
+  // et l'ancienne colonne chiffrée garde la clé (le migrateur la portera ensuite). L'empreinte et la fin restent en base.
+  let cleScellee = '';
+  try {
+    await secrets.ecrire(ORGANISATION_CLE_IA, nomCleIa(hubUserId, entree.fournisseur), GENRE_CLE_IA, cle);
+  } catch (e) {
+    if (!coffreIndisponible(e)) throw e;
+    cleScellee = chiffrer(cle, env);
+    console.warn(JSON.stringify({ tag: '[coffre][legacy]', table: TABLE_BRANCHEMENT, msg: 'Worker indisponible : écrit dans la colonne chiffrée' }));
+  }
   const donnees = {
     moteur: 'cle-api',
     modele,
-    cleScellee: chiffrer(cle, env),
+    cleScellee,
     cleEmpreinte: empreinteCle(cle),
     cleFin: finDeCle(cle),
   };
@@ -65,7 +94,13 @@ export async function branchementsDe(db: Db, hubUserId: string): Promise<VueBran
   return rows.map(vue);
 }
 
-export async function revoquer(db: Db, hubUserId: string, fournisseur: Fournisseur): Promise<boolean> {
+export async function revoquer(db: Db, hubUserId: string, fournisseur: Fournisseur, secrets: SecretsHub = secretsHubCourant()): Promise<boolean> {
+  // D'abord le Worker : s'il refuse, la ligne reste et le client peut recommencer. Worker absent : rien n'y est rangé.
+  try {
+    await secrets.supprimer?.(ORGANISATION_CLE_IA, nomCleIa(hubUserId, fournisseur));
+  } catch (e) {
+    if (!coffreIndisponible(e)) throw e;
+  }
   const r = await db.iaBranchement.deleteMany({ where: { hubUserId, fournisseur } });
   return r.count > 0;
 }
@@ -75,10 +110,18 @@ export async function cleEnClair(
   db: Db,
   hubUserId: string,
   env?: NodeJS.ProcessEnv,
+  secrets: SecretsHub = secretsHubCourant(),
 ): Promise<{ fournisseur: Fournisseur; modele: string; cle: string } | null> {
   const b = await db.iaBranchement.findFirst({ where: { hubUserId, moteur: 'cle-api' }, orderBy: { updatedAt: 'desc' } });
   if (!b || !estFournisseur(b.fournisseur)) return null;
-  return { fournisseur: b.fournisseur, modele: b.modele, cle: dechiffrer(b.cleScellee, env) };
+  const fournisseur = b.fournisseur;
+  // Le Worker d'abord ; sans lui (ou sans le secret), la colonne chiffrée, avec une ligne [coffre][legacy].
+  const cle = await lireAvecRepli({
+    table: TABLE_BRANCHEMENT,
+    worker: () => secrets.lire(ORGANISATION_CLE_IA, nomCleIa(hubUserId, fournisseur)),
+    legacy: () => (b.cleScellee ? dechiffrer(b.cleScellee, env) : null),
+  });
+  return cle === null ? null : { fournisseur, modele: b.modele, cle };
 }
 
 /**

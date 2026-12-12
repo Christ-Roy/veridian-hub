@@ -75,6 +75,10 @@ export function fausseBase() {
     tenantTrial: table('tenantId'),
     tenantMember: table('tenantId', () => ({ deletedAt: null, role: 'member' })),
     auditLog: table('id', () => ({ id: randomUUID() })),
+    organisation: table('tenantId', () => ({ modules: [] })),
+    oauthServiceAccount: table('clientId', () => ({ id: randomUUID(), tenantId: null, revokedAt: null, lastUsedAt: null })),
+    oauthServiceToken: table('tokenHash'),
+    oauthDeviceCode: table('deviceHash', () => ({ status: 'pending', orgs: [], services: false, intervalS: 5, lastPollAt: null, hubUserId: null })),
   };
 }
 

@@ -6,7 +6,7 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint app components lib utils --ext .js,.jsx,.ts,.tsx",
-    "test": "nice -n 19 vitest run",
+    "test": "nice -n 19 vitest run && nice -n 19 node --test __tests__/cli/*.test.mjs",
     "test:watch": "nice -n 19 vitest",
     "test:systeme": "bash scripts/test-systeme-sso.sh",
     "test:coverage": "nice -n 19 vitest run --coverage",

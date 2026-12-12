@@ -5,6 +5,7 @@
  */
 import Provider from 'oidc-provider';
 
+import { effacerSessionHub, marquerFinSession, revoquerAuHub } from './fin-session.mjs';
 import { creerPolitique } from './politique.mjs';
 
 const MINUTE = 60;
@@ -125,6 +126,13 @@ export function creerFournisseur({ emetteur, hubPublic, jwk, clesCookies, adapta
   provider.on('authorization.error', (ctx, err) => journal.info?.(`[oidc][autorisation][refus] ${err?.error ?? err?.message} ${err?.error_detail ?? ''}`));
   provider.on('grant.error', (ctx, err) => journal.info?.(`[oidc][jeton][refus] ${err?.error ?? err?.message} ${err?.error_detail ?? ''}`));
   provider.on('backchannel.error', (ctx, err, client) => journal.warn(`[oidc][backchannel][echec] client=${client?.clientId} : ${err?.message}`));
+  // Se déconnecter depuis une app coupe aussi la session du Hub (oidc/fin-session.mjs, cas 66-B).
+  provider.on('end_session.success', (ctx) => {
+    marquerFinSession(ctx);
+    effacerSessionHub(ctx, { hubPublic, journal });
+  });
+  // …et la révoque côté serveur : une copie du cookie ailleurs ne vaut plus rien (12/12).
+  provider.use(revoquerAuHub(hub, journal));
 
   // Seul écran d'interaction de hub-oidc : le Hub n'a pas rendu de verdict, l'autorisation se termine en erreur chez le client.
   provider.use(async (ctx, next) => {

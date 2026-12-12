@@ -30,6 +30,8 @@ vi.mock('@/lib/admin/authenticate', () => ({
   authenticateAdmin: (...args: unknown[]) => authenticateAdminMock(...args),
 }));
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
+const assurerMock = vi.hoisted(() => vi.fn(async () => 't-org'));
+vi.mock('@/lib/tenants/assurer', () => ({ assurerTenantHub: assurerMock }));
 // La provision en max (VER-279) a son épreuve : create-provisionne.test.ts.
 vi.mock('@/lib/plans/provisionner', () => ({ provisionnerCompteMax: vi.fn(async () => ({ tenantId: 't', origine: 'admin', plans: {}, apps: {} })) }));
 vi.mock('@/lib/notifuse/admin-helpers', () => ({ buildNotifuseClient: () => ({ updatePlan: vi.fn() }) }));
@@ -259,4 +261,17 @@ import { afterAll } from 'vitest';
 afterAll(() => {
   if (ORIG_SECRET === undefined) delete process.env.ADMIN_SECRET;
   else process.env.ADMIN_SECRET = ORIG_SECRET;
+
+  it('organisation: true crée l\'organisation Hub du compte (compte de test sans provision) ; sans l\'option, rien', async () => {
+    upsertHubUserMock.mockResolvedValue({ userId: 'u9', supabaseUserId: 'uuid-9', email: 'e2e-x@veridian.site', created: true, alreadyExisted: false });
+    writeAuditLogMock.mockResolvedValue(undefined);
+    const { POST } = await import('@/app/api/admin/users/create/route');
+    const avec = await (await POST(makeReq({ email: 'e2e-x@veridian.site', organisation: true }, { 'x-admin-secret': 'admin-test-secret' }) as never)).json();
+    expect(avec.organisation).toEqual({ tenant_id: 't-org' });
+    expect(assurerMock).toHaveBeenCalledWith(expect.anything(), 'e2e-x@veridian.site', 'uuid-9', null);
+    assurerMock.mockClear();
+    const sans = await (await POST(makeReq({ email: 'e2e-x@veridian.site' }, { 'x-admin-secret': 'admin-test-secret' }) as never)).json();
+    expect(sans.organisation).toBeUndefined();
+    expect(assurerMock).not.toHaveBeenCalled();
+  });
 });

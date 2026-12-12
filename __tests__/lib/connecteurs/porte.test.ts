@@ -16,6 +16,8 @@ import { traiter } from '@/lib/mcp/porte';
 import { viderCache } from '@/lib/mcp/cache';
 
 import { LIBRE } from '../federation/libre';
+import { definirSecretsHub } from '@/lib/coffre/secrets';
+import { secretsAbsent } from '../coffre/secrets-memoire';
 import { fausseBaseConnexions } from './fausse-base';
 import { OUTILS_JETABLES, ouvrirService } from '../../../e2e/systeme-sso/lib/service-jetable';
 
@@ -42,6 +44,7 @@ beforeAll(async () => {
 });
 afterAll(() => s.fermer());
 beforeEach(async () => {
+  definirSecretsHub(secretsAbsent);
   vi.spyOn(console, 'error').mockReturnValue();
   vi.spyOn(console, 'warn').mockReturnValue();
   s.mentir(null);

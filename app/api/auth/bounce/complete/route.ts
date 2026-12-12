@@ -43,6 +43,8 @@ import { COOKIE_ACTIF, organisationActive } from '@/lib/tenants/actif';
 import { journaliserRefus, journaliserReussite } from '@/lib/auth/bounce-refus';
 import { ensureAcademyWorkspace } from '@/lib/academy/provision';
 import { ESPACE_APPS, ensureAppWorkspace } from '@/lib/apps/espace-app';
+import { APPS_A_ESPACE, appsOidc, entreeOidc } from '@/lib/apps/lien-app';
+import { idEspaceMeta } from '@/lib/apps/espace-note';
 import { ensureCrmWorkspace } from '@/lib/crm/provision';
 import { appAccessible } from '@/lib/tenant-apps/acces';
 import { isEmailProvenInDb } from '@/lib/auth/email-proof-provider';
@@ -159,6 +161,42 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return r;
   }
   const ouverte = (id: string) => !closes.some((f) => f.tenantId === id);
+
+  // VER-275 : une app passée en OIDC (APPS_OIDC) ouvre sa session elle-même (`prompt=none`) et peut couper son rebond (410). Un ancien
+  // lien `/login?next=<app>` (favori, mail, invitation) l'envoie donc à l'adresse demandée, sans lien signé ; avant, il appelait son
+  // `issue-magic-link` coupé et finissait sur la page d'erreur. L'emprunt garde le rebond : l'opérateur entre comme le client.
+  // Academy : sa coupure explicite reste lue au Hub (même règle que le rebond), un compte non activé va sur la page d'erreur.
+  if (
+    !enEmprunt &&
+    appsOidc().includes(parsed.app) &&
+    (parsed.app !== 'academy' || (await appAccessible(prisma, userUuid(user), 'academy', 'action', { espace: 'peut_naitre', sauf: closes.map((f) => f.tenantId) })))
+  ) {
+    // App à espace (CRM, Academy, Builder) : l'espace est assuré ici, comme à la première ouverture du rebond, puis l'app est ouverte
+    // à son entrée OIDC. Jamais pour un salarié (pas d'espace à lui) ; un échec n'empêche pas d'entrer, l'app dit « aucun espace ».
+    let entreeOidcApp: string | null = null;
+    if ((APPS_A_ESPACE as readonly string[]).includes(parsed.app)) {
+      // Seulement si l'espace n'est pas déjà noté au Hub : ouvrir l'app ne coûte alors aucun appel de plus.
+      const note = await Promise.resolve()
+        .then(() => prisma.tenant.findFirst({ where: { userId: userUuid(user), deletedAt: null }, orderBy: { createdAt: 'asc' }, select: { metadata: true } }))
+        .catch(() => null);
+      if (!(note && idEspaceMeta(note.metadata, parsed.app as SyncApp)) && !(await membreSeul(prisma, userUuid(user)).catch(() => true))) {
+        const qui = { hubUserId: userUuid(user), email: user.email, name: user.name };
+        try {
+          await (parsed.app === 'crm'
+            ? ensureCrmWorkspace(prisma, qui, { actorEmail: 'premiere-ouverture' })
+            : parsed.app === 'builder'
+              ? ensureAppWorkspace(ESPACE_APPS.builder, prisma, qui, { actorEmail: 'premiere-ouverture' })
+              : ensureAcademyWorkspace(prisma, qui, { actorEmail: 'premiere-ouverture' }));
+        } catch (err) {
+          console.error(JSON.stringify({ tag: '[bounce][oidc][espace]', level: 'error', app: parsed.app, error: err instanceof Error ? err.message.slice(0, 160) : 'erreur' }));
+        }
+      }
+      // La racine demandée : l'entrée OIDC de l'app (CRM : /welcome). Un lien profond reste tel quel.
+      if (new URL(parsed.url).pathname === '/') entreeOidcApp = entreeOidc(parsed.app);
+    }
+    journaliserReussite({ app: parsed.app, code: 'oidc', hubUserId: userUuid(user) });
+    return wipeCookies(entreeOidcApp ? NextResponse.redirect(entreeOidcApp) : NextResponse.redirect(parsed.url));
+  }
 
   // Consomme le cookie AVANT l'appel downstream pour garantir l'idempotence
   // côté navigation (refresh = pas de double-bounce).

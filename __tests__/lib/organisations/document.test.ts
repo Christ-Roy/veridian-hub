@@ -39,12 +39,40 @@ describe('documentOrg', () => {
     expect(v2).toBe(Number(db.organisation.lignes[0].version));
     expect(v2).toBeGreaterThan(v1);
   });
-  it('non réglée, suspendue ou supprimée : aucun document, donc rien n\'est émis', async () => {
+  it('suspendue, supprimée, ou ni réglée ni activée dans aucune app : aucun document, donc rien n\'est émis', async () => {
     db.tenant.lignes[0].status = 'suspended';
     expect(await doc()).toBeNull();
     db.tenant.lignes[0].status = 'active';
     db.organisation.lignes.length = 0;
     expect(await doc()).toBeNull();
+  });
+});
+
+describe('les membres suivent toute app ACTIVÉE, réglée ou non (parente, 12/12)', () => {
+  it('non réglée, Prospection activée : le document part vers Prospection, avec les membres, au nom du compte', async () => {
+    db.organisation.lignes.length = 0;
+    db.tenant.lignes[0].prospectionProvisionedAt = T0;
+    const d = (await doc())!;
+    expect(d).toMatchObject({ hub_tenant_id: 'A', nom: 'Atelier', modules: ['prospection'], marque: { nom_affiche: null, logo_url: null } });
+    expect(d.membres.map((m) => m.hub_user_id)).toEqual(['m', 'prop']);
+    // Pas de ligne où ranger la version : l'horodatage, monotone.
+    const v1 = d.version;
+    await new Promise((r) => setTimeout(r, 2));
+    expect((await doc())!.version).toBeGreaterThan(v1);
+    expect(db.organisation.lignes).toHaveLength(0);
+  });
+
+  it('réglée sans la case Prospection mais Prospection activée : Prospection s\'ajoute aux modules cochés', async () => {
+    db.tenant.lignes[0].prospectionProvisionedAt = T0;
+    expect((await doc())!.modules).toEqual(['academy', 'prospection']);
+  });
+
+  it('une app RÉSERVÉE (CRM) activée ne s\'ajoute pas : sa case seule l\'ouvre ou la referme', async () => {
+    db.organisation.lignes.length = 0;
+    db.tenant.lignes[0].metadata = { crm: { workspace_id: 'w1' } };
+    expect(await doc()).toBeNull();
+    db.tenant.lignes[0].notifuseWorkspaceSlug = 'm1';
+    expect((await doc())!.modules).toEqual(['notifuse']);
   });
 });
 it('pourApp : une app ne reçoit que ses réglages ; MODULES : Academy, Mail et Prospection ; urlLogo : nul sans logo', async () => {

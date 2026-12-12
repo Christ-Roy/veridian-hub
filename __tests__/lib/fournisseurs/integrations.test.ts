@@ -8,6 +8,8 @@ import { demarrer, identiteDe, jetonPour, porteesAccordees, terminer, type Db } 
 import { ESSAIS, lancerEssai, mailBrut, type Essai } from '@/lib/fournisseurs/essais';
 import { APP_ADMIN, FOURNISSEURS, porteesDe, retourAutorise } from '@/lib/fournisseurs/registre';
 import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
+import { definirSecretsHub } from '@/lib/coffre/secrets';
+import { secretsAbsent } from '../coffre/secrets-memoire';
 
 const G = FOURNISSEURS.google;
 const IK = FOURNISSEURS.infomaniak;
@@ -62,6 +64,7 @@ const reponse = (o: object, status = 200) => new Response(JSON.stringify(o), { s
 const etatDe = (url: string) => new URL(url).searchParams.get('state')!;
 
 beforeEach(() => {
+  definirSecretsHub(secretsAbsent);
   vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
 });
 

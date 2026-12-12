@@ -24,6 +24,7 @@ import { APP_URL, HUB_URL, type AppKey } from './lib/cibles';
 import { cas, NonAbouti } from './lib/etat';
 import { adminOk, secretDe } from './lib/hub-admin';
 import { assurerRybbit, compte, contexteDe } from './lib/monde';
+import { ouvrirApp } from './lib/parcours';
 import { RUN_DIR } from './lib/versions';
 
 const CAPTURES = join(RUN_DIR, 'captures');
@@ -36,7 +37,9 @@ const sabotage = process.env.SSO_SABOTAGE ?? '';
  */
 type Preuve = (page: Page) => Promise<string | null>;
 const lireJson = async (page: Page, url: string) => page.request.get(url, { timeout: 15_000 }).then((r) => (r.ok() ? r.json() : null)).catch(() => null);
-type Entree = { app: AppKey | null; nom: string; url: string; connexion: RegExp; session: Preuve };
+/** `espace` : l'app finit sur le sous-domaine de l'espace (CRM), pas sur l'hôte tapé. */
+type Entree = { app: AppKey | null; nom: string; url: string; connexion: RegExp; session: Preuve; espace?: boolean };
+const CRM_RACINE = new URL(APP_URL.twenty).hostname;
 /** Où l'on entre (une page protégée de l'app), à quoi se reconnaît son écran de connexion, et comment elle dit qui est connecté. */
 const ENTREES: Entree[] = [
   { app: 'prospection', nom: 'prospection', url: `${APP_URL.prospection}/`, connexion: /^\/login/,
@@ -58,14 +61,31 @@ const ENTREES: Entree[] = [
       const r = await p.request.get(`${ACADEMY}/bienvenue`, { maxRedirects: 0, timeout: 15_000 }).catch(() => null);
       return r?.status() === 200 ? 'session reconnue par Academy' : null;
     } },
+  // Le CRM (12/12, OIDC servi en 2.56.1-veridian-d9503c4) finit sur l'hôte de l'espace : la session s'y lit par `currentUser`.
+  { app: 'twenty', nom: 'crm', url: `${APP_URL.twenty}/`, connexion: /^\/(welcome|auth\/hub\/|sign-in|verify)/, espace: true,
+    session: async (p) =>
+      p
+        .evaluate(async () => {
+          const r = await fetch('/metadata', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'content-type': 'application/json', 'x-twenty-session-cookie': '1' },
+            body: JSON.stringify({ query: '{currentUser{email}}' }),
+          });
+          return ((await r.json().catch(() => null)) as { data?: { currentUser?: { email?: string } } } | null)?.data?.currentUser?.email ?? null;
+        })
+        .catch(() => null) },
 ];
+/** L'hôte d'arrivée attendu : celui tapé, ou (CRM) un sous-domaine d'espace sous la racine du CRM. */
+const arriveDans = (e: Entree, hote: string) =>
+  e.espace ? hote !== CRM_RACINE && hote.endsWith(`.${CRM_RACINE}`) : hote === new URL(e.url).host;
 
 /**
  * La page de connexion elle-même, tapée directement : elle doit rebondir aussi (§6bis.8.0.1 point 1). C'est là que le constat du 29/11 (session
  * ODH) a vu l'écran de connexion réaffiché, alors qu'une page protégée rebondit déjà.
  */
 for (const e of [...ENTREES]) {
-  const page = { prospection: '/login', mail: '/console/signin', analytics: '/login', academy: '/login' }[e.nom];
+  const page = { prospection: '/login', mail: '/console/signin', analytics: '/login', academy: '/login', crm: '/welcome' }[e.nom];
   if (page) ENTREES.push({ ...e, nom: `${e.nom}-connexion`, url: new URL(page, e.url).toString() });
 }
 
@@ -84,7 +104,7 @@ async function entrerParLApp(ctx: BrowserContext, e: Entree) {
     if (f === page.mainFrame()) navigations.push(new URL(f.url()).host + new URL(f.url()).pathname);
   });
   await page.goto(e.url, { waitUntil: 'domcontentloaded', timeout: 45_000 }).catch(() => {});
-  await page.waitForURL((u) => u.host === hote && !e.connexion.test(u.pathname), { timeout: 30_000 }).catch(() => {});
+  await page.waitForURL((u) => arriveDans(e, u.host) && !e.connexion.test(u.pathname), { timeout: 45_000 }).catch(() => {});
   await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
   await page.waitForTimeout(2_000);
   const fin = new URL(page.url());
@@ -103,7 +123,7 @@ async function entrerParLApp(ctx: BrowserContext, e: Entree) {
 
 function jugerArrivee(e: Entree, r: Awaited<ReturnType<typeof entrerParLApp>>, email: string) {
   const vu = `fin sur ${r.hote}${r.chemin}, ${r.champs} champ(s) de connexion visible(s), parcours ${r.navigations.slice(0, 6).join(' → ')}`;
-  if (r.hote !== r.attendu) throw new Error(`${e.nom} : pas arrivé dans l'app (${vu})`);
+  if (!arriveDans(e, r.hote)) throw new Error(`${e.nom} : pas arrivé dans l'app (${vu})`);
   if (e.connexion.test(r.chemin) || r.champs > 0) throw new Error(`${e.nom} : écran de connexion de l'app réaffiché malgré la session Hub (${vu})`);
   if (!r.qui) throw new Error(`${e.nom} : aucune session ouverte dans l'app, selon l'app elle-même (${vu})`);
   if (r.qui.includes('@') && r.qui.toLowerCase() !== email.toLowerCase()) throw new Error(`${e.nom} : l'app a ouvert la session d'un AUTRE compte (${vu})`);
@@ -124,6 +144,8 @@ for (const e of ENTREES) {
     const A = await compteRelie(browser);
     const sansSession = sabotage === 'hub-seul-sans-session' && e.nom === 'prospection';
     const hub = await contexteDe(browser, A);
+    // Le CRM n'a d'espace qu'une fois ouvert depuis le Hub (première ouverture) : sans lui, rien à quoi arriver.
+    if (e.app === 'twenty') await ouvrirApp(hub, 'twenty');
     const ctx = sansSession ? await browser.newContext() : await contexteHubSeul(browser, hub);
     try {
       return jugerArrivee(e, await entrerParLApp(ctx, e), A.email);

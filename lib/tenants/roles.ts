@@ -42,6 +42,21 @@ export async function organisationsPourRebond(db: Db, hubUserId: string, env: No
   });
 }
 
+/**
+ * TOUTES les organisations vivantes et non suspendues dont le compte est propriétaire ou membre (parente, 12/12, VER-252) : c'est la
+ * liste d'appartenance (`veridian_orgs`), pas le rôle. `ROLE_PORTE` ne gouverne que la VALEUR du rôle : absente pour un membre tant
+ * que la porte de son organisation est fermée (VER-245, fermée sans Robert). Le propriétaire a toujours `owner`.
+ */
+export async function organisationsDuCompte(db: Db, hubUserId: string, env: NodeJS.ProcessEnv = process.env): Promise<Array<{ hub_tenant_id: string; role?: RoleOrg }>> {
+  const membres = await db.tenantMember.findMany({ where: { userId: hubUserId, deletedAt: null }, select: { tenantId: true, role: true, roleLe: true, joinedAt: true } });
+  const tenants = await db.tenant.findMany({ where: { deletedAt: null, status: { notIn: ['suspended', 'deleted'] }, OR: [{ userId: hubUserId }, { id: { in: membres.map((m) => m.tenantId) } }] }, select: { id: true, userId: true, createdAt: true, metadata: true } });
+  return tenants.map((t) => {
+    if (t.userId === hubUserId) return { hub_tenant_id: t.id, role: 'owner' as const };
+    const m = membres.find((x) => x.tenantId === t.id)!;
+    return rolePorteOuvert(t, env) ? { hub_tenant_id: t.id, role: roleOrg(m.role) } : { hub_tenant_id: t.id };
+  });
+}
+
 async function pousserChez(app: SyncApp, o: Organisation, qui: { email: string; hubUserId: string }, deps: Deps): Promise<IssueRole> {
   try {
     const config = resolveAppConfig(app, deps.env ?? process.env);

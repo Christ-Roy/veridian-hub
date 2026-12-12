@@ -9,7 +9,7 @@ vi.mock('@/lib/auth/recent-auth', () => ({ denyIfImpersonated: () => m.emprunt()
 vi.mock('@/lib/connecteurs/coffre', () => ({ garder: (...a: unknown[]) => m.garder(...a) }));
 vi.mock('@/lib/connecteurs/oauth', () => ({ CHEMIN_RETOUR_CONNECTEUR: '/api/connecteurs/retour', COOKIE_CONNECTEUR: 'veridian-connecteur', ouvrirTransaction: () => m.ouvrir(), terminer: (...a: unknown[]) => m.terminer(...a) }));
 vi.mock('@/lib/connecteurs/porte', () => ({ retourConnecteur: () => 'https://app.veridian.site/api/connecteurs/retour' }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
 
 import { GET } from '@/app/api/connecteurs/retour/route';

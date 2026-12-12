@@ -5,6 +5,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { empreintePortees, paire } from '@/lib/delegation/paires';
 import { poserAbonnement } from '@/lib/evenements/abonnement';
+import { definirSecretsHub } from '@/lib/coffre/secrets';
+import { secretsMemoire } from '../coffre/secrets-memoire';
+
+// Les secrets d'abonnement vivent au Worker (VER-284) : ici, une version en mémoire.
+definirSecretsHub(secretsMemoire().secrets);
 import { recevoirLot, trierEvenement } from '@/lib/evenements/lot';
 
 import { base, cleDeTest } from './fausse';

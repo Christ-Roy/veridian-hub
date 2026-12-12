@@ -20,6 +20,16 @@
 #
 # Base : grappe pg-saas (Patroni, plan nomad-veridian §21). L'ancienne base hub-db est purgée (09/11/2026).
 
+# Groupes sur rise (ateliers statiques, programme) : leur propre tag, que la CI ne passe PAS. Le 11/12, chaque déploiement du
+# Hub les recréait tous en même temps sur rise (même image), et celui de 22:51 a contribué à la perte du battement Nomad de
+# rise (démarrages bloqués en attente disque). Leur montée de version est un geste délibéré, un groupe à la fois, quand le
+# code de l'atelier ou du programme change : changer ce défaut, déployer, attendre qu'il soit sain avant le suivant.
+variable "image_tag_rise" {
+  type        = string
+  description = "Tag de l'image du Hub pour les groupes sur rise (ateliers statiques, programme). Jamais passé par la CI."
+  default     = "v0.5.322"
+}
+
 variable "image_tag" {
   type        = string
   description = "Tag de l'image ghcr.io/christ-roy/veridian-hub promue en prod (injecté par la CI)."
@@ -276,6 +286,9 @@ job "hub" {
       template {
         destination = "secrets/hub.env"
         perms       = "600"   # secret: lisible du seul proprietaire
+        # noop (11/12) : sans lui, toute écriture dans la Variable redémarrait les deux copies EN MÊME TEMPS (coupure mesurée à 18:02).
+        # Une clé posée s'applique au déploiement suivant, ou tout de suite par scripts/redemarrer-roulant.sh (une copie à la fois).
+        change_mode = "noop"
         env         = true
         data        = <<EOH
 NODE_ENV=production
@@ -416,6 +429,15 @@ NOTIFUSE_WEBHOOK_TOKEN={{ .NOTIFUSE_WEBHOOK_TOKEN }}
 # Rotation sans coupure (VER-251) : le Hub signe avec HUB_API_SECRET dès qu'il est posé, et vérifie encore l'ancien nom.
 {{ with .PROSPECTION_HUB_API_SECRET }}PROSPECTION_HUB_API_SECRET={{ .Value }}{{ end }}
 {{ with .PROSPECTION_TENANT_API_SECRET }}PROSPECTION_TENANT_API_SECRET={{ .Value }}{{ end }}
+{{/* Apps ouvertes par leur entrée OIDC plutôt que par le rebond (lib/apps/lien-app.ts), une fois leur bascule prouvée. */}}
+{{ with .APPS_OIDC }}APPS_OIDC={{ .Value }}{{ end }}
+{{/* Seconds secrets, acceptés en ENTRÉE seulement pendant un renouvellement (lib/hmac/secrets-entrants.ts, 32 caractères au moins). */}}
+{{ with .NOTIFUSE_HUB_API_SECRET_SECOND }}NOTIFUSE_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
+{{ with .PROSPECTION_HUB_API_SECRET_SECOND }}PROSPECTION_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
+{{ with .ANALYTICS_HUB_API_SECRET_SECOND }}ANALYTICS_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
+{{ with .ACADEMY_HUB_API_SECRET_SECOND }}ACADEMY_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
+{{ with .BUILDER_HUB_API_SECRET_SECOND }}BUILDER_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
+{{ with .CRM_HUB_API_SECRET_SECOND }}CRM_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
 PROSPECTION_WEBHOOK_TOKEN={{ .PROSPECTION_WEBHOOK_TOKEN }}
 ANALYTICS_HUB_API_SECRET={{ .ANALYTICS_HUB_API_SECRET }}
 BREVO_API_KEY={{ .BREVO_API_KEY }}
@@ -480,6 +502,9 @@ EOH
       template {
         destination = "secrets/oidc.env"
         perms       = "600"
+        # noop (11/12) : sans lui, toute écriture dans la Variable redémarrait les deux copies EN MÊME TEMPS (coupure mesurée à 18:02).
+        # Une clé posée s'applique au déploiement suivant, ou tout de suite par scripts/redemarrer-roulant.sh (une copie à la fois).
+        change_mode = "noop"
         env         = true
         data        = <<EOH
 NODE_ENV=production
@@ -591,7 +616,7 @@ EOH
         driver = "docker"
         user   = "nextjs"
         config {
-          image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag}"
+          image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag_rise}"
           init            = true
           ports           = ["atelier"]
           command         = "node"
@@ -660,7 +685,7 @@ EOH
           sidecar = true
         }
         config {
-          image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag}"
+          image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag_rise}"
           init            = true
           command         = "node"
           args            = ["/opt/atelier/proxy.mjs"]
@@ -778,7 +803,7 @@ EOH
         sidecar = true
       }
       config {
-        image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag}"
+        image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag_rise}"
         init            = true
         command         = "node"
         args            = ["/opt/programme/superviseur.mjs"]
@@ -814,7 +839,7 @@ EOH
       driver = "docker"
       user   = "nextjs"
       config {
-        image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag}"
+        image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag_rise}"
         init            = true
         ports           = ["programme"]
         command         = "node"

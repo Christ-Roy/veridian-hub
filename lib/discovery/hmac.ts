@@ -24,7 +24,8 @@
  * `lib/invitations/hmac.ts` qui sert de prior art éprouvé en prod.
  */
 
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { secretsEntrantsApp, signatureHexValide } from '@/lib/hmac/secrets-entrants';
+import { signalerRefusSigne } from '@/lib/hmac/refus-signe';
 
 const MAX_DRIFT_MS = 5 * 60 * 1000;
 
@@ -113,7 +114,7 @@ export type VerifyResult =
  * Le caller doit fournir `url` (URL parsée du request) et `method` pour
  * que la canonical string corresponde à celle calculée côté caller.
  */
-export function verifyDiscoveryHmac(
+function verifierDiscoveryBrut(
   headers: Headers,
   method: string,
   url: URL,
@@ -157,8 +158,8 @@ export function verifyDiscoveryHmac(
     };
   }
 
-  const secret = resolveHubApiSecret(appHeader, options.envOverride);
-  if (!secret) {
+  const secrets = secretsEntrantsApp(appHeader, options.envOverride);
+  if (secrets.length === 0) {
     return {
       ok: false,
       reason: `${appHeader.toUpperCase()}_HUB_API_SECRET not configured`,
@@ -173,20 +174,16 @@ export function verifyDiscoveryHmac(
     timestamp,
   );
 
-  const expected = createHmac('sha256', secret).update(canonical).digest('hex');
-
-  try {
-    const a = Buffer.from(signature, 'hex');
-    const b = Buffer.from(expected, 'hex');
-    if (a.length !== b.length) {
-      return { ok: false, reason: 'invalid signature', status: 401 };
-    }
-    if (!timingSafeEqual(a, b)) {
-      return { ok: false, reason: 'invalid signature', status: 401 };
-    }
-  } catch {
-    return { ok: false, reason: 'invalid signature encoding', status: 401 };
+  if (!signatureHexValide(signature, canonical, secrets)) {
+    return { ok: false, reason: 'invalid signature', status: 401 };
   }
 
   return { ok: true, app: appHeader };
+}
+
+/** verifyDiscoveryHmac et un refus qui ne reste jamais muet (`[signe][refus]`, alerte en série : lib/hmac/refus-signe.ts). */
+export function verifyDiscoveryHmac(...args: Parameters<typeof verifierDiscoveryBrut>): ReturnType<typeof verifierDiscoveryBrut> {
+  const r = verifierDiscoveryBrut(...args);
+  if (!r.ok && (r.status === 401 || r.status === 503)) void signalerRefusSigne(args[0].get('x-veridian-app'), 'discovery', r.reason, r.status);
+  return r;
 }

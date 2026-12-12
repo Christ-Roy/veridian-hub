@@ -10,7 +10,7 @@ vi.mock('@/lib/auth/get-user', () => ({ getCurrentUser: () => m.user() }));
 vi.mock('@/lib/auth/recent-auth', () => ({ PREUVE_COMPTE_S: 1, denyIfImpersonated: () => m.emprunt(), denyUnlessRecentAuth: () => m.recent() }));
 vi.mock('@/lib/federation/liaison', () => ({ fournisseurDe: (...a: unknown[]) => m.de(...a), liaisonsDe: (...a: unknown[]) => m.liste(...a), delier: (...a: unknown[]) => m.delier(...a) }));
 vi.mock('@/lib/federation/depart', () => ({ partir: (...a: unknown[]) => m.demarrer(...a) }));
-vi.mock('@/lib/mail/oauth-cookies', () => ({ getHubBaseUrl: () => new URL('https://app.veridian.site') }));
+vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 
 import { GET, POST } from '@/app/api/account/federation/route';
 
