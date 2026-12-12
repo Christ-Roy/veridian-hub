@@ -9,6 +9,9 @@ export const DEVICE_TTL_S = 600;
 export const DEVICE_INTERVAL_S = 5;
 /** Jeton d'app échangé (RFC 8693) : 15 min au plus, jamais plus long que le jeton d'accès qui l'a produit. */
 export const ECHANGE_TTL_S = 900;
+
+/** Audience du contrat → clé du registre `mcp_apps`, quand elles diffèrent (le CRM : `crm` au contrat, `twenty` au registre). */
+export const CLE_REGISTRE: Readonly<Record<string, string>> = { crm: 'twenty' };
 /** Compte de service : jeton de 1 h. */
 export const SERVICE_TTL_S = 3600;
 export const GRANTS_SUPPORTES = [

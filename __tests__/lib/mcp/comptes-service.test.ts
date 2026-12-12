@@ -208,3 +208,23 @@ describe('isolation par organisation', () => {
     expect(espaceAutorise({ tenantId: null }, ORG)).toBe(false);
   });
 });
+
+// VER-283 (12/12) : le CRM s'appelle `crm` à l'audience et `twenty` au registre. Un compte qui le nomme d'une façon ou de l'autre
+// obtient un jeton `aud: crm` ; avant, l'échange cherchait `apps:*:crm` et refusait tout compte déclaré `apps:*:twenty`.
+describe('le CRM sous ses deux noms', () => {
+  it.each([['apps:ecriture:crm'], ['apps:ecriture:twenty']])('compte plateforme %s → jeton aud crm', async (portee) => {
+    const c = await creerCompte(db as never, { tenantId: null, nom: 'opérateur bastion', scopes: [portee], creePar: 'token:ADMIN_SECRET' });
+    const j = await echangerClientCredentials(db as never, { client_id: c.client_id, client_secret: c.client_secret });
+    const r = await echangerPourApp(db as never, { subject_token: j.access_token, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'crm' }, env);
+    const { d: _d, ...pub } = JSON.parse(env.MCP_SIGNING_JWK!);
+    const { payload } = await jwtVerify(r.access_token, await importJWK(pub, 'ES256'), { audience: 'crm', issuer: 'https://app.veridian.site' });
+    expect(payload.veridian_sujet).toBe('service');
+    expect(payload.veridian_org).toBeUndefined();
+    expect(r.scope).toBe(portee);
+  });
+  it('un compte du seul Mail n\'obtient rien pour le CRM', async () => {
+    const c = await creerCompte(db as never, { tenantId: null, nom: 'x', scopes: ['apps:ecriture:notifuse'], creePar: 'token:ADMIN_SECRET' });
+    const j = await echangerClientCredentials(db as never, { client_id: c.client_id, client_secret: c.client_secret });
+    await expect(echangerPourApp(db as never, { subject_token: j.access_token, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'crm' }, env)).rejects.toMatchObject({ code: 'invalid_scope' });
+  });
+});

@@ -125,12 +125,46 @@ parce qu'il a un `sub` UUID.
   Un programme (`executer_programme`) lui est refusé.
 - Le JWT présenté aux apps par la porte garde `aud` = l'URL MCP de l'app (comme `docs/CONTRAT-MCP.md`), sujet service,
   `veridian_sujet: "service"`, `veridian_compte`, `veridian_org` pour un compte d'organisation, et aucun `email`.
-- Administration des comptes PLATEFORME par la CLI (`veridian admin compte-service`) : NON LIVRÉE. Toute route
-  `app/api/admin/**` passe par le gardien unique `authenticateAdmin` (contrat `gardien-admin-unique`), qui n'accepte ni
-  un jeton `mcpt_` ni un compte de service. Décision à prendre par la parente : soit une entrée explicite dans le gardien
-  pour un jeton `mcpt_` d'administrateur de plateforme, soit des comptes plateforme créés seulement par le CLI admin
-  existant. En attendant, aucun compte plateforme ne peut être créé en production : la fonction `creerCompte` existe,
-  elle n'est branchée sur aucune route.
+- Administration des comptes PLATEFORME (12/12, parente : identité machine des agents du bastion) : par la CLI admin existante,
+  derrière le gardien unique `authenticateAdmin` et rien d'autre (aucune entrée `mcpt_` ajoutée au gardien).
+  `GET|POST /api/admin/comptes-service` (corps `{ nom, scopes }`, compte toujours plateforme, aucun tenant accepté),
+  `DELETE /api/admin/comptes-service/{id}`. CLI : `hub compte-service creer|lister|revoquer` ; `creer` range le secret dans
+  `~/credentials/.all-creds.env` sans jamais l'afficher. La route web (session d'administrateur de plateforme) reste.
+
+### 6.5 Jeton d'app d'un compte de service, et ses droits chez l'app
+
+Chemin : `client_credentials` (§6.3) → jeton `mcps_` (1 h) → échange RFC 8693 sur `POST /api/oauth/token`
+(`grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token=<mcps_>`,
+`subject_token_type=urn:ietf:params:oauth:token-type:access_token`, `audience=<app>`) → JWT d'app.
+
+Claims du JWT d'app (ES256, clés publiques `https://app.veridian.site/.well-known/jwks.json`) :
+
+| Claim | Valeur |
+|---|---|
+| `iss` | `https://app.veridian.site` (le Hub de staging, quand il est servi, signe sous son propre émetteur) |
+| `aud` | l'app : `notifuse`, `crm`, `prospection`, `analytics`, `academy`… |
+| `sub` | l'identifiant du compte (UUID nu, sans préfixe) |
+| `veridian_sujet` | `"service"` (une personne a `"personne"`) : c'est LUI qui dit « compte de service » |
+| `veridian_compte` | l'identifiant stable du compte (= `sub`) : la clé à journaliser |
+| `veridian_org` | l'organisation, pour un compte d'organisation ; ABSENT pour un compte plateforme |
+| `scope` | les portées de CETTE app : `apps:lecture:<app>`, `apps:ecriture:<app>` (le CRM vaut sous `crm` ou `twenty`) |
+| `client_id`, `jti`, `iat`, `exp` | `exp` ≤ 15 min et jamais après le `mcps_` |
+| absents | `email`, `email_verified`, `orgs`, `veridian_role` : un service n'est jamais présenté comme une personne |
+
+Droits chez l'app (décision du Hub, 12/12, sur la reco de Mail) :
+- Compte PLATEFORME (pas de `veridian_org`) : `apps:ecriture:<app>` ouvre les routes d'ADMINISTRATION de l'app (ce que
+  la super-clé HMAC ouvrait : espaces, provisionnement, membres, ménage), `apps:lecture:<app>` leur lecture. JAMAIS les
+  données d'un espace client, ni en lecture ni en écriture : pour agir chez un client, `hub open`, journalisé et borné.
+  Sinon on recréerait la super-clé sous un autre nom.
+- Compte d'ORGANISATION : administrateur d'espace (écriture) ou lecteur (lecture) sur les espaces de `veridian_org`
+  seulement, jamais au-delà.
+- L'app vérifie `iss`, `aud`, `exp` et la signature, refuse un `veridian_sujet` inconnu, et journalise chaque appel de
+  service (`veridian_compte`, `jti`, route). Épreuve exigée : un jeton d'une autre audience, ou d'une portée de lecture sur
+  une route qui écrit, est refusé.
+- Staging : une app de staging n'accepte que l'émetteur de staging, la prod que celui de la prod (`iss` vérifié, jamais la
+  seule signature). Le Hub de staging n'étant pas servi (12/12 : `app.staging.veridian.site` répond 404), le ménage de
+  staging garde pour l'instant son secret HMAC DE STAGING, distinct de celui de la prod ; il aura son compte de service
+  sur le Hub de staging quand celui-ci sera rendu. Un compte de la prod n'a aucun droit en staging, et réciproquement.
 - Écran : Réglages de l'organisation, section « Comptes de service », réservée au propriétaire et aux administrateurs.
 
 ## 7. Device flow et CLI (VER-282)

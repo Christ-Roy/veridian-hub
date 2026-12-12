@@ -9,16 +9,15 @@ import { roleAuHub } from '@/lib/delegation/interrupteur';
 import { fermees } from '@/lib/federation/obligation';
 import { appAccessible } from '@/lib/tenant-apps/acces';
 
-import { porteesPour, verifierJetonService } from './comptes-service';
-import { ECHANGE_TTL_S, hubIssuer } from './config';
+import { appDePortee, verifierJetonService } from './comptes-service';
+import { CLE_REGISTRE, ECHANGE_TTL_S, hubIssuer } from './config';
 import { empreinte } from './crypto';
 import { cleSignature, signerJetonEchange } from './identite';
 import { OauthErreur, verifierAcces } from './oauth';
 
 type Db = Pick<PrismaClient, 'oauthToken' | 'oauthClient' | 'user' | 'mcpApp' | 'oauthServiceAccount' | 'oauthServiceToken' | 'auditLog' | 'tenant' | 'tenantMember'>;
 
-/** Audience du contrat → clé du registre `mcp_apps`, quand elles diffèrent. */
-export const CLE_REGISTRE: Readonly<Record<string, string>> = { crm: 'twenty' };
+export { CLE_REGISTRE };
 
 export const TYPE_JETON_ACCES = 'urn:ietf:params:oauth:token-type:access_token';
 export const TYPE_JETON_JWT = 'urn:ietf:params:oauth:token-type:jwt';
@@ -47,7 +46,8 @@ export async function echangerPourApp(db: Db, p: Record<string, string | undefin
   if (p.subject_token.startsWith('mcps_')) {
     const svc = await verifierJetonService(db as never, p.subject_token);
     if (!svc) throw new OauthErreur('invalid_grant', 'jeton de compte de service inconnu, expiré ou révoqué');
-    const portees = porteesPour(svc.scopes, app);
+    // Une portée nomme l'app par son audience (`apps:ecriture:crm`) ou par sa clé du registre (`apps:ecriture:twenty`) : les deux valent.
+    const portees = svc.scopes.filter((s) => [app, reg.appKey].includes(appDePortee(s) ?? ''));
     if (portees.length === 0) throw new OauthErreur('invalid_scope', 'hors des portées de ce compte pour cette application');
     if (p.scope && p.scope.split(' ').some((s) => !portees.includes(s))) throw new OauthErreur('invalid_scope', 'portée hors du compte');
     scope = p.scope ? p.scope : portees.join(' ');

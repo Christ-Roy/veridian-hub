@@ -7,7 +7,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 
 import type { PrismaClient } from '@prisma/client';
 
-import { SERVICE_TTL_S } from './config';
+import { CLE_REGISTRE, SERVICE_TTL_S } from './config';
 import { empreinte, jetonAleatoire } from './crypto';
 import { OauthErreur, type Appelant } from './oauth';
 import { PORTEE_SONDE } from './sonde';
@@ -70,7 +70,8 @@ export async function creerCompte(
       continue;
     }
     const app = appDePortee(s)!;
-    const reg = await db.mcpApp.findUnique({ where: { appKey: app } });
+    // `apps:ecriture:crm` (audience du contrat) vaut `twenty` au registre.
+    const reg = await db.mcpApp.findUnique({ where: { appKey: CLE_REGISTRE[app] ?? app } });
     if (!reg || !reg.enabled) throw new OauthErreur('invalid_scope', `application inconnue ou coupée : ${app}`);
   }
   const secret = jetonAleatoire('mcpx');
