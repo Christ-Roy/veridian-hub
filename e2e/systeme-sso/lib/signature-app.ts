@@ -7,7 +7,7 @@
 import { entetesSignature } from '../../../lib/hmac/signature-hub';
 import { HUB_URL } from './cibles';
 
-const EN_V2 = () => (process.env.SSO_SIGNATURE_V1 === '1' ? '' : /staging/.test(HUB_URL) ? 'notifuse' : 'notifuse,crm,prospection,analytics,academy,builder');
+const EN_V2 = () => (process.env.SSO_SIGNATURE_V1 === '1' ? '' : /staging/.test(HUB_URL) ? 'notifuse,crm' : 'notifuse,crm,prospection,analytics,academy,builder');
 
 /** En-têtes signés pour UNE requête : `url` complète (chemin et query signés tels qu'envoyés), `corps` = les octets exacts envoyés. */
 export function signatureVersApp(app: string, secret: string, methode: string, url: string, corps = ''): Record<string, string> {
