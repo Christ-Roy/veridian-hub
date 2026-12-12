@@ -55,7 +55,7 @@ export async function contenuOrg(db: Db, tenantId: string, base: string): Promis
   // Les membres suivent toute app ACTIVÉE pour l'organisation, réglée ou non (parente, 12/12 : « tout natif, ouvert », Robert 29/11) :
   // un salarié ajouté par un client qui n'a jamais réglé son organisation entrait sinon dans aucune app. Les apps réservées (CRM,
   // Academy) restent gouvernées par leur case : décocher les referme (decocher.ts), une activation ne les rouvre pas.
-  const activees = MODULES.filter((m) => !RESERVEES.includes(m) && espaceNote(t, m) !== null);
+  const activees = MODULES.filter((m) => !RESERVEES.includes(m) && (espaceNote(t, m) ?? null) !== null);
   const modules = Array.from(new Set([...(o?.modules ?? []), ...activees])).sort();
   if (!o && modules.length === 0) return null;
   const contenu = {
@@ -69,7 +69,7 @@ export async function contenuOrg(db: Db, tenantId: string, base: string): Promis
     reglages: (o?.reglages ?? {}) as Record<string, unknown>,
   };
   const empreinte = createHash('sha256').update(JSON.stringify(contenu)).digest('hex').slice(0, 32);
-  return { contenu, empreinte, version: o?.version ?? 0n, empreinteStockee: o?.empreinte ?? null, reglee: Boolean(o) };
+  return { contenu, empreinte, version: o?.version ?? BigInt(0), empreinteStockee: o?.empreinte ?? null, reglee: Boolean(o) };
 }
 
 /**
