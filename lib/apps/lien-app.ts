@@ -21,14 +21,28 @@ const ENTREES_OIDC: Record<string, (e: NodeJS.ProcessEnv) => string | undefined>
   builder: (e) => (e.BUILDER_API_URL ? `${e.BUILDER_API_URL.replace(/\/+$/, '')}/` : undefined),
   // Academy (6a86050) : sa racine relance prompt=none.
   academy: (e) => (e.ACADEMY_API_URL ? `${e.ACADEMY_API_URL.replace(/\/+$/, '')}/` : undefined),
+  // CRM (600c6c8) : /welcome sans cookie lance /auth/hub/connexion?silencieux=1 (prompt=none, une tentative).
+  crm: (e) => (e.CRM_API_URL ? `${e.CRM_API_URL.replace(/\/+$/, '')}/welcome` : undefined),
 };
+
+/**
+ * Apps dont l'espace naît à la première ouverture depuis le Hub (CRM, Academy, Builder) : même passées en OIDC, leur lien passe par
+ * le Hub (`bounce/complete`), qui assure l'espace puis renvoie à l'entrée OIDC (12/12, CRM : par l'OIDC seul, un compte sans espace
+ * tombait sur « Aucun espace »).
+ */
+export const APPS_A_ESPACE = ['crm', 'academy', 'builder'] as const;
+
+/** L'entrée OIDC de l'app, si elle en a une ici. */
+export function entreeOidc(cle: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  return ENTREES_OIDC[cle]?.(env) ?? null;
+}
 
 export function appsOidc(env: NodeJS.ProcessEnv = process.env): string[] {
   return (env.APPS_OIDC ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 }
 
 export function lienApp(cle: string, env: NodeJS.ProcessEnv = process.env): string | null {
-  if (appsOidc(env).includes(cle)) {
+  if (appsOidc(env).includes(cle) && !(APPS_A_ESPACE as readonly string[]).includes(cle)) {
     const entree = ENTREES_OIDC[cle]?.(env);
     if (entree) return entree;
   }
