@@ -36,6 +36,9 @@ Robert, 29/11 (vérifié par la parente dans la transcription) : « on devrait j
 - `app.staging.veridian.site` et `staging.app.veridian.site` n'existent pas (404).
 - Chaque émetteur a sa clé : un jeton de staging ne vaut rien en prod, et réciproquement. Une app vérifie `iss`, pas la seule signature.
 - Clients du staging : un client de staging se déclare sur le Hub de staging (`hub --env staging`), jamais en recopiant celui de la prod.
+- Piège (CRM, 12/12) : le staging résout en adresse Tailscale (100.x) ; une garde anti-SSRF d'app refuse alors la découverte
+  (« internal IP address not allowed »). Autoriser `hub.staging.veridian.site` SEUL, et en staging seulement (Twenty :
+  `OUTBOUND_HTTP_ALLOWED_INTERNAL_HOSTS`), jamais toute la plage interne.
 
 ## Architecture
 
