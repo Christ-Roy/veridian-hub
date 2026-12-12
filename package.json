@@ -3,7 +3,7 @@
   "scripts": {
     "dev": "next dev --turbo",
     "dev:atelier": "bash scripts/dev/atelier-ui.sh",
-    "build:scripts": "node_modules/.pnpm/node_modules/esbuild/bin/esbuild scripts/coffre-migrer.ts --bundle --platform=node --target=node22 --format=esm --packages=external --tsconfig=tsconfig.json --log-level=warning --outfile=scripts/dist/coffre-migrer.mjs",
+    "build:scripts": "node_modules/.pnpm/node_modules/esbuild/bin/esbuild scripts/coffre-migrer.ts --bundle --platform=node --target=node22 --format=esm --external:@prisma/client --external:pg --external:pg-native --tsconfig=tsconfig.json --log-level=warning --outfile=scripts/dist/coffre-migrer.mjs",
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint app components lib utils --ext .js,.jsx,.ts,.tsx",
