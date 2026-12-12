@@ -141,7 +141,7 @@ Claims du JWT d'app (ES256, clés publiques `https://app.veridian.site/.well-kno
 
 | Claim | Valeur |
 |---|---|
-| `iss` | `https://app.veridian.site` (le Hub de staging, quand il est servi, signe sous son propre émetteur) |
+| `iss` | `https://app.veridian.site` (staging : `https://hub.staging.veridian.site`, sa propre clé) |
 | `aud` | l'app : `notifuse`, `crm`, `prospection`, `analytics`, `academy`… |
 | `sub` | l'identifiant du compte (UUID nu, sans préfixe) |
 | `veridian_sujet` | `"service"` (une personne a `"personne"`) : c'est LUI qui dit « compte de service » |
@@ -161,10 +161,10 @@ Droits chez l'app (décision du Hub, 12/12, sur la reco de Mail) :
 - L'app vérifie `iss`, `aud`, `exp` et la signature, refuse un `veridian_sujet` inconnu, et journalise chaque appel de
   service (`veridian_compte`, `jti`, route). Épreuve exigée : un jeton d'une autre audience, ou d'une portée de lecture sur
   une route qui écrit, est refusé.
-- Staging : une app de staging n'accepte que l'émetteur de staging, la prod que celui de la prod (`iss` vérifié, jamais la
-  seule signature). Le Hub de staging n'étant pas servi (12/12 : `app.staging.veridian.site` répond 404), le ménage de
-  staging garde pour l'instant son secret HMAC DE STAGING, distinct de celui de la prod ; il aura son compte de service
-  sur le Hub de staging quand celui-ci sera rendu. Un compte de la prod n'a aucun droit en staging, et réciproquement.
+- Staging : une app de staging n'accepte que l'émetteur de staging (`https://hub.staging.veridian.site`, Tailscale seulement,
+  voir OIDC-FOURNISSEUR « Adresses »), la prod que celui de la prod (`iss` vérifié, jamais la seule signature). Le ménage de
+  staging a donc son propre compte de service, créé sur le Hub de staging (`hub --env staging compte-service creer`). Un
+  compte de la prod n'a aucun droit en staging, et réciproquement.
 - Écran : Réglages de l'organisation, section « Comptes de service », réservée au propriétaire et aux administrateurs.
 
 ## 7. Device flow et CLI (VER-282)

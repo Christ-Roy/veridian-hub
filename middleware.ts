@@ -59,11 +59,12 @@ export const config = {
      * - api/admin/emprunt, api/auth/emprunt, api/auth/impersonate-callback : elles REMPLACENT la session.
      *   Le middleware re-signe celle qui arrive et la reposerait par-dessus. Elles se gardent seules.
      * - api/vivant : sonde superficielle du healthcheck Traefik, ni session ni cookie (VER-270).
+     * - oidc/ : le fournisseur OIDC (hub-oidc) lit lui-même la session ; Next n'y fait que relayer (staging, next.config.js).
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
      * - images - .svg, .png, .jpg, .jpeg, .gif, .webp
      */
-    '/((?!api/pricing/plans|api/vivant$|api/admin/emprunt|api/auth/emprunt|api/auth/impersonate-callback|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!oidc/|api/pricing/plans|api/vivant$|api/admin/emprunt|api/auth/emprunt|api/auth/impersonate-callback|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 };

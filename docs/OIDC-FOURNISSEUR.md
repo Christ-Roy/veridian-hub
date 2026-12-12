@@ -21,6 +21,22 @@ Robert, 29/11 (vérifié par la parente dans la transcription) : « on devrait j
   connexion Veridian (mot de passe, code, Google ou Microsoft pour les particuliers, One Tap).
 - **Session ouverte** : `prompt=none`, aucun écran, ni au Hub ni chez l'app.
 
+## Adresses (12/12, à jour)
+
+| | Prod | Staging |
+|---|---|---|
+| Hub | `https://app.veridian.site` | `https://hub.staging.veridian.site` |
+| Émetteur OIDC | `https://app.veridian.site/oidc` | `https://hub.staging.veridian.site/oidc` |
+| Découverte | `…/oidc/.well-known/openid-configuration` | idem sous l'émetteur de staging |
+| JWKS des JWT d'échange (§6.5 CONTRAT-CLI) | `https://app.veridian.site/.well-known/jwks.json` | `https://hub.staging.veridian.site/.well-known/jwks.json` |
+
+- Le staging n'est joignable que par Tailscale (DNS sur une adresse 100.x, ingress `s2z-internal-only`) : runners et nœuds du parc,
+  jamais Internet. Il s'endort (Sablier) : la première requête le réveille, compter jusqu'à une minute avant de conclure.
+- `hub-lab.veridian.site` n'est PAS un staging : c'est une seconde adresse, interne, du Hub de PROD. Ne jamais s'en servir pour une épreuve.
+- `app.staging.veridian.site` et `staging.app.veridian.site` n'existent pas (404).
+- Chaque émetteur a sa clé : un jeton de staging ne vaut rien en prod, et réciproquement. Une app vérifie `iss`, pas la seule signature.
+- Clients du staging : un client de staging se déclare sur le Hub de staging (`hub --env staging`), jamais en recopiant celui de la prod.
+
 ## Architecture
 
 ```

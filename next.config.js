@@ -56,6 +56,14 @@ const nextConfig = {
     'contabo-bastion',
   ],
 
+  // Fournisseur OIDC (hub-oidc, VER-275) : en prod, Traefik envoie `/oidc/*` à la tâche hub-oidc avant Next (routeur
+  // huboidc, priorité 100), cette règle n'y sert jamais. Le staging, routé par l'ingress vers Next seul (Sablier, port fixe),
+  // atteint par elle la tâche hub-oidc du même groupe (12/12 : le staging n'avait aucun OIDC). `/oidc/` avec la barre :
+  // `/oidc-interne/…` (appels du Hub, réseau du groupe) ne sort jamais.
+  async rewrites() {
+    return { beforeFiles: [{ source: '/oidc/:chemin*', destination: 'http://127.0.0.1:3300/oidc/:chemin*' }] };
+  },
+
   // Aucun site tiers ne peut afficher le Hub dans une iframe : la connexion et le rebond y ouvriraient une
   // session à l'insu de l'utilisateur.
   async headers() {

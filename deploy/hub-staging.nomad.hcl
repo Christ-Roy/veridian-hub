@@ -26,22 +26,22 @@ job "hub-staging" {
   # d'essai n'etait jamais preempte par la prod (Nomad ne preempte qu'a 10 points
   # d'ecart). Corrige le 2026-09-07 (ROB-60).
 
-# veridian-contract:start
-# veridian.contract.version=1
-# veridian.managed_by=repo
-# veridian.environment=staging
-# veridian.tier=saas-staging
-# veridian.criticality=C
-# veridian.owner=platform
-# veridian.objective=internal-99.0
-# veridian.rto_minutes=30
-# veridian.rpo_minutes=1440
-# veridian.state=stateless
-# veridian.mobility=sablier
-# veridian.preemptible=true
-# veridian.production_job=hub
-# veridian.promotion_policy=non-production
-# veridian-contract:end
+  # veridian-contract:start
+  # veridian.contract.version=1
+  # veridian.managed_by=repo
+  # veridian.environment=staging
+  # veridian.tier=saas-staging
+  # veridian.criticality=C
+  # veridian.owner=platform
+  # veridian.objective=internal-99.0
+  # veridian.rto_minutes=30
+  # veridian.rpo_minutes=1440
+  # veridian.state=stateless
+  # veridian.mobility=sablier
+  # veridian.preemptible=true
+  # veridian.production_job=hub
+  # veridian.promotion_policy=non-production
+  # veridian-contract:end
 
   group "stack" {
     count = 1
@@ -191,7 +191,7 @@ EOH
       }
       template {
         destination = "secrets/hub.env"
-        perms       = "600"   # I07 : sans ca Nomad ecrit en 644, lisible par tout compte local du noeud. Sur ovh-dev le compte staging-deploy est dans le groupe docker, ce n est pas theorique. Mesure du 2026-09-23.
+        perms       = "600" # I07 : sans ca Nomad ecrit en 644, lisible par tout compte local du noeud. Sur ovh-dev le compte staging-deploy est dans le groupe docker, ce n est pas theorique. Mesure du 2026-09-23.
         env         = true
         data        = <<EOH
 NODE_ENV=production
@@ -263,8 +263,9 @@ ADMIN_SECRET={{ .ADMIN_SECRET }}
 CRON_SECRET={{ .CRON_SECRET }}
 VAULT_ENC_KEY={{ .VAULT_ENC_KEY }}
 {{ with nomadVar "nomad/jobs/hub-staging/stack" }}CRM_HUB_API_SECRET={{ .CRM_HUB_API_SECRET }}{{ end }}
-# Clé ES256 de la porte MCP (VER-203) : crm-staging lit sa JWKS pour vérifier le JWT du Hub. Variable à part (tâche), créée le 23/11.
-{{ with nomadVar "nomad/jobs/hub-staging/stack/hub-staging" }}MCP_SIGNING_JWK={{ .MCP_SIGNING_JWK }}{{ end }}
+# Clé ES256 de la porte MCP (VER-203) et des jetons d'identité OIDC : crm-staging lit sa JWKS pour vérifier le JWT du Hub.
+# Au niveau du GROUPE depuis le 12/12 (neuve, kid hub-staging-oidc-2026-12), lue aussi par la tâche hub-staging-oidc : une seule copie.
+{{ with nomadVar "nomad/jobs/hub-staging/stack" }}MCP_SIGNING_JWK={{ .MCP_SIGNING_JWK }}{{ end }}
 SESSION_HINT_SECRET={{ .SESSION_HINT_SECRET }}
 E2E_RATELIMIT_BYPASS_SECRET={{ .E2E_RATELIMIT_BYPASS_SECRET }}
 GOOGLE_MAIL_CLIENT_ID={{ .GOOGLE_MAIL_CLIENT_ID }}
@@ -307,10 +308,65 @@ EOH
 
     # ---- Mode programme de la porte MCP (docs/CONTRAT-MCP.md) : en prod, un groupe à part sur un autre nœud. Ici dans le
     # groupe : Sablier refuse un job à deux groupes (24/11, hub.staging en 500). Mêmes tâches : moteur sans réseau ni secret.
+    # ---- hub-staging-oidc : le fournisseur OpenID Connect du staging (VER-275), émetteur https://hub.staging.veridian.site/oidc ----
+    # 12/12 : le staging n'avait aucun OIDC, aucune app ne pouvait s'y éprouver. L'ingress du staging (Sablier, port fixe 19096)
+    # n'envoie qu'à Next ; Next relaie `/oidc/*` à cette tâche (next.config.js, rewrites), dans le même groupe. Clé de signature
+    # au niveau du groupe (nomad/jobs/hub-staging/stack), lue aussi par la tâche hub-staging : une seule copie.
+    task "hub-staging-oidc" {
+      driver         = "docker"
+      user           = "nextjs"
+      shutdown_delay = "5s"
+      kill_timeout   = "15s"
+      config {
+        image           = "ghcr.io/christ-roy/veridian-hub:${var.image_tag}"
+        init            = true
+        command         = "node"
+        args            = ["/opt/oidc/serveur.mjs"]
+        security_opt    = ["no-new-privileges:true"]
+        readonly_rootfs = true
+        cap_drop        = ["ALL"]
+        labels = {
+          "site.veridian.job"   = "${NOMAD_JOB_NAME}"
+          "site.veridian.group" = "${NOMAD_GROUP_NAME}"
+          "site.veridian.task"  = "${NOMAD_TASK_NAME}"
+          "site.veridian.node"  = "${node.unique.name}"
+          "site.veridian.tier"  = "saas-staging"
+          "site.veridian.app"   = "hub-oidc"
+        }
+      }
+      template {
+        destination = "secrets/oidc.env"
+        perms       = "600"
+        env         = true
+        data        = <<EOH
+NODE_ENV=production
+OIDC_PORT=3300
+OIDC_EMETTEUR=https://hub.staging.veridian.site/oidc
+OIDC_HUB_URL=http://127.0.0.1:3000
+OIDC_HUB_PUBLIC=https://hub.staging.veridian.site
+{{ with nomadVar "nomad/jobs/hub-staging" }}
+{{ $dbUser := or .HUB_DATABASE_USER.Value "hub" }}
+{{ $dbHost := or .HUB_DATABASE_HOST.Value "127.0.0.1" }}
+{{ $dbPort := or .HUB_DATABASE_PORT.Value "5432" }}
+{{ $dbName := or .HUB_DATABASE_NAME.Value "hub" }}
+{{ $dbSchema := or .HUB_DATABASE_SCHEMA.Value "hub_app" }}
+DATABASE_URL=postgresql://{{ $dbUser }}:{{ .HUB_DB_PASSWORD }}@{{ $dbHost }}:{{ $dbPort }}/{{ $dbName }}?schema={{ $dbSchema }}
+AUTH_SECRET={{ .AUTH_SECRET }}
+{{ end }}
+{{ with nomadVar "nomad/jobs/hub-staging/stack" }}MCP_SIGNING_JWK={{ .MCP_SIGNING_JWK }}{{ end }}
+EOH
+      }
+      resources {
+        cpu        = 50
+        memory     = 96
+        memory_max = 256
+      }
+    }
+
     task "hub-staging-programme-moteur" {
       driver = "docker"
       # root dans le conteneur, réduit à quatre capacités : entrer en chroot, changer d'uid, tuer. Sans réseau ni secret.
-      user   = "root"
+      user = "root"
       lifecycle {
         hook    = "prestart"
         sidecar = true
@@ -341,7 +397,7 @@ EOH
         }
       }
       resources {
-        cpu        = 200
+        cpu = 200
         # 4 programmes au plus, ~60 Mio chacun à vide, 64 Mo de tas QuickJS et 1 Mo par réponse.
         memory     = 128
         memory_max = 1024
