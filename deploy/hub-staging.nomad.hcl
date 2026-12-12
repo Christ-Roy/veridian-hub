@@ -262,6 +262,9 @@ AUTH_SECRET={{ .AUTH_SECRET }}
 ADMIN_SECRET={{ .ADMIN_SECRET }}
 CRON_SECRET={{ .CRON_SECRET }}
 VAULT_ENC_KEY={{ .VAULT_ENC_KEY }}
+# Apps ouvertes par l'OIDC du Hub de staging (12/12 : seul le CRM y a son client). Comme en prod : la tuile assure l'espace,
+# relié à l'organisation, avant l'entrée OIDC ; sans elle, l'ancien rebond crée un espace que l'OIDC de l'app ne retrouve pas.
+{{ with .APPS_OIDC }}APPS_OIDC={{ .Value }}{{ end }}
 {{ with nomadVar "nomad/jobs/hub-staging/stack" }}CRM_HUB_API_SECRET={{ .CRM_HUB_API_SECRET }}{{ end }}
 # Clé ES256 de la porte MCP (VER-203) et des jetons d'identité OIDC : crm-staging lit sa JWKS pour vérifier le JWT du Hub.
 # Au niveau du GROUPE depuis le 12/12 (neuve, kid hub-staging-oidc-2026-12), lue aussi par la tâche hub-staging-oidc : une seule copie.
