@@ -96,7 +96,7 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: 'pnpm'
@@ -428,7 +428,7 @@ jobs:
           submodules: recursive  # shared/ submodule veridian-infra
           token: ${{ secrets.CR_PAT }}  # PAT cross-repo (veridian-infra privé)
       # Nos runners n'ont pas Node préinstallé : setup-node AVANT pnpm/action-setup (spawn npm ENOENT au premier run, 30/11).
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       # L'auto-installateur de pnpm/action-setup sort en 127 sur nos runners (30/11) : pnpm par npm, après setup-node.
