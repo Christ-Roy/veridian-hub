@@ -66,7 +66,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           # Fetch depth 0 pour que check-test-mapping puisse faire
           # `git diff origin/main...HEAD`. Sinon le diff renvoie tout.
@@ -200,7 +200,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           submodules: recursive  # shared/ submodule veridian-infra
@@ -334,7 +334,7 @@ jobs:
       JOB_FILE: deploy/hub.nomad.hcl
       PROD_URL: https://app.veridian.site
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         # Le HCL vit dans le repo (deploy/) — pas besoin du submodule ici.
 
       - name: Install SSH key (bastion Nomad, clé contrainte V2)
@@ -423,7 +423,7 @@ jobs:
     # 03:06:59Z par http-generic-401-bf, sonde suivante en 403) ; l'IP de sortie de rise est en liste blanche (infra).
     runs-on: [self-hosted, veridian-jit]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           submodules: recursive  # shared/ submodule veridian-infra
           token: ${{ secrets.CR_PAT }}  # PAT cross-repo (veridian-infra privé)
