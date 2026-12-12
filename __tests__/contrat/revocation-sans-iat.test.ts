@@ -15,7 +15,7 @@ import { code, sansCommentaires, sourcesApplicatives } from './source';
 vi.mock('@/auth', () => ({ auth: vi.fn() }));
 
 const T = 1_800_000_000;
-const avec = (row: unknown) => ({ user: { findUnique: vi.fn(async () => row) } }) as never;
+const avec = (row: unknown) => ({ user: { findUnique: vi.fn(async () => row) }, sessionRevoquee: { findUnique: vi.fn(async () => null) } }) as never;
 
 describe('outil : sansCommentaires (la mesure ne tourne pas à vide)', () => {
   it('retire un commentaire, garde le code et les chaînes', () => {

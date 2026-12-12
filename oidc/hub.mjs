@@ -63,6 +63,8 @@ export function creerClientHub({ base, cle, fetchImpl = fetch, journal = console
   return {
     /** Verdict de la session du navigateur (cookie tel quel). */
     session: (cookie, clientId) => appeler('/api/oidc/interne/session', { client_id: clientId }, cookie ? { cookie } : {}),
+    /** Fin de session depuis une app : le Hub révoque CÔTÉ SERVEUR la session de ce navigateur (cookie tel quel). */
+    finSession: (cookie) => appeler('/api/oidc/interne/fin-session', {}, cookie ? { cookie } : {}),
     /** Le compte hors navigateur (jeton rafraîchi, userinfo). */
     compte: (hubUserId) => appeler('/api/oidc/interne/compte', { hub_user_id: hubUserId }),
   };

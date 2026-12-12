@@ -17,7 +17,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 
 import { APP_URL, HUB_URL } from './lib/cibles';
 import { cas, NonAbouti } from './lib/etat';
-import { admin, adminOk, lookup } from './lib/hub-admin';
+import { admin, adminOk, lookup, marquerTest } from './lib/hub-admin';
 import { contexteDe } from './lib/monde';
 import { creerCompteProuve, type Compte } from './lib/parcours';
 import { RUN_DIR } from './lib/versions';
@@ -70,6 +70,9 @@ function deuxOrganisations(browser: Browser) {
     const O = await creerCompteProuve(browser, 'orgs2o');
     await ouvrirProspection(C);
     const T2 = await ouvrirProspection(O);
+    // Un MEMBRE n'a son organisation dans `veridian_orgs` que si le rôle porté y est ouvert (ROLE_PORTE, fermé sans Robert, VER-245) :
+    // la batterie ouvre ses organisations d'épreuve pour 24 h (`marquerTest`), jamais celles d'un client.
+    await marquerTest(T2);
     if (sabotage !== 'deux-orgs-sans-membre') {
       const r = await admin('POST', `tenants/${T2}/members`, { email: C.email, role: 'member' });
       if (r.status !== 200 && r.status !== 201 && r.status !== 207) throw new NonAbouti(`membre de la deuxième organisation : HTTP ${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);

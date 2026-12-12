@@ -1557,3 +1557,17 @@ model OidcClient {
   @@schema("hub_app")
 }
 
+
+/// Sessions du Hub déconnectées (12/12, lib/auth/session-revocation.ts) : `sid` d'une session, lu par le callback `jwt` à chaque
+/// requête. Toutes les copies d'un cookie partagent ce `sid` : la déconnexion dans un navigateur coupe aussi un cookie copié ailleurs.
+/// `expire_le` = fin de vie possible de la session (un an) ; au-delà, la ligne est purgée à la révocation suivante.
+model SessionRevoquee {
+  sid        String   @id
+  userId     String   @map("user_id")
+  revoqueeLe DateTime @default(now()) @map("revoquee_le") @db.Timestamptz(6)
+  expireLe   DateTime @map("expire_le") @db.Timestamptz(6)
+
+  @@index([expireLe])
+  @@map("sessions_revoquees")
+  @@schema("hub_app")
+}

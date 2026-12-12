@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { domaineIndice, effacerSessionHub, MORCEAUX_MAX } from '../fin-session.mjs';
+import { domaineIndice, effacerSessionHub, marquerFinSession, MORCEAUX_MAX, revoquerAuHub } from '../fin-session.mjs';
 
 function faux() {
   const poses = [];
@@ -34,5 +34,29 @@ describe('fin de session OIDC : la session du Hub tombe aussi (cas 66-B)', () =>
   it('ne lève jamais : un échec d\'écriture de cookie laisse la déconnexion se finir', () => {
     const ctx = { cookies: { set() { throw new Error('cookie sécurisé sur connexion non chiffrée'); } } };
     assert.doesNotThrow(() => effacerSessionHub(ctx, { hubPublic: 'https://app.veridian.site', prod: true, journal: muet }));
+  });
+});
+
+describe('fin de session OIDC : la session du Hub est révoquée CÔTÉ SERVEUR (12/12, cookie copié)', () => {
+  const contexte = (cookie) => ({ state: {}, get: (n) => (n === 'cookie' ? cookie : '') });
+
+  it('après une fin de session, le Hub reçoit le cookie tel quel, et la réponse attend sa révocation', async () => {
+    const appels = [];
+    const hub = { finSession: async (c) => { appels.push(c); return { etat: 'pas_connecte' }; } };
+    const ctx = contexte('__Secure-authjs.session-token=abc');
+    await revoquerAuHub(hub, muet)(ctx, async () => marquerFinSession(ctx));
+    assert.deepEqual(appels, ['__Secure-authjs.session-token=abc']);
+  });
+
+  it('aucune fin de session : aucun appel au Hub', async () => {
+    let appels = 0;
+    const ctx = contexte('x=1');
+    await revoquerAuHub({ finSession: async () => { appels++; } }, muet)(ctx, async () => {});
+    assert.equal(appels, 0);
+  });
+
+  it('Hub injoignable : la déconnexion se finit sans lever', async () => {
+    const ctx = contexte('x=1');
+    await assert.doesNotReject(revoquerAuHub({ finSession: async () => { throw new Error('panne'); } }, muet)(ctx, async () => marquerFinSession(ctx)));
   });
 });

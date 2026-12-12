@@ -149,6 +149,10 @@ jobs:
         run: pnpm test
         env:
           NODE_ENV: test
+      # La tâche hub-oidc (fournisseur OIDC, fin de session) a ses propres dépendances et ses tests node:test : ils ne tournaient
+      # nulle part (12/12). Même lockfile que son image (oidc/package-lock.json).
+      - name: Tests hub-oidc
+        run: npm ci --prefix oidc --no-audit --no-fund && npm test --prefix oidc
       # Sur main, le build est fait par le job docker (même commande), dont le déploiement dépend : pas deux fois.
       - name: Build check
         if: github.ref != 'refs/heads/main'

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 // Auth.js v5 — config complète (Node runtime).
 // Inclut l'adapter Prisma + le CredentialsProvider legacy (email/password).
 //
@@ -13,7 +14,7 @@ import { prisma } from '@/lib/prisma';
 import { issueAndSendMfaCode } from '@/lib/mfa';
 import { authConfig } from './auth.config';
 import { applyProviderEmailProof, providerProvesEmail } from '@/lib/auth/email-proof-provider';
-import { isSessionRevoked } from '@/lib/auth/session-revocation';
+import { isSessionRevoked, revoquerSession } from '@/lib/auth/session-revocation';
 import { createSignInCallback } from '@/lib/auth/sign-in-callback';
 import { createCreateUserEvent } from '@/lib/auth/create-user-event';
 import { buildMockOauthProvider } from '@/lib/auth/mock-oauth-provider';
@@ -205,6 +206,8 @@ export const { auth, handlers, signIn, signOut, unstable_update } = NextAuth({
         }
         token.uid = user.id;
         token.authAt = Math.floor(Date.now() / 1000);
+        // Identifiant de CETTE session : la déconnexion le révoque, toutes les copies du cookie tombent (lib/auth/session-revocation.ts).
+        token.sid = randomUUID();
         return token;
       }
       // Impersonation : une heure après son début réel, quoi que dise la durée re-signée (D5).
@@ -259,6 +262,12 @@ export const { auth, handlers, signIn, signOut, unstable_update } = NextAuth({
     },
   },
   events: {
+    // « Se déconnecter » au Hub : la session est révoquée côté serveur, pas seulement effacée de ce navigateur. Un cookie copié
+    // ailleurs ne vaut plus rien (12/12, faille mesurée par Analytics). Un échec se journalise, la déconnexion se finit.
+    async signOut(message) {
+      const token = 'token' in message ? message.token : null;
+      if (token) await revoquerSession(prisma, token).catch((err) => console.error('[session-revocation] déconnexion', err));
+    },
     // Patch les users fraîchement créés par le PrismaAdapter (= signup OAuth
     // Google / Microsoft) avec un `supabaseUserId` UUID v4. Sans ça, le flow
     // OAuth crée des users orphelins → Dashboard Layout en panne (cf.
