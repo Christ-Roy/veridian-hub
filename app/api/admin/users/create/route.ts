@@ -53,7 +53,16 @@ const bodySchema = z.object({
   // L'organisation Hub du compte, créée s'il n'en a pas (12/12 : un compte de test, jamais provisionné, n'en avait aucune ;
   // `grant-plan` répondait « No tenant found » et Analytics ne pouvait pas prouver son correctif en prod).
   organisation: z.boolean().optional(),
+  /**
+   * Adresse de TEST prouvée d'office (VER-283, 12/12 : les espaces jetables de twenty-admin naissent au Hub, puis s'ouvrent
+   * par `hub open`, qui exige une adresse prouvée). Seulement `e2e-…@test.veridian.site` : jamais l'adresse d'une personne ;
+   * le préfixe `e2e-` fait compter le compte comme reste de test par `hub reconcile` tant qu'il n'est pas retiré.
+   */
+  adresse_de_test_prouvee: z.boolean().optional(),
 });
+
+/** Seule forme d'adresse qu'un administrateur peut déclarer prouvée sans preuve : un compte de test du domaine de test. */
+const ADRESSE_TEST_PROUVABLE = /^e2e-[a-z0-9][a-z0-9.-]{0,62}@test\.veridian\.site$/;
 
 export async function POST(request: NextRequest) {
   const authResult = await authenticateAdmin(request);
@@ -68,8 +77,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { provisionne: demande, organisation: avecOrganisation, ...entree } = parsed.data;
+  const { provisionne: demande, organisation: avecOrganisation, adresse_de_test_prouvee: prouver, ...entree } = parsed.data;
+  if (prouver && !ADRESSE_TEST_PROUVABLE.test(entree.email.toLowerCase())) {
+    return NextResponse.json({ error: 'adresse_non_test', detail: 'seule une adresse e2e-…@test.veridian.site se déclare prouvée' }, { status: 400 });
+  }
   const result = await upsertHubUser(prisma, entree);
+  if (prouver) await prisma.user.updateMany({ where: { id: result.userId, emailVerified: null }, data: { emailVerified: new Date() } });
   const actor = resolveActor(request.headers, authResult.sessionEmail);
 
   // Seul un compte créé à l'instant est provisionné ; un échec se dit dans la réponse, le compte reste créé.
@@ -101,6 +114,7 @@ export async function POST(request: NextRequest) {
       already_existed: result.alreadyExisted,
       metadata: parsed.data.metadata,
       organisation,
+      ...(prouver ? { adresse_de_test_prouvee: true } : {}),
       provisionne: provision && 'tenantId' in provision ? { plan: 'provisionne_max', origine: provision.origine, tenant_id: provision.tenantId } : provision,
     },
   });
