@@ -21,6 +21,8 @@ if [ -r "$HOME/credentials/nomad-bastion.env" ]; then
   [ -n "$LU" ] && export NOMAD_TOKEN="$LU"
   unset LU
 fi
+# Secrets Hub → app (VER-283) : hors de lourd, lus dans la Variable du Hub en mémoire ; sous lourd, ils arrivent par --secrets.
+[ -z "${SSO_SUR_LOURD:-}" ] && . "$(dirname "${BASH_SOURCE[0]}")/secrets-apps-du-hub.sh"
 
 # Une seule batterie à la fois : elles partagent .run et le plafond de l'API admin.
 # Le verrou se prend AVANT tout effacement : un second lancement effaçait le monde de la batterie
