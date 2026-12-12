@@ -21,7 +21,7 @@ const db = base as never;
 const clients = () => base.connecteurClient.lignes;
 beforeAll(async () => { vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40)); s = await ouvrirService(); reg.c = { cle: 'essai', nom: 'Essai', texte: '', mcpUrl: s.mcpUrl, oauth: s.hotes, outils: {} }; });
 afterAll(() => s.fermer());
-beforeEach(() => { definirSecretsHub(secretsAbsent); s.mentir(null); base.connecteurClient.vider(); vi.spyOn(console, 'error').mockReturnValue(); });
+beforeEach(() => { definirSecretsHub(secretsMemoire().secrets); s.mentir(null); base.connecteurClient.vider(); vi.spyOn(console, 'error').mockReturnValue(); });
 
 async function aller() {
   const d = await partir(db, reg.c, 'U', RETOUR, D);
@@ -42,7 +42,7 @@ describe('partir', () => {
   it('un service qui exige un secret : il est chiffré', async () => {
     s.mentir('secret_exige');
     await aller();
-    expect(clients()[0].secretChiffre).toMatch(/^v1\./);
+    expect(clients()[0].secretChiffre).toMatch(/^coffre:/);
     s.mentir(null);
   });
   it('un service qui n\'enregistre pas : refus, rien n\'est gardé', async () => {
@@ -186,7 +186,7 @@ describe('notre inscription', () => {
   });
   it('le jeton de gestion est gardé chiffré, jamais en clair', async () => {
     await aller();
-    expect([clients()[0].gestionChiffre.startsWith('v1.'), clients()[0].gestionChiffre.includes('register')]).toEqual([true, false]);
+    expect([clients()[0].gestionChiffre.startsWith('coffre:'), clients()[0].gestionChiffre.includes('register')]).toEqual([true, false]);
   });
   it('l\'autre version nous a inscrits entre-temps : la nôtre est effacée chez lui, la sienne sert', async () => {
     const vraie = base.connecteurClient.create;
@@ -268,18 +268,11 @@ describe('connecteur_clients au Worker', () => {
     expect([clients().length, mem.valeurs.size]).toEqual([0, 0]);
   });
 
-  it('une ligne d\'avant (colonne chiffrée) sert quand le Worker n\'a rien : [coffre][legacy], puis elle s\'efface', async () => {
-    await partir(db, reg.c, 'U', RETOUR, { ...D, secrets: secretsAbsent });
-    expect(clients()[0].gestionChiffre).toMatch(/^v1\./);
-    expect(await desinscrire(db, reg.c, RETOUR, { ...D, secrets: mem.secrets })).toBe('effacee');
-    expect(journal.mock.calls.some((x) => String(x[0]).includes('[coffre][legacy]'))).toBe(true);
-  });
-
-  it('Worker absent : colonnes chiffrées comme avant', async () => {
+  it('Worker absent : rien n\'est gardé chez nous (coffre_indisponible), l\'inscription est effacée chez le service', async () => {
     s.mentir('secret_exige');
-    await partir(db, reg.c, 'U', RETOUR, { ...D, secrets: secretsAbsent });
-    expect([clients()[0].secretChiffre, clients()[0].gestionChiffre].every((x: string) => x.startsWith('v1.'))).toBe(true);
-    expect(journal.mock.calls.some((x) => String(x[0]).includes('[coffre][legacy]'))).toBe(true);
+    const e = s.vu.effacements;
+    await expect(partir(db, reg.c, 'U', RETOUR, { ...D, secrets: secretsAbsent })).rejects.toThrow('coffre_indisponible');
+    expect([clients().length, s.vu.effacements - e]).toEqual([0, 1]);
     s.mentir(null);
   });
 

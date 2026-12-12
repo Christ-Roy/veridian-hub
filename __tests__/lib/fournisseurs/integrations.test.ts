@@ -4,12 +4,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { demarrer, identiteDe, jetonPour, porteesAccordees, terminer, type Db } from '@/lib/fournisseurs/connexion';
+import { demarrer, emplacementConnexion, identiteDe, jetonPour, jetonsDe, porteesAccordees, terminer, type Db } from '@/lib/fournisseurs/connexion';
 import { ESSAIS, lancerEssai, mailBrut, type Essai } from '@/lib/fournisseurs/essais';
 import { APP_ADMIN, FOURNISSEURS, porteesDe, retourAutorise } from '@/lib/fournisseurs/registre';
-import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
 import { definirSecretsHub } from '@/lib/coffre/secrets';
-import { secretsAbsent } from '../coffre/secrets-memoire';
+import { nomVersion } from '@/lib/coffre/versions';
+import { secretsMemoire } from '../coffre/secrets-memoire';
 
 const G = FOURNISSEURS.google;
 const IK = FOURNISSEURS.infomaniak;
@@ -42,7 +42,7 @@ function fauxDb(opts: { tenantDeleted?: boolean; appActivee?: boolean } = {}) {
     tenant: { findUnique: vi.fn(async () => ({ userId: 'u-1', deletedAt: opts.tenantDeleted ? new Date() : null })) },
     tenantApp: { findUnique: vi.fn(async () => ({ enabled: opts.appActivee !== false })) },
     fournisseurConnexion: {
-      findUnique: vi.fn(async (w: any) => cherche(w) ?? null),
+      findUnique: vi.fn(async (w: any) => { const x = cherche(w); return x ? { ...x } : null; }),
       upsert: vi.fn(async (w: any) => {
         const ex = cherche(w);
         if (ex) return Object.assign(ex, w.update);
@@ -64,9 +64,19 @@ const reponse = (o: object, status = 200) => new Response(JSON.stringify(o), { s
 const etatDe = (url: string) => new URL(url).searchParams.get('state')!;
 
 beforeEach(() => {
-  definirSecretsHub(secretsAbsent);
+  mem = secretsMemoire();
+  definirSecretsHub(mem.secrets);
   vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
 });
+
+/** Fixture : les jetons sont déjà au Worker sous une version (écrit tout de suite dans la mémoire), et la colonne porte cette marque. */
+let versions = 0;
+let mem = secretsMemoire();
+function marqueDe(fournisseur: string, acces: string | null, refresh: string | null): string {
+  const version = `i${++versions}`;
+  mem.valeurs.set(`${TENANT}\u0000${nomVersion(emplacementConnexion(TENANT, fournisseur), version)}`, { genre: 'jeton-fournisseur', valeur: JSON.stringify({ acces, refresh }) });
+  return `coffre:${version}`;
+}
 
 describe('registre', () => {
   it('Google et Infomaniak sont au registre, avec leur émetteur ; les usages en attente ne se demandent pas', () => {
@@ -121,16 +131,16 @@ describe('Google', () => {
 
   it('renouvelle sans scope et journalise le renouvellement', async () => {
     const db = fauxDb();
-    db.lignes.push({ id: 'id-1', tenantId: TENANT, fournisseur: 'google', compteId: 's', compte: 'r@v', etat: 'active', refreshChiffre: chiffrer('refresh-g'), accesChiffre: chiffrer('vieux'), expireLe: new Date(NOW - 1000), scopes: `openid email profile ${AGENDA}` });
+    db.lignes.push({ id: 'id-1', tenantId: TENANT, fournisseur: 'google', compteId: 's', compte: 'r@v', etat: 'active', refreshChiffre: marqueDe('google', 'vieux', 'refresh-g'), accesChiffre: marqueDe('google', 'vieux', 'refresh-g'), expireLe: new Date(NOW - 1000), scopes: `openid email profile ${AGENDA}` });
     const corps: string[] = [];
     const fetchImpl = vi.fn(async (_u: string, o: any) => {
       corps.push(o.body);
       return reponse({ access_token: 'neuf', expires_in: 3599 });
     });
-    const r = await jetonPour({ f: G, tenantId: TENANT, usage: 'agenda', db: db as unknown as Db }, { env: ENV, now: NOW, fetchImpl: fetchImpl as never });
+    const r = await jetonPour({ f: G, tenantId: TENANT, usage: 'agenda', db: db as unknown as Db }, { env: ENV, now: NOW, fetchImpl: fetchImpl as never }, mem.secrets);
     expect(r).toMatchObject({ statut: 'ok', access_token: 'neuf' });
     expect(new URLSearchParams(corps[0]).has('scope')).toBe(false);
-    expect(dechiffrer(db.lignes[0].refreshChiffre)).toBe('refresh-g');
+    expect((await jetonsDe(mem.secrets, db.lignes[0]))?.refresh).toBe('refresh-g');
     expect(db.audits.map((a) => a.action)).toContain('fournisseur.rafraichi');
   });
 
@@ -192,7 +202,7 @@ describe('consentement depuis la page d’administration', () => {
   });
   it('un autre compte repart de zéro : ses portées ne s’ajoutent pas à celles de l’ancien', async () => {
     const db = fauxDb();
-    db.lignes.push({ id: 'id-1', tenantId: TENANT, fournisseur: 'microsoft', compteId: 'ancien', compte: 'a@v', etat: 'active', refreshChiffre: chiffrer('r0'), scopes: 'openid Calendars.ReadWrite' });
+    db.lignes.push({ id: 'id-1', tenantId: TENANT, fournisseur: 'microsoft', compteId: 'ancien', compte: 'a@v', etat: 'active', refreshChiffre: marqueDe('microsoft', null, 'r0'), scopes: 'openid Calendars.ReadWrite' });
     const u = demarrer({ f: MS, tenantId: TENANT, app: APP_ADMIN, usages: ['mail'], retour: RETOUR_ADMIN, base: BASE }, { env: ENV, now: NOW });
     await terminer({ f: MS, query: new URLSearchParams({ code: 'c', state: etatDe(u) }), db: db as unknown as Db, base: BASE }, { env: ENV, now: NOW, fetchImpl: vi.fn(async () => ms()) as never });
     expect(db.lignes[0].compteId).toBe('o');
@@ -202,7 +212,7 @@ describe('consentement depuis la page d’administration', () => {
 
 describe('essais réels', () => {
   const connecte = (db: ReturnType<typeof fauxDb>, f = 'microsoft', scopes = porteesDe(MS, ['mail'])!.join(' ')) =>
-    db.lignes.push({ id: 'id-1', tenantId: TENANT, fournisseur: f, compteId: 'o', compte: 'r@veridian.site', etat: 'active', refreshChiffre: chiffrer('r'), accesChiffre: chiffrer('JETON-SECRET'), expireLe: new Date(NOW + 3600_000), scopes });
+    db.lignes.push({ id: 'id-1', tenantId: TENANT, fournisseur: f, compteId: 'o', compte: 'r@veridian.site', etat: 'active', refreshChiffre: marqueDe(f, 'JETON-SECRET', 'r'), accesChiffre: marqueDe(f, 'JETON-SECRET', 'r'), expireLe: new Date(NOW + 3600_000), scopes });
 
   it('lit le dernier mail ; le journal dit route, code, durée, sans jeton ni contenu', async () => {
     const db = fauxDb();

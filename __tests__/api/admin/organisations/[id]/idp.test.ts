@@ -10,17 +10,21 @@ vi.mock('@/lib/federation/idp', async (o) => ({ ...(await o<object>()), poserIdp
 vi.mock('@/lib/mail/oauth-cookies', async (o) => ({ ...(await o<object>()), getHubBaseUrl: () => new URL('https://app.veridian.site') }));
 
 import { DELETE, GET, PUT } from '@/app/api/admin/organisations/[id]/idp/route';
+import { definirSecretsHub } from '@/lib/coffre/secrets';
+
+import { secretsMemoire } from '../../../../lib/coffre/secrets-memoire';
 
 const T = '11111111-1111-4111-8111-111111111111';
 const ctx = (id = T) => ({ params: Promise.resolve({ id }) });
 const R = { issuer: 'https://idp.client.fr', client_id: 'c', client_secret: 'tres-secret', domaines: ['client.fr'] };
 const req = (corps?: unknown) => new NextRequest('https://h/x', { method: 'PUT', body: JSON.stringify(corps) });
 beforeEach(() => {
+  definirSecretsHub(secretsMemoire().secrets);
   vi.clearAllMocks();
   m.admin.mockResolvedValue(null);
   m.poser.mockResolvedValue({ id: 'i1' });
   m.retirer.mockResolvedValue({ count: 1 });
-  m.idp.mockResolvedValue({ id: 'i1', issuer: R.issuer, clientId: 'c', secretChiffre: 'v1.x', domaines: ['client.fr'], creationAuto: false, actif: true, poseLe: new Date(0) });
+  m.idp.mockResolvedValue({ id: 'i1', issuer: R.issuer, clientId: 'c', domaines: ['client.fr'], creationAuto: false, actif: true, poseLe: new Date(0) });
 });
 
 describe('GET idp', () => {

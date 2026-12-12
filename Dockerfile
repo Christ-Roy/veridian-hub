@@ -68,9 +68,6 @@ ENV NEXT_SKIP_NATIVE_POSTINSTALL=1
 ARG GIT_SHA=
 ENV HUB_DEPLOYMENT_ID=$GIT_SHA
 RUN pnpm run build
-# Migrateur du coffre (VER-284) compilé en .mjs autonome : il tourne dans une allocation du Hub (`nomad alloc exec`), le seul
-# endroit qui a à la fois pg-saas, VAULT_ENC_KEY et la clé de signature. Copié avec scripts/ plus bas.
-RUN pnpm run build:scripts
 
 # ============================================================================
 # STAGE 3: Runner (Production)

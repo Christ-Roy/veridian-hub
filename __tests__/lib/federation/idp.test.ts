@@ -3,6 +3,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { adresseAcceptee, Alias, certificatLu, idpEssai, idpPret, issuerAccepte, poserIdp, ReglageIdp, ReglageSaml, reglerIdpLibre, SessionJours, vueIdp } from '@/lib/federation/idp';
 
+import { definirSecretsHub } from '@/lib/coffre/secrets';
+
+import { secretsMemoire } from '../coffre/secrets-memoire';
 import { ouvrirSaml } from '../../../e2e/systeme-sso/lib/saml-jetable';
 
 const TEST = { organisation_de_test: { expire_le: new Date(Date.now() + 3_600_000).toISOString() } };
@@ -24,6 +27,7 @@ let delies: string[] = [];
 let obligatoire: string | null = null;
 beforeEach(() => {
   vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
+  definirSecretsHub(secretsMemoire().secrets);
   tenants = [{ id: 'T', slug: 'client', status: 'active', metadata: {} }, { id: 'E', slug: 'epreuve', status: 'active', metadata: TEST }];
   idps = [];
 });

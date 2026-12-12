@@ -165,7 +165,7 @@ describe('GET callback', () => {
     m.role.mockResolvedValue('owner');
     const r = await revenir({ cookie: 'essai' });
     expect([lieu(r), m.idpMaj.mock.calls[0][0].where, m.audit.mock.calls[0][1].action]).toEqual(['/dashboard/organisation?avis=essai_reussi', { id: 'i1' }, 'federation.idp_essaye']);
-    expect(m.pret.mock.calls[0][3], 'même inactif').toBe(true);
+    expect(m.pret.mock.calls[0][2], 'même inactif').toBe(true);
     expect([m.resoudre, m.relier, m.ticket, m.signIn].map((f) => f.mock.calls.length)).toEqual([0, 0, 0, 0]);
     await revenir();
     expect(m.pret.mock.calls.at(-1)!.length, 'sans essai, un fournisseur inactif reste fermé').toBe(2);

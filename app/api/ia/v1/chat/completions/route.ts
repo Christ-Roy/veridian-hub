@@ -11,7 +11,6 @@ import { cleEnClair, estActive, moteurActif, sessionDerivee } from '@/lib/ia/bra
 import { lireEvenements } from '@/lib/ia/chat-abonnement';
 import { contexteDeLApp, historiqueUtile, outilsDeLApp, resultatsDeLApp } from '@/lib/ia/outils-app';
 import type { Fournisseur } from '@/lib/ia/branchements';
-import { CoffreIndisponible } from '@/lib/ia/coffre';
 import { hubPublicUrl } from '@/lib/organisations/base';
 import { espaceDe, parJour, parMinute } from '@/lib/ia/contexte';
 import {
@@ -29,6 +28,7 @@ import {
 import { modeleAccepteParAbonnement, resoudreModele } from '@/lib/ia/modeles';
 import { prisma } from '@/lib/prisma';
 import { empreinteSession } from '@/lib/ia/empreinte-session';
+import { coffreIndisponible } from '@/lib/coffre/bascule';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -134,7 +134,7 @@ export async function POST(req: Request) {
     try {
       return { branche: await cleEnClair(prisma, qui.hubUserId) };
     } catch (err) {
-      if (err instanceof CoffreIndisponible) return { erreur: erreurOpenAI(503, 'coffre_indisponible', 'Service momentanément indisponible.') };
+      if (coffreIndisponible(err)) return { erreur: erreurOpenAI(503, 'coffre_indisponible', 'Service momentanément indisponible.') };
       throw err;
     }
   };

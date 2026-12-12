@@ -12,13 +12,14 @@ import { atelierOuvertPourTenant } from '@/lib/ia/atelier';
 import { cleEnClair, estActive, estAppFenetre, moteurActif, ouvrirSession } from '@/lib/ia/branchements';
 import { tourAbonnement } from '@/lib/ia/chat-abonnement';
 import { modelesChat } from '@/lib/ia/modeles-chat';
-import { CoffreIndisponible, masquer } from '@/lib/ia/coffre';
+import { masquer } from '@/lib/ia/coffre';
 import { contexteUtilisateur, espaceDe, parJour, parMinute } from '@/lib/ia/contexte';
 import { ecrireFil } from '@/lib/ia/fils';
 import { refusSiCroisee } from '@/lib/ia/requete';
 import { approbationPour, CONSIGNES, modelePour, outilsDeLaPorte, secretApprobation, TOURS_MAX } from '@/lib/ia/moteur';
 import { prisma } from '@/lib/prisma';
 import { empreinteSession } from '@/lib/ia/empreinte-session';
+import { coffreIndisponible } from '@/lib/coffre/bascule';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest) {
   try {
     branche = await cleEnClair(prisma, c.hubUserId);
   } catch (err) {
-    if (err instanceof CoffreIndisponible) return NextResponse.json({ error: 'coffre_indisponible' }, { status: 503 });
+    if (coffreIndisponible(err)) return NextResponse.json({ error: 'coffre_indisponible' }, { status: 503 });
     throw err;
   }
   if (!branche) return NextResponse.json({ error: 'pas_de_branchement' }, { status: 409 });

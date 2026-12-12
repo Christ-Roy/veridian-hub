@@ -6,11 +6,12 @@ vi.mock('@/lib/connecteurs/oauth', () => ({ renouveler: (...a: unknown[]) => m.r
 vi.mock('@/lib/admin/audit-log', () => ({ writeAuditLog: async (_d: unknown, l: unknown) => { m.audits.push(l); } }));
 vi.mock('@/lib/mcp/cache', () => ({ oublierUtilisateur: (...a: unknown[]) => m.oublier(...a) }));
 
-import { connexionsDe, couper, couperToutes, garder, jetonDe, reglerEcriture, trancher } from '@/lib/connecteurs/coffre';
+import { connexionsDe, couper, couperToutes, emplacementJetons, garder, jetonDe, reglerEcriture, trancher } from '@/lib/connecteurs/coffre';
 import { connecteur } from '@/lib/connecteurs/registre';
 
 import { definirSecretsHub } from '@/lib/coffre/secrets';
-import { secretsAbsent } from '../coffre/secrets-memoire';
+import { nomVersion } from '@/lib/coffre/versions';
+import { secretsMemoire } from '../coffre/secrets-memoire';
 import { fausseBaseConnexions } from './fausse-base';
 
 const N = connecteur('notion')!;
@@ -23,8 +24,15 @@ const l = () => base.connexionExterne.lignes;
 const poser = (j: object = {}, u = 'h', cle = 'notion') => garder(db, u, cle, J(j), R, { now: NOW });
 const jeton = (o: object = {}, u = 'h') => jetonDe(db, u, N, R, { now: NOW, ...o });
 const revoques = () => m.revoquer.mock.calls.flatMap((c) => c[2] as string[]);
+let mem = secretsMemoire();
+/** Ce que la colonne porte après un renouvellement d'une autre version : la marque, et le jeton au Worker sous cette version. */
+const semer = async (version: string, acces: string, refresh: string | null = null): Promise<string> => {
+  await mem.secrets.ecrire('plateforme', nomVersion(emplacementJetons('h', 'notion'), version), 'jeton-fournisseur', JSON.stringify({ acces, refresh }));
+  return `coffre:${version}`;
+};
 beforeEach(() => {
-  definirSecretsHub(secretsAbsent);
+  mem = secretsMemoire();
+  definirSecretsHub(mem.secrets);
   vi.clearAllMocks();
   vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
   vi.spyOn(console, 'error').mockReturnValue();
@@ -158,9 +166,9 @@ describe('jetonDe', () => {
     expect([l()[0].etat, await jeton()]).toEqual(['active', 'acces-1']);
   });
   it('une autre version renouvelle : on attend son jeton, le même renouvellement n\'est jamais présenté deux fois', async () => {
-    const { chiffrer } = await import('@/lib/ia/coffre');
     l()[0].renouvellementLe = new Date(NOW - 1_000);
-    setTimeout(() => { Object.assign(l()[0], { accesChiffre: chiffrer('acces-9') }); }, 20);
+    const neuve = await semer('v9', 'acces-9');
+    setTimeout(() => { Object.assign(l()[0], { accesChiffre: neuve }); }, 20);
     expect([await jeton({ force: true, attenteMs: 5 }), m.renouveler.mock.calls.length]).toEqual(['acces-9', 0]);
     l()[0].renouvellementLe = new Date(NOW - 1_000);
     await expect(jeton({ force: true, attenteMs: 1 }), 'elle n\'aboutit pas').rejects.toThrow('service_injoignable');
@@ -191,18 +199,18 @@ describe('jetonDe', () => {
       expect([revoques().includes('acces-5'), revoques().includes('neuf-a'), await jeton()]).toEqual([false, true, 'acces-5']);
     });
     it('l\'autre version l\'a renouvelée entre-temps : son jeton à elle, le nôtre révoqué', async () => {
-      const { chiffrer } = await import('@/lib/ia/coffre');
-      pendant(async () => { Object.assign(l()[0], { accesChiffre: chiffrer('acces-9'), refreshChiffre: chiffrer('refresh-9') }); });
+      const neuve = await semer('v9', 'acces-9', 'refresh-9');
+      pendant(async () => { Object.assign(l()[0], { accesChiffre: neuve, refreshChiffre: neuve }); });
       expect([await jeton({ force: true }), revoques()]).toEqual(['acces-9', ['neuf-r', 'neuf-a']]);
     });
     it('un service qui ne tourne pas ses jetons : le renouvellement commun n\'est pas révoqué sous l\'autre', async () => {
-      const { chiffrer } = await import('@/lib/ia/coffre');
-      pendant(async () => { Object.assign(l()[0], { accesChiffre: chiffrer('acces-9') }); }, { refresh: 'refresh-1' });
+      const neuve = await semer('v9', 'acces-9');
+      pendant(async () => { Object.assign(l()[0], { accesChiffre: neuve }); }, { refresh: 'refresh-1' });
       expect([await jeton({ force: true }), revoques()]).toEqual(['acces-9', ['neuf-a']]);
     });
     it('l\'autre version l\'a renouvelée, la nôtre est refusée : pas un débranchement', async () => {
-      const { chiffrer } = await import('@/lib/ia/coffre');
-      m.renouveler.mockImplementation(async () => { l()[0].accesChiffre = chiffrer('acces-9'); throw Object.assign(new Error('x'), { error: 'invalid_grant' }); });
+      const neuve = await semer('v9', 'acces-9');
+      m.renouveler.mockImplementation(async () => { l()[0].accesChiffre = neuve; throw Object.assign(new Error('x'), { error: 'invalid_grant' }); });
       expect([await jeton({ force: true }), l()[0].etat]).toEqual(['acces-9', 'active']);
     });
   });
@@ -217,9 +225,9 @@ describe('couper', () => {
     expect([l().map((x) => x.hubUserId), revoques()]).toEqual([['v'], ['refresh-1', 'acces-1']]);
     expect(await couper(db, 'h', 'notion', R)).toEqual({ coupee: false, revoquee: false });
   });
-  it('coffre illisible : effacée, et jamais dite révoquée', async () => {
+  it('secret absent au Worker : effacée, et jamais dite révoquée', async () => {
     await poser();
-    vi.stubEnv('VAULT_ENC_KEY', 'autre'.repeat(10));
+    mem.valeurs.clear();
     expect([await couper(db, 'h', 'notion', R), l().length, m.revoquer.mock.calls.length]).toEqual([{ coupee: true, revoquee: false }, 0, 0]);
   });
   it('un renouvellement glissé entre la lecture et l\'effacement : ce sont ses jetons qui sont révoqués', async () => {

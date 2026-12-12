@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
   if ((action === 'code' || action === 'statut') && r.ok && j.connecte) {
     await prisma.iaBranchement.upsert({
       where: { hubUserId_fournisseur: { hubUserId: c.hubUserId, fournisseur: FOURNISSEUR_ABONNEMENT } },
-      create: { hubUserId: c.hubUserId, fournisseur: FOURNISSEUR_ABONNEMENT, moteur: MOTEUR_ABONNEMENT, modele: j.abonnement ?? 'abonnement', cleScellee: '', cleEmpreinte: '', cleFin: '' },
+      create: { hubUserId: c.hubUserId, fournisseur: FOURNISSEUR_ABONNEMENT, moteur: MOTEUR_ABONNEMENT, modele: j.abonnement ?? 'abonnement', cleEmpreinte: '', cleFin: '' },
       update: { modele: j.abonnement ?? 'abonnement' },
     });
     if (action === 'code') {

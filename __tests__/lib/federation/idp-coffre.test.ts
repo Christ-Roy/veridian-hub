@@ -1,13 +1,12 @@
 // @vitest-environment node
-// Fournisseur d'organisation porté au coffre (VER-284). La connexion SSO lit le secret à chaque passage : le repli sur la
-// colonne chiffrée doit être sans faille tant que le Worker n'est pas déployé.
+// Fournisseur d'organisation au coffre (VER-284), sans repli (12/12) : le secret OIDC vit au Worker, sous l'organisation, et nulle part ailleurs.
+// Un Worker absent ou refusant lève : la pose ne s'écrit pas, la connexion ne rend aucun secret de remplacement.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ErreurJeton } from '@/lib/coffre/jeton-coffre';
 import { ErreurCoffre } from '@/lib/coffre/service';
 import type { SecretsHub } from '@/lib/coffre/secrets';
 import { idpEssai, idpPret, nomSecretIdp, oublierSecretIdp, poserIdp, ReglageIdp, ReglageSaml, reglerIdpLibre } from '@/lib/federation/idp';
-import { chiffrer } from '@/lib/ia/coffre';
 
 import { secretsMemoire } from '../coffre/secrets-memoire';
 
@@ -42,7 +41,6 @@ const poser = (secrets: SecretsHub, tenantId = 'T') => poserIdp(db, { tenantId, 
 let mem: ReturnType<typeof secretsMemoire>;
 let journal: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
-  vi.stubEnv('VAULT_ENC_KEY', 'k'.repeat(40));
   tenants = [{ id: 'T', slug: 'client', status: 'active', metadata: {} }];
   idps = [];
   mem = secretsMemoire();
@@ -51,12 +49,12 @@ beforeEach(() => {
 afterEach(() => journal.mockRestore());
 
 describe('Worker présent', () => {
-  it('le secret part sous l\'organisation ; la colonne reste vide ; la connexion le relit', async () => {
+  it('le secret part sous l\'organisation ; aucune colonne de secret ; la connexion le relit', async () => {
     await poser(mem.secrets);
     expect(JSON.stringify(idps)).not.toContain(SECRET);
-    expect(idps[0].secretChiffre).toBe('');
+    expect(idps[0]).not.toHaveProperty('secretChiffre');
     expect(mem.valeurs.get(`T\u0000${nomSecretIdp('T')}`)).toEqual({ genre: 'secret-idp', valeur: SECRET });
-    expect((await idpPret(db, { slug: 'client' }, process.env, false, mem.secrets))?.secret).toBe(SECRET);
+    expect((await idpPret(db, { slug: 'client' }, false, mem.secrets))?.secret).toBe(SECRET);
     expect(journal).not.toHaveBeenCalled();
   });
 
@@ -68,8 +66,8 @@ describe('Worker présent', () => {
   it('SAML : aucun secret, le Worker n\'est jamais appelé, la connexion passe même Worker en panne', async () => {
     const saml = ReglageSaml.parse({ protocole: 'saml', issuer: 'idp-saml', sso_url: 'https://idp.client.test/sso', certificat: 'x'.repeat(120) });
     // Pas de vrai certificat ici : on ne teste que la lecture, la ligne est posée à la main.
-    idps.push({ id: 'i1', tenantId: 'T', issuer: saml.issuer, clientId: '', secretChiffre: chiffrer(''), domaines: [], creationAuto: false, actif: true, protocole: 'saml', samlSsoUrl: saml.sso_url, samlCertificat: null });
-    expect(await idpPret(db, { slug: 'client' }, process.env, false, refuse)).toBeNull(); // certificat illisible : refus d'avant, sans appel au Worker
+    idps.push({ id: 'i1', tenantId: 'T', issuer: saml.issuer, clientId: '', domaines: [], creationAuto: false, actif: true, protocole: 'saml', samlSsoUrl: saml.sso_url, samlCertificat: null });
+    expect(await idpPret(db, { slug: 'client' }, false, refuse)).toBeNull(); // certificat illisible : refus d'avant, sans appel au Worker
   });
 
   it('retirer le fournisseur efface aussi le secret du Worker', async () => {
@@ -80,49 +78,38 @@ describe('Worker présent', () => {
   });
 });
 
-describe('repli de lecture pendant la bascule', () => {
-  it('sans secret au Worker, la colonne chiffrée sert, avec [coffre][legacy] sans le secret', async () => {
-    await poser(absent);
-    expect((await idpPret(db, { slug: 'client' }, process.env, false, mem.secrets))?.secret).toBe(SECRET);
-    expect(String(journal.mock.calls.at(-1)?.[0])).toContain('[coffre][legacy]');
-    expect(String(journal.mock.calls.at(-1)?.[0])).not.toContain(SECRET);
+describe('Worker absent ou refusant : rien n\'est posé ni rendu ailleurs', () => {
+  it('la pose lève coffre_indisponible et n\'écrit aucune ligne', async () => {
+    await expect(poser(absent)).rejects.toThrow('coffre_indisponible');
+    expect(idps).toHaveLength(0);
   });
 
-  it('le Worker est prioritaire sur la colonne', async () => {
-    await poser(absent);
-    await mem.secrets.ecrire('T', nomSecretIdp('T'), 'secret-idp', 'secret-neuf-du-worker');
-    expect((await idpPret(db, { slug: 'client' }, process.env, false, mem.secrets))?.secret).toBe('secret-neuf-du-worker');
-  });
-});
-
-describe('Worker absent : la connexion des organisations est inchangée', () => {
-  it('la pose écrit la colonne chiffrée, jamais en clair, avec [coffre][legacy]', async () => {
-    await poser(absent);
-    expect(JSON.stringify(idps)).not.toContain(SECRET);
-    expect(idps[0].secretChiffre).not.toBe('');
-    expect(String(journal.mock.calls[0][0])).toContain('[coffre][legacy]');
+  it('une organisation sans secret au Worker ne rend aucun fournisseur : pas de colonne à lire', async () => {
+    await poser(mem.secrets);
+    mem.valeurs.clear();
+    expect(await idpPret(db, { slug: 'client' }, false, mem.secrets)).toBeNull();
   });
 
-  it('idpPret et idpEssai rendent le secret depuis la colonne', async () => {
-    await poser(absent);
-    expect((await idpPret(db, { id: idps[0].id }, process.env, false, absent))?.secret).toBe(SECRET);
+  it('idpPret et idpEssai lèvent coffre_indisponible, sans repli', async () => {
+    await poser(mem.secrets);
+    await expect(idpPret(db, { id: idps[0].id }, false, absent)).rejects.toThrow('coffre_indisponible');
     idps[0].libreService = true;
-    expect((await idpEssai(db, 'T', absent))?.secret).toBe(SECRET);
+    await expect(idpEssai(db, 'T', absent)).rejects.toThrow('coffre_indisponible');
   });
 
-  it('sans clé de signature du Hub (cle_absente), même repli', async () => {
-    await poser(sansJwk);
-    expect((await idpPret(db, { slug: 'client' }, process.env, false, sansJwk))?.secret).toBe(SECRET);
+  it('sans clé de signature du Hub (cle_absente) : même refus', async () => {
+    await expect(poser(sansJwk)).rejects.toThrow('cle_absente');
+    expect(idps).toHaveLength(0);
   });
 
-  it('oublier un secret Worker absent ne lève pas ; un refus remonte', async () => {
-    await expect(oublierSecretIdp('T', absent)).resolves.toBeUndefined();
+  it('oublier le secret : Worker absent lève (la ligne reste, le retrait se refait) ; un refus remonte', async () => {
+    await expect(oublierSecretIdp('T', absent)).rejects.toThrow('coffre_indisponible');
     await expect(oublierSecretIdp('T', refuse)).rejects.toThrow('jeton_refuse');
   });
 
-  it('un refus du Worker n\'est pas masqué par le repli (pose, lecture)', async () => {
-    await poser(absent);
+  it('un refus du Worker n\'est pas masqué (pose, lecture)', async () => {
+    await poser(mem.secrets);
     await expect(poser(refuse)).rejects.toThrow('jeton_refuse');
-    await expect(idpPret(db, { slug: 'client' }, process.env, false, refuse)).rejects.toThrow('jeton_refuse');
+    await expect(idpPret(db, { slug: 'client' }, false, refuse)).rejects.toThrow('jeton_refuse');
   });
 });

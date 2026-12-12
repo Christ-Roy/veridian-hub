@@ -3,7 +3,7 @@
  * clé chiffrée, jamais rendue ni journalisée, et une clé refusée par son fournisseur n'est pas rangée.
  */
 import { NextRequest } from 'next/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ upsert: vi.fn(), findUnique: vi.fn(), audit: vi.fn(), verifier: vi.fn() }));
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => null) }));
@@ -17,7 +17,10 @@ vi.mock('@/lib/prisma', () => ({
 }));
 
 import { POST } from '@/app/api/admin/ia/branchement/route';
-import { dechiffrer } from '@/lib/ia/coffre';
+import { definirSecretsHub } from '@/lib/coffre/secrets';
+import { nomCleIa } from '@/lib/ia/branchements';
+
+import { secretsMemoire } from '../../lib/coffre/secrets-memoire';
 
 const CLE = 'sk-ant-api03-' + 'x'.repeat(40) + 'FIN9';
 const SECRET = 'a'.repeat(40);
@@ -29,9 +32,13 @@ const req = (corps: unknown, secret: string | null = SECRET) =>
   });
 
 const espion = vi.spyOn(console, 'error').mockImplementation(() => {});
+let mem = secretsMemoire();
+afterAll(() => definirSecretsHub(null));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mem = secretsMemoire();
+  definirSecretsHub(mem.secrets);
   process.env.ADMIN_SECRET = SECRET;
   process.env.VAULT_ENC_KEY = 'k'.repeat(48);
   m.findUnique.mockResolvedValue({ email: 'r@veridian.site', supabaseUserId: 'hub-robert', emailVerified: new Date() });
@@ -53,10 +60,11 @@ describe('POST /api/admin/ia/branchement', () => {
     expect(r.status).toBe(200);
     expect(texte).not.toContain(CLE);
     expect(JSON.parse(texte).branchement.cleFin).toBe('FIN9');
-    const { create } = m.upsert.mock.calls[0][0] as { create: { hubUserId: string; cleScellee: string } };
+    const { create } = m.upsert.mock.calls[0][0] as { create: { hubUserId: string } };
     expect(create.hubUserId).toBe('hub-robert');
-    expect(create.cleScellee).not.toContain(CLE);
-    expect(dechiffrer(create.cleScellee)).toBe(CLE);
+    expect(create).not.toHaveProperty('cleScellee');
+    expect(JSON.stringify(create)).not.toContain(CLE);
+    expect(mem.valeurs.get(`plateforme\u0000${nomCleIa('hub-robert', 'anthropic')}`)).toEqual({ genre: 'cle-ia', valeur: CLE });
     expect(JSON.stringify(m.audit.mock.calls)).not.toContain(CLE);
     expect(JSON.stringify(espion.mock.calls)).not.toContain(CLE);
   });

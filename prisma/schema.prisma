@@ -668,7 +668,6 @@ model TenantIdp {
   tenantId      String   @unique @map("tenant_id")
   issuer        String
   clientId      String   @map("client_id")
-  secretChiffre String   @map("secret_chiffre")
   domaines      String[]
   creationAuto  Boolean  @default(false) @map("creation_auto")
   actif         Boolean  @default(true)
@@ -1342,7 +1341,6 @@ model IaBranchement {
   moteur       String   @default("cle-api")
   fournisseur  String
   modele       String
-  cleScellee   String   @map("cle_scellee")
   cleEmpreinte String   @map("cle_empreinte")
   cleFin       String   @map("cle_fin")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1460,7 +1458,6 @@ model EvenementAbonnement {
   tenantId      String   @map("tenant_id")
   source        String
   cleExterne    String   @map("cle_externe")
-  secretChiffre String   @map("secret_chiffre")
   creeLe        DateTime @default(now()) @map("cree_le")
 
   @@unique([source, cleExterne])

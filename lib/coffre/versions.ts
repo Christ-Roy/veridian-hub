@@ -1,17 +1,17 @@
 /**
  * Secret « versionné » au Worker (VER-284). Pour les colonnes que le code compare avant d'écrire (`WHERE acces_chiffre = <lu>`) : la
- * colonne ne porte plus le secret mais une MARQUE `coffre:<version>`, et le secret vit au Worker sous `<base>-<version>`. Chaque
- * écriture crée une version neuve ; la comparaison de colonne reste donc le seul arbitre d'une course (le perdant n'écrase rien, il
- * retire sa propre version). Le Worker absent (`coffre_indisponible`) : la colonne garde le secret chiffré comme avant (`[coffre][legacy]`).
- * Aucune valeur n'est journalisée.
+ * colonne ne porte qu'une MARQUE `coffre:<version>`, et le secret vit au Worker sous `<base>-<version>`. Chaque écriture crée une
+ * version neuve ; la comparaison de colonne reste donc le seul arbitre d'une course (le perdant n'écrase rien, il retire sa propre
+ * version). Depuis le retrait du repli (12/12) : aucune valeur n'est écrite dans une colonne, et un Worker absent (`coffre_indisponible`)
+ * remonte tel quel. Aucune valeur n'est journalisée.
  */
 import { createHash, randomBytes } from 'node:crypto';
 
-import { coffreIndisponible, lireAvecRepli } from './bascule';
+import { coffreIndisponible } from './bascule';
 import type { SecretsHub } from './secrets';
 
 export const MARQUE = 'coffre:';
-/** Version posée par le migrateur : déterministe, pour qu'une seconde passe retrouve ce qu'elle a écrit. */
+/** Version posée par le migrateur (12/12) : déterministe, pour qu'une lecture retrouve la version migrée. */
 export const VERSION_MIGREE = 'm0';
 
 export type Emplacement = { table: string; organisation: string; base: string; genre: string };
@@ -25,38 +25,23 @@ const versionDe = (colonne: string): string => colonne.slice(MARQUE.length);
 export const nomVersion = (e: Pick<Emplacement, 'base'>, version: string): string => `${e.base}-${version}`;
 
 /**
- * Pose une valeur (un objet, rangé en JSON au Worker). Rend la marque d'une version neuve, ou `null` si le Worker est absent
- * (`coffre_indisponible`) : l'appelant écrit alors ses colonnes chiffrées comme avant. Toute autre erreur remonte.
+ * Pose une valeur (un objet, rangé en JSON au Worker) et rend la marque de la version neuve. Un Worker absent ou muet lève
+ * `coffre_indisponible` : rien n'est écrit ailleurs.
  */
-export async function sceller(secrets: SecretsHub, e: Emplacement, valeur: object): Promise<string | null> {
+export async function sceller(secrets: SecretsHub, e: Emplacement, valeur: object): Promise<string> {
   const version = randomBytes(9).toString('hex');
-  try {
-    await secrets.ecrire(e.organisation, nomVersion(e, version), e.genre, JSON.stringify(valeur));
-    return marque(version);
-  } catch (err) {
-    if (!coffreIndisponible(err)) throw err;
-    console.warn(JSON.stringify({ tag: '[coffre][legacy]', table: e.table, msg: 'Worker indisponible : écrit dans la colonne chiffrée' }));
-    return null;
-  }
+  await secrets.ecrire(e.organisation, nomVersion(e, version), e.genre, JSON.stringify(valeur));
+  return marque(version);
 }
 
 /**
- * Lit ce que la colonne désigne. Une marque : le Worker seul (rien d'autre n'a la valeur ; son absence ou un refus remonte).
- * Sinon : le Worker (version migrée), puis `legacy` (les colonnes chiffrées), avec repli journalisé.
+ * Lit ce que la colonne désigne. Vide : rien (null). Une marque : le Worker, sans repli ; son absence ou un refus remonte.
+ * Une valeur qui n'est pas une marque est une colonne d'avant le 12/12 non migrée : elle lève, jamais un faux « rien ».
  */
-export async function ouvrir<T extends object>(secrets: SecretsHub, e: Emplacement, colonne: string | null | undefined, legacy: () => T | null): Promise<T | null> {
-  if (estMarque(colonne)) {
-    const v = await secrets.lire(e.organisation, nomVersion(e, versionDe(colonne)));
-    return v === null ? null : (JSON.parse(v) as T);
-  }
-  const v = await lireAvecRepli({
-    table: e.table,
-    worker: () => secrets.lire(e.organisation, nomVersion(e, VERSION_MIGREE)),
-    legacy: () => {
-      const l = legacy();
-      return l === null ? null : JSON.stringify(l);
-    },
-  });
+export async function ouvrir<T extends object>(secrets: SecretsHub, e: Emplacement, colonne: string | null | undefined): Promise<T | null> {
+  if (!colonne) return null;
+  if (!estMarque(colonne)) throw new Error(`${e.table} : colonne non migrée au coffre`);
+  const v = await secrets.lire(e.organisation, nomVersion(e, versionDe(colonne)));
   return v === null ? null : (JSON.parse(v) as T);
 }
 
@@ -65,7 +50,8 @@ export async function oublier(secrets: SecretsHub, e: Emplacement, colonne: stri
   if (!estMarque(colonne) || !secrets.supprimer) return;
   try {
     await secrets.supprimer(e.organisation, nomVersion(e, versionDe(colonne)));
-  } catch {
-    console.warn(JSON.stringify({ tag: '[coffre][orphelin]', table: e.table, msg: 'version non retirée du Worker' }));
+  } catch (err) {
+    if (coffreIndisponible(err)) console.warn(JSON.stringify({ tag: '[coffre][orphelin]', table: e.table, msg: 'version non retirée du Worker (indisponible)' }));
+    else console.warn(JSON.stringify({ tag: '[coffre][orphelin]', table: e.table, msg: 'version non retirée du Worker' }));
   }
 }

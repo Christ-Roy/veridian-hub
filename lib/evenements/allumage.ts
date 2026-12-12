@@ -30,7 +30,7 @@ export async function suivreAbonnement(db: Db, d: { tenantId: string; paire: str
     if (!d.actif) return 'fait';
     const r = Reponse.safeParse(await res.json().catch(() => null));
     if (!r.success || !r.data.secret) return 'echec';
-    await poserAbonnement(db, { tenantId: d.tenantId, source: 'notifuse', cleExterne: r.data.workspace_id, secret: r.data.secret }, env);
+    await poserAbonnement(db, { tenantId: d.tenantId, source: 'notifuse', cleExterne: r.data.workspace_id, secret: r.data.secret });
     return 'fait';
   } catch {
     return 'echec';

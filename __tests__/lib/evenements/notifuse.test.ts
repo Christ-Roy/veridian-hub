@@ -26,7 +26,7 @@ beforeEach(async () => {
   await db.tenant.create({ data: { id: 'T', userId: 'u', status: 'active', deletedAt: null, metadata: null } });
   await db.mcpApp.create({ data: { appKey: 'twenty', mcpUrl: 'https://crm.test/mcp', enabled: true } });
   await db.integrationPaire.create({ data: { tenantId: 'T', paire: 'notifuse>crm', etat: 'allumee', consentiLe: new Date(), portees: empreintePortees(paire('notifuse>crm')!) } });
-  await poserAbonnement(db as never, { tenantId: 'T', source: 'notifuse', cleExterne: 'ws1', secret: SECRET }, env);
+  await poserAbonnement(db as never, { tenantId: 'T', source: 'notifuse', cleExterne: 'ws1', secret: SECRET });
 });
 
 const evt = (id = 'liv-1', data: Record<string, unknown> = {}) => ({ id, type: 'message.received', workspace_id: 'ws1', timestamp: '2026-11-24T16:49:52Z', data: { message_id: `m-${id}`, rfc_message_id: `${id}@x.test`, kind: 'reply_human', match_type: 'message_id', direction: 'in', email: 'c@x.test', subject: 'Re: confidentiel', thread_id: 't_1', event_timestamp: '2026-11-24T16:49:50Z', ...data } });

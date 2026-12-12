@@ -113,12 +113,12 @@ pg-saas). Ops le relève avec la requête indiquée, avant toute migration.
 
 | Table, colonne | Module qui chiffre | Nature | Migré par | Statut |
 |---|---|---|---|---|
-| `ia_branchements.cle_scellee` | `lib/ia/branchements.ts` | clé d'IA d'une PERSONNE (pas d'organisation) | `scripts/coffre-migrer/ia_branchements.ts` ; Worker sous `plateforme`, nom `ia-<sha256(hubUserId, fournisseur)>`, genre `cle-ia` ; empreinte et fin restent en base | **porté (11/12), repli sur la colonne tant que le Worker n'est pas câblé** |
-| `tenant_idp.secret_chiffre` | `lib/federation/idp.ts` | secret client OIDC du fournisseur d'identité d'une organisation (SAML : aucun secret) | `scripts/coffre-migrer/tenant_idp.ts` ; Worker sous l'organisation, nom `idp-<sha256(tenantId)>`, genre `secret-idp` | **porté (11/12), repli sur la colonne tant que le Worker n'est pas câblé** |
-| `connecteur_clients.secret_chiffre`, `gestion_chiffre` | `lib/connecteurs/oauth.ts` | notre client OAuth chez un service, et notre jeton de gestion | **porté** (code + migrateur `scripts/coffre-migrer/connecteur_clients.ts`) : organisation `plateforme`, genre `client-connecteur`, noms `cc-<empreinte>-secret|gestion-<version>` | porté, repli `[coffre][legacy]`, migration non lancée |
-| `connexion_externe.acces_chiffre`, `refresh_chiffre`, `attente_chiffre` | `lib/connecteurs/coffre.ts` | jetons personnels Gmail, Microsoft, Infomaniak | **porté** (migrateur `connexion_externe.ts`) : organisation `plateforme` (une connexion est à une personne, sans espace), genre `jeton-fournisseur`, noms `cx-<empreinte>-jetons|attente-<version>` | porté, repli `[coffre][legacy]`, migration non lancée |
-| `fournisseur_connexions.acces_chiffre`, `refresh_chiffre` | `lib/fournisseurs/connexion.ts` | jetons du tenant chez Microsoft, Google, Infomaniak | **porté** (migrateur `fournisseur_connexions.ts`) : organisation = `tenantId`, genre `jeton-fournisseur`, nom `fx-<empreinte>-<version>` | porté, repli `[coffre][legacy]`, migration non lancée |
-| `evenement_abonnement.secret_chiffre` | `lib/evenements/abonnement.ts` | secret Standard Webhooks d'une source d'événements | `scripts/coffre-migrer/evenement_abonnement.ts` | **porté, dormant** (repli tant que le Worker n'est pas câblé) |
+| `ia_branchements.cle_scellee` | `lib/ia/branchements.ts` | clé d'IA d'une PERSONNE (pas d'organisation) | Worker sous `plateforme`, nom `ia-<sha256(hubUserId, fournisseur)>`, genre `cle-ia` ; empreinte et fin restent en base | **sans repli (12/12), colonne retirée** (migration `20261212030000_coffre_sans_repli`) |
+| `tenant_idps.secret_chiffre` | `lib/federation/idp.ts` | secret client OIDC du fournisseur d'identité d'une organisation (SAML : aucun secret) | Worker sous l'organisation, nom `idp-<sha256(tenantId)>`, genre `secret-idp` | **sans repli (12/12), colonne retirée** (migration `20261212030000_coffre_sans_repli`) |
+| `connecteur_clients.secret_chiffre`, `gestion_chiffre` | `lib/connecteurs/oauth.ts` | notre client OAuth chez un service, et notre jeton de gestion | Worker, organisation `plateforme`, genre `client-connecteur`, noms `cc-<empreinte>-secret|gestion-<version>` ; **colonne = marque de version** | **sans repli (12/12)** ; colonne conservée (marque, voir « Colonnes-marques ») |
+| `connexions_externes.acces_chiffre`, `refresh_chiffre`, `attente_chiffre` | `lib/connecteurs/coffre.ts` | jetons personnels Gmail, Microsoft, Infomaniak | Worker, organisation `plateforme`, genre `jeton-fournisseur`, noms `cx-<empreinte>-jetons|attente-<version>` ; **colonnes = marques de version** | **sans repli (12/12)** ; colonnes conservées (marques, voir « Colonnes-marques ») |
+| `fournisseur_connexions.acces_chiffre`, `refresh_chiffre` | `lib/fournisseurs/connexion.ts` | jetons du tenant chez Microsoft, Google, Infomaniak | Worker, organisation = `tenantId`, genre `jeton-fournisseur`, nom `fx-<empreinte>-<version>` ; **colonnes = marques de version** | **sans repli (12/12)** ; colonnes conservées (marques, voir « Colonnes-marques ») |
+| `evenement_abonnements.secret_chiffre` | `lib/evenements/abonnement.ts` | secret Standard Webhooks d'une source d'événements | Worker sous l'organisation, nom `abo-<sha256>`, genre `abonnement-evenement` | **sans repli (12/12), colonne retirée** (migration `20261212030000_coffre_sans_repli`) |
 | `oidc_clients.secret_chiffre` | `lib/oidc/secrets-clients.ts` | secrets des clients OIDC du Hub (nos apps) | **reste au Hub** (décision du 12/12, ci-dessous) | hors coffre |
 | Cookies : flux OIDC, SAML, connecteurs, premier accès | `lib/federation/{oidc,saml,premiere}.ts`, `lib/connecteurs/oauth.ts` | état de flux de quelques minutes, **dans des cookies**, pas en base | aucune migration : ils ne sont pas dans le dump | à re-clé avant le retrait de `VAULT_ENC_KEY` |
 
@@ -159,6 +159,25 @@ Une fois la migration des données prouvée en prod :
 2. vider les anciennes colonnes, puis les supprimer par migration Prisma (corps du commit : « Existing tenants: »).
 Sans cela, le dump pg-saas garde des secrets déchiffrables. La preuve le vérifie explicitement : `COLONNES_LEGACY` de
 `scripts/preuve-coffre-dump.mjs` doit compter **0 valeur non nulle** (une colonne supprimée du dump compte pour 0).
+
+### Décision du 12/12 (agent de portage) : le repli est retiré du code
+
+- Lecture : le Worker seul. Écriture : le Worker seul. Un Worker absent ou muet lève `coffre_indisponible` (routes IA : 503) ; plus jamais
+  d'écriture dans une colonne chiffrée. `lireAvecRepli`, `[coffre][legacy]` et les appels `chiffrer` des modules portés sont retirés.
+  Les cookies de flux (OIDC, SAML, connecteurs, premier accès) gardent `lib/ia/coffre.ts` : ce sont eux que la re-clé vise.
+- Migration `20261212030000_coffre_sans_repli` : retire `ia_branchements.cle_scellee`, `tenant_idps.secret_chiffre`,
+  `evenement_abonnements.secret_chiffre`. Tables réelles : `tenant_idps`, `connexions_externes` (le schéma les mappe ainsi).
+- Le migrateur `scripts/coffre-migrer.ts` (et `scripts/coffre-migrer/`, son build `build:scripts`, sa ligne Dockerfile, ses tests)
+  est retiré : la migration des données est faite (12/12), il n'a plus de colonne à lire pour les trois tables retirées.
+
+### Colonnes-marques : ce qui reste, et pourquoi elles ne sont pas retirées
+
+`connexions_externes` (`acces_chiffre`, `refresh_chiffre`, `attente_chiffre`), `fournisseur_connexions` (`acces_chiffre`, `refresh_chiffre`)
+et `connecteur_clients` (`secret_chiffre`, `gestion_chiffre`) ne portent plus qu'une MARQUE `coffre:<version>`. Cette marque est la seule
+clé qui dit au Worker quelle version lire, et elle sert de jeton de comparaison (`WHERE acces_chiffre = <lu>`). Chaque renouvellement pose une
+version neuve : la marque d'une connexion en service ne vaut donc plus `coffre:m0` depuis le premier renouvellement. **La retirer sans une
+autre clé de version casserait toutes les connexions en service** (aucune ligne ne saurait plus quelle version lire). Ces colonnes restent
+jusqu'à une décision : une colonne `coffre_version` (copie des marques, puis retrait) ou une version déterministe avec compteur.
 
 ## Ce qui reste (et pourquoi la clé n'est pas encore retirée)
 
