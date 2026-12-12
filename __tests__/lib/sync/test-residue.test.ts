@@ -51,4 +51,14 @@ describe('restes de test', () => {
     expect(r.total).toBe(0);
     expect(JSON.stringify(residueCounts(r))).not.toContain('@');
   });
+
+  // Robert, 12/12 : 1 210 organisations de batterie supprimées en douceur, invisibles de reconcile.
+  it('les organisations de la batterie, supprimées comprises, comptent dans les restes', async () => {
+    const count = vi.fn(async () => 3);
+    const p = { user: { findMany: vi.fn(async () => []) }, tenant: { count } } as never;
+    const r = await measureTestResidue(p, audit([]), 0);
+    expect(r.organisationsTest).toBe(3);
+    expect(r.total).toBe(3);
+    expect(count).toHaveBeenCalledWith({ where: { name: { startsWith: 'TEST SYSTEME SSO', mode: 'insensitive' } } });
+  });
 });
