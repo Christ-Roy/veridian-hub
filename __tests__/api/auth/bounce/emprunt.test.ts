@@ -83,13 +83,14 @@ describe('rebond pendant un emprunt', () => {
       expect(res.headers.get('location')).toBe('https://crm.app.veridian.site/verify?t=1');
       expect(corps()).toMatchObject({ emprunt: { id: 'e-1', par: ADMIN } });
     });
-    it('témoin : de sa propre session, le client va droit à l\'app (elle fait prompt=none), sans aucun appel signé', async () => {
+    it('témoin : de sa propre session, le client va droit à l\'entrée OIDC du CRM (/welcome, prompt=none), sans aucun appel signé ; l\'espace est assuré avant', async () => {
       process.env.APPS_OIDC = 'crm';
       m.auth.mockResolvedValue({ user: { id: 'u-client', authAt: debut() } });
       const res = await go();
       delete process.env.APPS_OIDC;
-      expect(res.headers.get('location')).toBe('https://crm.app.veridian.site/');
+      expect(res.headers.get('location')).toBe('https://crm.app.veridian.site/welcome');
       expect(m.fetch).not.toHaveBeenCalled();
+      expect(m.crm).toHaveBeenCalled();
     });
   });
 });

@@ -38,6 +38,7 @@ const AUTORISEES = [
   /^(loginUrl|stop|url)$/, // URL construites sur le Hub, vérifiées ci-dessous
   /^parsed\.url$/, // cible filtrée
   /^magicLinkUrl$/, // lien de l'app, hôte revérifié
+  /^entreeOidcApp$/, // entrée OIDC d'une app à espace, lue dans l'environnement du Hub (lib/apps/lien-app.ts), jamais dans la requête
 ];
 
 describe('outil : cibles() voit les redirections', () => {

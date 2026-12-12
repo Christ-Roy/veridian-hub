@@ -173,24 +173,29 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   ) {
     // App à espace (CRM, Academy, Builder) : l'espace est assuré ici, comme à la première ouverture du rebond, puis l'app est ouverte
     // à son entrée OIDC. Jamais pour un salarié (pas d'espace à lui) ; un échec n'empêche pas d'entrer, l'app dit « aucun espace ».
-    let cible = parsed.url;
+    let entreeOidcApp: string | null = null;
     if ((APPS_A_ESPACE as readonly string[]).includes(parsed.app)) {
       // Seulement si l'espace n'est pas déjà noté au Hub : ouvrir l'app ne coûte alors aucun appel de plus.
-      const note = await prisma.tenant.findFirst({ where: { userId: userUuid(user), deletedAt: null }, orderBy: { createdAt: 'asc' }, select: { metadata: true } }).catch(() => null);
+      const note = await Promise.resolve()
+        .then(() => prisma.tenant.findFirst({ where: { userId: userUuid(user), deletedAt: null }, orderBy: { createdAt: 'asc' }, select: { metadata: true } }))
+        .catch(() => null);
       if (!(note && idEspaceMeta(note.metadata, parsed.app as SyncApp)) && !(await membreSeul(prisma, userUuid(user)).catch(() => true))) {
         const qui = { hubUserId: userUuid(user), email: user.email, name: user.name };
-        await (parsed.app === 'crm'
-          ? ensureCrmWorkspace(prisma, qui, { actorEmail: 'premiere-ouverture' })
-          : parsed.app === 'builder'
-            ? ensureAppWorkspace(ESPACE_APPS.builder, prisma, qui, { actorEmail: 'premiere-ouverture' })
-            : ensureAcademyWorkspace(prisma, qui, { actorEmail: 'premiere-ouverture' })
-        ).catch((err: unknown) => console.error(JSON.stringify({ tag: '[bounce][oidc][espace]', level: 'error', app: parsed.app, error: err instanceof Error ? err.message.slice(0, 160) : 'erreur' })));
+        try {
+          await (parsed.app === 'crm'
+            ? ensureCrmWorkspace(prisma, qui, { actorEmail: 'premiere-ouverture' })
+            : parsed.app === 'builder'
+              ? ensureAppWorkspace(ESPACE_APPS.builder, prisma, qui, { actorEmail: 'premiere-ouverture' })
+              : ensureAcademyWorkspace(prisma, qui, { actorEmail: 'premiere-ouverture' }));
+        } catch (err) {
+          console.error(JSON.stringify({ tag: '[bounce][oidc][espace]', level: 'error', app: parsed.app, error: err instanceof Error ? err.message.slice(0, 160) : 'erreur' }));
+        }
       }
       // La racine demandée : l'entrée OIDC de l'app (CRM : /welcome). Un lien profond reste tel quel.
-      if (new URL(parsed.url).pathname === '/') cible = entreeOidc(parsed.app) ?? parsed.url;
+      if (new URL(parsed.url).pathname === '/') entreeOidcApp = entreeOidc(parsed.app);
     }
     journaliserReussite({ app: parsed.app, code: 'oidc', hubUserId: userUuid(user) });
-    return wipeCookies(NextResponse.redirect(cible));
+    return wipeCookies(entreeOidcApp ? NextResponse.redirect(entreeOidcApp) : NextResponse.redirect(parsed.url));
   }
 
   // Consomme le cookie AVANT l'appel downstream pour garantir l'idempotence

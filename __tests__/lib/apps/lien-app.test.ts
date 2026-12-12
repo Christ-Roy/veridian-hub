@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { lienApp } from '@/lib/apps/lien-app';
+import { entreeOidc, lienApp } from '@/lib/apps/lien-app';
 
 const env = { CRM_API_URL: 'https://crm.test/', NOTIFUSE_API_URL: 'https://mail.test', NEXT_PUBLIC_PROSPECTION_URL: 'https://atlas.test' } as never;
 it.each([
@@ -21,7 +21,10 @@ it('APPS_OIDC vide ou absent : le rebond partout', () => {
   expect(lienApp('notifuse', { ...(env as object), APPS_OIDC: '' } as never)).toBe(`/login?next=${encodeURIComponent('https://mail.test/console/')}`);
 });
 
-it('APPS_OIDC : Academy s\'ouvre à sa racine, qui relance prompt=none', () => {
-  const e = { ...(env as object), ACADEMY_API_URL: 'https://academy.test/', APPS_OIDC: 'academy' } as never;
-  expect(lienApp('academy', e)).toBe('https://academy.test/');
+it('APPS_OIDC : une app à espace (Academy, CRM) passe par le Hub, qui assure l\'espace puis ouvre son entrée OIDC (12/12)', () => {
+  const e = { ...(env as object), ACADEMY_API_URL: 'https://academy.test/', CRM_API_URL: 'https://crm.test', APPS_OIDC: 'academy,crm' } as never;
+  expect(lienApp('academy', e)).toBe('/login?next=https%3A%2F%2Facademy.test%2F');
+  expect(lienApp('crm', e)).toBe('/login?next=https%3A%2F%2Fcrm.test%2F');
+  expect(entreeOidc('academy', e)).toBe('https://academy.test/');
+  expect(entreeOidc('crm', e)).toBe('https://crm.test/welcome');
 });
