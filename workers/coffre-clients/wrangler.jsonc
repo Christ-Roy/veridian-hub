@@ -5,6 +5,9 @@
   "name": "coffre-clients",
   "main": "src/index.ts",
   "compatibility_date": "2025-09-02",
+  // Domaine à nous (parente, 12/12) ; workers.dev gardé le temps de la bascule, puis coupé.
+  "routes": [{ "pattern": "coffre.veridian.site", "custom_domain": true }],
+  "workers_dev": true,
   "d1_databases": [
     {
       "binding": "DB",

@@ -68,6 +68,9 @@ ENV NEXT_SKIP_NATIVE_POSTINSTALL=1
 ARG GIT_SHA=
 ENV HUB_DEPLOYMENT_ID=$GIT_SHA
 RUN pnpm run build
+# Migrateur du coffre (VER-284) compilé en .mjs autonome : il tourne dans une allocation du Hub (`nomad alloc exec`), le seul
+# endroit qui a à la fois pg-saas, VAULT_ENC_KEY et la clé de signature. Copié avec scripts/ plus bas.
+RUN pnpm run build:scripts
 
 # ============================================================================
 # STAGE 3: Runner (Production)
@@ -134,6 +137,8 @@ RUN /opt/atelier/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64-musl/clau
 # Mode programme de la porte MCP (programme/, docs/CONTRAT-MCP.md) : la PRISON où tourne le code d'un client. node, ses
 # bibliothèques, QuickJS, rien d'autre : ni shell, ni /proc, ni fichier inscriptible. Le superviseur y entre par le chroot
 # de coreutils sous un uid réservé (celui de busybox ne change pas d'utilisateur). Versions : celles de package.json.
+# pg_dump (client PostgreSQL 17, comme pg-saas) : la preuve du coffre (scripts/preuve-coffre-dump.sh) prend son dump DANS l'allocation.
+RUN apk add --no-cache postgresql17-client
 RUN apk add --no-cache coreutils && \
     mkdir -p /opt/programme/prison/app && \
     ln -s "$(readlink -f "$(command -v chroot)")" /opt/programme/chroot && \

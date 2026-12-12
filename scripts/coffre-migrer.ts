@@ -65,4 +65,13 @@ async function principal(argv: string[]): Promise<number> {
   return code;
 }
 
-principal(process.argv.slice(2)).then((code) => process.exit(code));
+// Une erreur imprévue (base injoignable, Worker absent…) n'est pas « des échecs comptés » : c'est NON ABOUTI (2), et le message
+// ne porte que le nom de l'erreur et son code, jamais une valeur ni une URL avec mot de passe.
+principal(process.argv.slice(2)).then(
+  (code) => process.exit(code),
+  (err: unknown) => {
+    const e = err as { name?: string; code?: string };
+    console.error(JSON.stringify({ etat: 'non_abouti', raison: 'erreur', erreur: e?.name ?? 'inconnue', code: e?.code ?? null }));
+    process.exit(2);
+  },
+);
