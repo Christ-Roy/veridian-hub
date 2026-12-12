@@ -15,6 +15,7 @@ vi.mock('@/lib/admin/authenticate', () => ({ authenticateAdmin: async (...a: unk
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     tenant: {
+      count: vi.fn(async () => 1231),
       findMany: vi.fn(async () => [
         {
           id: 't1',
@@ -70,5 +71,19 @@ describe('GET /api/admin/list-tenants', () => {
     const { GET } = await import('@/app/api/admin/list-tenants/route');
     const res = await GET({} as any);
     expect(res.status).toBe(403);
+  });
+
+  // Robert, 12/12 : la liste rendait aussi les organisations supprimées (1 231 sur 1 269).
+  it('par défaut, seulement les organisations vivantes ; ?avec_supprimees=1 les ajoute ; le nombre de supprimées est rendu', async () => {
+    const { prisma } = await import('@/lib/prisma');
+    const findMany = prisma.tenant.findMany as unknown as ReturnType<typeof vi.fn>;
+    const { GET } = await import('@/app/api/admin/list-tenants/route');
+    findMany.mockClear();
+    const body = await (await GET({ nextUrl: new URL('https://app.veridian.site/api/admin/list-tenants') } as any)).json();
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { deletedAt: null, NOT: { status: 'deleted' } } }));
+    expect(body.supprimees).toBe(1231);
+    findMany.mockClear();
+    await GET({ nextUrl: new URL('https://app.veridian.site/api/admin/list-tenants?avec_supprimees=1') } as any);
+    expect(findMany.mock.calls[0][0]).not.toHaveProperty('where');
   });
 });

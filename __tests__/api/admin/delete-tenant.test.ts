@@ -25,6 +25,7 @@ const auditCreateMock = vi.fn(async () => ({}));
 const userStore = new Map<string, any>();
 const tenantStore = new Map<string, any>();
 
+const tenantDeleteManyMock = vi.hoisted(() => vi.fn(async ({ where }: any) => ({ count: where.id.in.length })));
 const tenantUpdateManyMock = vi.fn(async ({ where, data }: any) => {
   const ids: string[] = where.id?.in ?? [];
   let count = 0;
@@ -59,6 +60,7 @@ vi.mock('@/lib/prisma', () => ({
         );
       }),
       updateMany: tenantUpdateManyMock,
+      deleteMany: tenantDeleteManyMock,
     },
     subscription: {
       deleteMany: vi.fn(async () => ({ count: 0 })),
@@ -213,5 +215,24 @@ describe('DELETE /api/admin/delete-tenant', () => {
     expect((deprovisionMock.mock.calls.at(-1) as any)[0].tenants.map((t: any) => t.id)).toEqual(['t-neuf']);
     expect(tenantStore.get('t-vieux').deletedAt).toEqual(ancien);
     expect((auditCreateMock.mock.calls.at(-1) as any)[0].data.payload.motif).toBe('décision Robert 07/11');
+  });
+
+  // Robert, 12/12 : 1 210 organisations de batterie supprimées en douceur s'étaient accumulées au Hub.
+  it('compte de TEST (e2e-…) : l\'organisation est effacée, pas marquée supprimée ; un compte réel garde la suppression douce', async () => {
+    userStore.set('e2e-sso-x@veridian.site', { id: 'auth-9', supabaseUserId: 'uuid-9' });
+    tenantStore.set('t9', { id: 't9', userId: 'uuid-9', notifuseWorkspaceSlug: null });
+    tenantDeleteManyMock.mockClear();
+    tenantUpdateManyMock.mockClear();
+    const { DELETE } = await import('@/app/api/admin/delete-tenant/route');
+    const body = await (await DELETE(makeReq({ email: 'e2e-sso-x@veridian.site', confirm: true }))).json();
+    expect(tenantDeleteManyMock).toHaveBeenCalledWith({ where: { id: { in: ['t9'] } } });
+    expect(tenantUpdateManyMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(body.actions)).toContain('Purged 1 test tenant');
+    userStore.set('reel@client.fr', { id: 'auth-8', supabaseUserId: 'uuid-8' });
+    tenantStore.set('t8', { id: 't8', userId: 'uuid-8', notifuseWorkspaceSlug: null });
+    tenantDeleteManyMock.mockClear();
+    await DELETE(makeReq({ email: 'reel@client.fr', confirm: true }));
+    expect(tenantDeleteManyMock).not.toHaveBeenCalled();
+    expect(tenantUpdateManyMock).toHaveBeenCalled();
   });
 });
