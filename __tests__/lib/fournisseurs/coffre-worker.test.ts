@@ -59,6 +59,8 @@ beforeEach(() => {
   journal = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(() => journal.mockRestore());
+/** Les avertissements, sauf la ligne attendue de la bascule des cookies de flux (lue sur l'ancienne clé). */
+const sansFlux = () => journal.mock.calls.filter((c) => c[0] !== '[cookie-flux][ancienne-cle]');
 
 async function brancher(db: ReturnType<typeof fauxDb>, secrets: SecretsHub) {
   const u = new URL(demarrer({ f: MS, tenantId: TENANT, app: 'twenty', usages: ['mail'], retour: RETOUR, base: BASE }, { env: ENV, now: NOW }));
@@ -83,7 +85,7 @@ describe('Worker présent', () => {
     expect(cle.startsWith(`${TENANT}\u0000fx-`)).toBe(true);
     expect(v.genre).toBe('jeton-fournisseur');
     expect(JSON.parse(v.valeur)).toEqual({ acces: 'acces-neuf', refresh: 'refresh-neuf' });
-    expect(journal).not.toHaveBeenCalled();
+    expect(sansFlux()).toEqual([]);
   });
 
   it('un jeton d\'accès en cache est rendu depuis le Worker, sans renouveler', async () => {
@@ -124,14 +126,14 @@ describe('sans repli (12/12) : la colonne ne sert plus de secret', () => {
   it('une colonne qui n\'est pas une marque (scellé d\'avant) lève : jamais lue, jamais un faux « rien »', async () => {
     const l = ligne({ refreshChiffre: 'v2.scelle-d-avant', accesChiffre: null });
     await expect(jetonsDe(mem.secrets, l)).rejects.toThrow('non migrée');
-    expect(journal).not.toHaveBeenCalled();
+    expect(sansFlux()).toEqual([]);
   });
 
   it('la marque m0 (version migrée) désigne la version au Worker, rien d\'autre', async () => {
     await mem.secrets.ecrire(TENANT, nomVersion(emplacementConnexion(TENANT, 'microsoft'), VERSION_MIGREE), 'jeton-fournisseur', JSON.stringify({ acces: null, refresh: 'du-worker' }));
     const l = ligne({ refreshChiffre: 'coffre:m0', accesChiffre: null });
     expect((await jetonsDe(mem.secrets, l))?.refresh).toBe('du-worker');
-    expect(journal).not.toHaveBeenCalled();
+    expect(sansFlux()).toEqual([]);
   });
 });
 

@@ -19,42 +19,56 @@ export const estGenre = (v: unknown): v is Genre => typeof v === 'string' && (GE
 export const contexteGenre = (g: Genre): string => `veridian-hub/coffre/${g}/v2`;
 
 export class CoffreIndisponible extends Error {
-  constructor() {
-    super('coffre_indisponible : VAULT_ENC_KEY absente');
+  constructor(message = 'coffre_indisponible : VAULT_ENC_KEY absente') {
+    super(message);
     this.name = 'CoffreIndisponible';
   }
 }
 
+/** Une clé maîtresse de 32 caractères au moins, ou refus net. */
+function valider(m: string | undefined, nom: string): string {
+  const v = m?.trim();
+  if (!v || v.length < 32) throw new CoffreIndisponible(`coffre_indisponible : ${nom} absente ou trop courte`);
+  return v;
+}
+
+/** La clé de l'ancien coffre (`VAULT_ENC_KEY`). Retirée du job : tout ce qui la lit refuse net. */
 function maitre(env: NodeJS.ProcessEnv): string {
-  const m = env.VAULT_ENC_KEY?.trim();
-  if (!m || m.length < 32) throw new CoffreIndisponible();
-  return m;
+  return valider(env.VAULT_ENC_KEY, 'VAULT_ENC_KEY');
 }
 
-/** Clé dérivée pour un contexte donné (chiffrement) ou son HMAC (empreinte). */
-function cleDerivee(contexte: string, env: NodeJS.ProcessEnv, usage: 'chiffre' | 'empreinte' = 'chiffre'): Buffer {
-  return Buffer.from(hkdfSync('sha256', maitre(env), Buffer.alloc(0), usage === 'chiffre' ? contexte : `${contexte}/empreinte`, 32));
+/** Clé dérivée pour un contexte donné (chiffrement) ou son HMAC (empreinte), à partir d'une clé maîtresse explicite. */
+function cleDerivee(master: string, contexte: string, usage: 'chiffre' | 'empreinte' = 'chiffre'): Buffer {
+  return Buffer.from(hkdfSync('sha256', master, Buffer.alloc(0), usage === 'chiffre' ? contexte : `${contexte}/empreinte`, 32));
 }
 
-/** `<version>.<iv>.<etiquette>.<chiffre>`, chaque partie en base64url. */
-export function sceller(clair: string, contexte: string, version: string, env: NodeJS.ProcessEnv = process.env): string {
+/** `<version>.<iv>.<etiquette>.<chiffre>`, chaque partie en base64url, scellé par la clé maîtresse donnée. */
+export function scellerAvec(master: string, clair: string, contexte: string, version: string): string {
   const iv = randomBytes(12);
-  const c = createCipheriv('aes-256-gcm', cleDerivee(contexte, env), iv);
+  const c = createCipheriv('aes-256-gcm', cleDerivee(master, contexte), iv);
   const chiffre = Buffer.concat([c.update(clair, 'utf8'), c.final()]);
   return [version, iv.toString('base64url'), c.getAuthTag().toString('base64url'), chiffre.toString('base64url')].join('.');
 }
 
-export function ouvrir(scelle: string, contexte: string, version: string, env: NodeJS.ProcessEnv = process.env): string {
+export function ouvrirAvec(master: string, scelle: string, contexte: string, version: string): string {
   const [v, iv, etiquette, chiffre] = scelle.split('.');
   if (v !== version || !iv || !etiquette || chiffre === undefined) throw new Error('coffre : format inconnu');
-  const d = createDecipheriv('aes-256-gcm', cleDerivee(contexte, env), Buffer.from(iv, 'base64url'));
+  const d = createDecipheriv('aes-256-gcm', cleDerivee(master, contexte), Buffer.from(iv, 'base64url'));
   d.setAuthTag(Buffer.from(etiquette, 'base64url'));
   return Buffer.concat([d.update(Buffer.from(chiffre, 'base64url')), d.final()]).toString('utf8');
 }
 
+export function sceller(clair: string, contexte: string, version: string, env: NodeJS.ProcessEnv = process.env): string {
+  return scellerAvec(maitre(env), clair, contexte, version);
+}
+
+export function ouvrir(scelle: string, contexte: string, version: string, env: NodeJS.ProcessEnv = process.env): string {
+  return ouvrirAvec(maitre(env), scelle, contexte, version);
+}
+
 /** Empreinte keyed : reconnaît une valeur sans la garder en clair. */
 export function empreinte(clair: string, contexte: string, env: NodeJS.ProcessEnv = process.env): string {
-  return createHmac('sha256', cleDerivee(contexte, env, 'empreinte')).update(clair, 'utf8').digest('hex');
+  return createHmac('sha256', cleDerivee(maitre(env), contexte, 'empreinte')).update(clair, 'utf8').digest('hex');
 }
 
 /** Ce qui peut s'afficher d'une valeur : ses 4 derniers caractères. */

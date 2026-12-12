@@ -187,12 +187,60 @@ Ordre proposé, chaque étape mesurée avant la suivante :
 
 1. VER-283 fusionné (jeton de compte de service, échange RFC 8693).
 2. Porter `connexion_externe` et `fournisseur_connexions` (CASA), puis `tenant_idp`, `ia_branchements`, `connecteur_clients`, `evenement_abonnement`.
-3. Re-clé des cookies de flux sur une clé dédiée (pas `VAULT_ENC_KEY`).
+3. Re-clé des cookies de flux sur une clé dédiée (pas `VAULT_ENC_KEY`). Code prêt (`FLUX_COOKIE_KEY`, section « Bascule des cookies de flux ») ; la bascule reste à faire par ops.
 4. Migration des données (`scripts/coffre-migrer.ts`, étendue à chaque table), puis preuve à zéro.
 5. Retrait du repli dans le code, puis migration Prisma séparée, « à appliquer après la migration des données » : vidage et suppression des colonnes chiffrées (la table `coffre_secrets` du premier dessin n'a jamais été déployée : retirée de la branche le 11/12).
 6. Retrait de `VAULT_ENC_KEY` du job Nomad (ops).
 
 L'étape 5 n'est pas écrite : elle serait fausse aujourd'hui.
+
+## Bascule des cookies de flux (`FLUX_COOKIE_KEY`)
+
+Les scellés de flux (cookies de fédération OIDC et SAML, première entrée, connecteurs, fournisseurs d'identité) sont dans
+`lib/ia/coffre.ts`. Ils ne sont jamais en base. Le préfixe du scellé dit quelle clé l'a posé, sans essai aveugle :
+
+| Préfixe | Clé | Usage |
+|---|---|---|
+| `f1.` | `FLUX_COOKIE_KEY` (≥ 32 caractères) | scellé dès qu'elle est posée |
+| `v1.` | `VAULT_ENC_KEY` (ancienne) | lu seulement tant que `VAULT_ENC_KEY` est posée ; journal `[cookie-flux][ancienne-cle]` à chaque ouverture |
+
+Sans `FLUX_COOKIE_KEY` : scellé `v1.` comme avant. Posée mais trop courte : refus net, jamais de repli sur l'ancienne.
+Un scellé `v1.` sans `VAULT_ENC_KEY` est refusé (`CoffreIndisponible`, attrapé par chaque appelant : refus, pas d'erreur non gérée).
+Tests : `__tests__/lib/ia/coffre.test.ts` (bascule vers FLUX_COOKIE_KEY).
+
+**Durée de vie maximale d'un cookie de flux, mesurée dans le code (au 12/12) :**
+
+| Cookie | `maxAge` | Fichier:ligne |
+|---|---|---|
+| `veridian-premiere-entree` (première entrée, scellé `premiere`) | **900 s (15 min)** | `lib/federation/conclure.ts:106` (`PREMIERE_S` = `15 * 60`, `lib/federation/premiere.ts:25`) |
+| `veridian-federation` (OIDC, adresses) | 600 s | `lib/federation/depart.ts:18`, `app/api/account/adresses/route.ts:74` (`TRANSACTION_S`) |
+| `veridian-federation-saml` | 600 s | `lib/federation/depart.ts:15` (`TRANSACTION_S`) |
+| `veridian-federation-saml-suite` | 60 s | `app/api/auth/federation/saml/route.ts:38` (`SUITE_S`) |
+| `veridian-connecteur` | 600 s | `app/api/connecteurs/route.ts:62` (`TRANSACTION_CONNECTEUR_S`) |
+
+Le `state` du fournisseur d'identité (`lib/fournisseurs/connexion.ts`, `TRANSACTION_S`) ne vit pas dans un cookie : il voyage
+dans l'URL d'autorisation, valable 600 s par son `exp`. Aucun cookie de flux ne dépasse **900 s**.
+
+**Délai avant de retirer `VAULT_ENC_KEY` : 900 s après la fin du redémarrage roulant** (le dernier scellé `v1.` émis par
+une instance encore sur l'ancien code), donc 20 min de marge conseillées.
+
+### Procédure (ops, avec Robert)
+
+1. Poser `FLUX_COOKIE_KEY` dans `nomad/jobs/hub` (`openssl rand -hex 32`, rangée au coffre opérateur, jamais dans le dépôt).
+   Le job la rend seulement si elle est posée (`{{ with .FLUX_COOKIE_KEY }}`). Staging d'abord si on veut une répétition.
+2. Redémarrage roulant : `scripts/redemarrer-roulant.sh` (ou `nomad-v run hub` par la CI).
+3. Cas 76 AVANT : `SSO_COOKIE_ETAPE=avant bash scripts/test-systeme-sso.sh 76-` (démarre le parcours, garde l'état dans `.run/cookie-flux.json`).
+   Le cookie de flux est scellé `f1.` si la bascule est faite, `v1.` sinon : le résultat l'écrit.
+4. Cas 76 APRÈS : `SSO_COOKIE_ETAPE=apres bash scripts/test-systeme-sso.sh 76-` (le parcours doit aboutir : `federation=reliee`).
+   Un cookie `v1.` démarré avant la bascule doit donc encore s'ouvrir ; le journal `[cookie-flux][ancienne-cle]` le montre.
+5. Attendre 900 s après la fin du redémarrage roulant, puis vérifier **zéro** `[cookie-flux][ancienne-cle]` sur cette durée :
+   `obs search '[cookie-flux][ancienne-cle]'` (Loki). Une seule occurrence = un cookie encore à l'ancienne clé : attendre et recompter.
+6. Retirer `VAULT_ENC_KEY` du job Nomad (ops), puis la lecture `v1.` (branche `VERSION` de `lib/ia/coffre.ts`, la double lecture)
+   dans une PR de code à part, avec la preuve à zéro de l'étape 5 en tête du corps de commit.
+7. Vérifier qu'un cookie `v1.` est refusé net une fois la clé retirée (test de contrat, déjà couvert par `coffre.test.ts`).
+
+`empreinte()` de `lib/coffre/chiffre.ts` n'a aucun appelant en production (seul son test l'utilise) : rien de persisté ne dépend
+de `VAULT_ENC_KEY` par cette voie. Elle peut partir avec la clé, sans migration.
 
 ## Migration (script)
 

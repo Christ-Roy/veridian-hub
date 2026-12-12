@@ -434,6 +434,8 @@ NOTIFUSE_WEBHOOK_TOKEN={{ .NOTIFUSE_WEBHOOK_TOKEN }}
 {{/* Coffre clients (VER-284, docs/COFFRE.md) : Worker coffre-clients ; absent = modules en repli sur leurs colonnes, écran du coffre fermé. */}}
 {{ with .COFFRE_WORKER_URL }}COFFRE_WORKER_URL={{ .Value }}{{ end }}
 {{ with .COFFRE_ALERTE_SECRET }}COFFRE_ALERTE_SECRET={{ .Value }}{{ end }}
+{{/* Clé dédiée des cookies de flux (docs/COFFRE.md, bascule hors de VAULT_ENC_KEY) : absente = scellés v1 comme avant. */}}
+{{ with .FLUX_COOKIE_KEY }}FLUX_COOKIE_KEY={{ .Value }}{{ end }}
 {{/* Seconds secrets, acceptés en ENTRÉE seulement pendant un renouvellement (lib/hmac/secrets-entrants.ts, 32 caractères au moins). */}}
 {{ with .NOTIFUSE_HUB_API_SECRET_SECOND }}NOTIFUSE_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
 {{ with .PROSPECTION_HUB_API_SECRET_SECOND }}PROSPECTION_HUB_API_SECRET_SECOND={{ .Value }}{{ end }}
