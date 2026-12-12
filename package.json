@@ -78,7 +78,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-hook-form": "^7.93.0",
-    "react-merge-refs": "^2.1.1",
+    "react-merge-refs": "^3.0.2",
     "recharts": "2.15.4",
     "sharp": "0.35.6",
     "sonner": "^2.0.8",
