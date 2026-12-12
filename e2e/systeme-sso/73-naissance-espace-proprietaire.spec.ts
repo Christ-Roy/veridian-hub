@@ -102,7 +102,7 @@ cas(null, 'naissance d\'un espace : seul le propriétaire le fait naître, un si
         await entrer(browser, hubO, app, 'proprietaire');
         const deO = await espacesDe(app, O, T.id);
         if (!deO.length) {
-          verdicts.push(`${app} : non mesurée (aucun espace de l'organisation après l'entrée du propriétaire : app non activée chez elle ?)`);
+          verdicts.push(`${app} ⚪ aucun espace après l'entrée de O`);
           continue;
         }
         if (!deO.some((e) => PROPRIETAIRE.test(e.role ?? ''))) {
@@ -115,9 +115,10 @@ cas(null, 'naissance d\'un espace : seul le propriétaire le fait naître, un si
         const OEncore = (await espacesDe(app, O, T.id)).some((e) => PROPRIETAIRE.test(e.role ?? ''));
         if (deM.some((e) => PROPRIETAIRE.test(e.role ?? ''))) echecs.push(`${app} : le simple membre est devenu propriétaire`);
         else if (!OEncore) echecs.push(`${app} : le propriétaire a perdu la propriété après l'entrée du membre`);
-        else verdicts.push(`${app} : ${avant ? 'espace né côté Hub avant toute entrée' : 'né par le propriétaire'}, propriétaire = le propriétaire ; membre ${deM.length ? `entré (${deM.map((e) => e.role).join(',')})` : 'hors de l\'espace'}, jamais propriétaire`);
+        // Court : le détail d'un cas est coupé à 600 caractères, six apps doivent y tenir.
+        else verdicts.push(`${app} ✓ ${avant ? 'né au Hub' : 'né par O'}, O ${deO.map((e) => e.role).join(',')}, M ${deM.length ? deM.map((e) => e.role).join(',') : 'hors'}`);
       } catch (e) {
-        if (e instanceof NonAbouti) verdicts.push(`${app} : non mesurée (${e.message})`);
+        if (e instanceof NonAbouti) verdicts.push(`${app} ⚪ ${e.message.replace(`${app} : `, '')}`);
         else throw e;
       }
     }
@@ -126,6 +127,6 @@ cas(null, 'naissance d\'un espace : seul le propriétaire le fait naître, un si
     await hubM.close().catch(() => undefined);
   }
   if (echecs.length) throw new Error(`${echecs.join(' ; ')}${verdicts.length ? ` (par ailleurs : ${verdicts.join(' ; ')})` : ''}`);
-  if (!verdicts.some((v) => v.includes('jamais propriétaire'))) throw new NonAbouti(`aucune app mesurée : ${verdicts.join(' ; ')}`);
-  return verdicts.join(' ; ');
+  if (!verdicts.some((v) => v.includes(' ✓ '))) throw new NonAbouti(`aucune app mesurée : ${verdicts.join(' ; ')}`);
+  return `M jamais propriétaire ; ${verdicts.join(' ; ')}`;
 }, { timeout: 1_500_000 });

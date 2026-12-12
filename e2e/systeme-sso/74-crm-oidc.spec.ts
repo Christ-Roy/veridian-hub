@@ -57,7 +57,7 @@ async function entrer(ctx: BrowserContext) {
   page.on('request', (r) => r.isNavigationRequest() && vues.push(r.url().split('?')[0]));
   await page.goto(`${C}/`, { waitUntil: 'domcontentloaded', timeout: 45_000 }).catch(() => undefined);
   await page
-    .waitForURL((u) => duCrm(u) && !u.pathname.startsWith('/auth/') && u.pathname !== '/welcome' && u.hostname !== racine, { timeout: 45_000 })
+    .waitForURL((u) => duCrm(u) && !u.pathname.startsWith('/auth/') && u.pathname !== '/welcome' && u.pathname !== '/verify' && u.hostname !== racine, { timeout: 45_000 })
     .catch(() => undefined);
   await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => undefined);
   return { page, vues, parcours: vues.map((u) => new URL(u).host + new URL(u).pathname).join(' → ') };
