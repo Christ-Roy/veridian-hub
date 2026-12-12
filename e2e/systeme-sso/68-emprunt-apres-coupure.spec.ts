@@ -28,8 +28,8 @@ const APPS: Record<string, { url: string; secret: string; hote: string }> = {
   notifuse: { url: APP_URL.notifuse, secret: 'NOTIFUSE_HUB_API_SECRET', hote: new URL(APP_URL.notifuse).host },
   crm: { url: APP_URL.twenty, secret: 'CRM_HUB_API_SECRET_PROD', hote: new URL(APP_URL.twenty).host },
 };
-/** Apps qui ont coupé leur rebond (12/12 : Academy, Prospection). Une app s'y ajoute le jour où elle coupe. */
-const COUPEES = (process.env.SSO_REBOND_COUPE ?? 'academy,prospection').split(',').map((s) => s.trim()).filter(Boolean);
+/** Apps qui ont coupé leur rebond (12/12 : Academy, Prospection, Analytics). Une app s'y ajoute le jour où elle coupe. */
+const COUPEES = (process.env.SSO_REBOND_COUPE ?? 'academy,prospection,analytics').split(',').map((s) => s.trim()).filter(Boolean);
 const sabotage = process.env.SSO_SABOTAGE ?? '';
 const STAGING = /staging/.test(HUB_URL);
 
