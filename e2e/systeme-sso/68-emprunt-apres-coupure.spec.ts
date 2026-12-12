@@ -6,6 +6,7 @@
  * 2. Pour chaque app qui a COUPÉ (liste `SSO_REBOND_COUPE`, sinon celle du 12/12) : une entrée ordinaire, signée par le Hub, reçoit 410 `rebond_coupe`.
  *    Une app se déclare ici quand elle coupe : avant, la partie 1 doit déjà passer chez elle.
  * Épreuve : `SSO_SABOTAGE=emprunt-68` glisse un `emprunt` dans l'entrée ordinaire : l'app émet alors un lien, et la partie 2 doit échouer.
+ * 3. Session d'emprunt bornée à `expire_le` (bas du fichier). Épreuve : `SSO_SABOTAGE=borne-68`, la relecture se fait avant expire_le, doit échouer.
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -119,4 +120,78 @@ for (const app of COUPEES) {
     expect(j.error ?? j.code).toBe('rebond_coupe');
     return 'HTTP 410 rebond_coupe';
   });
+}
+
+/**
+ * 3. Session d'emprunt BORNÉE à `expire_le` (§6bis.8.3) : un emprunt signé par le Hub, qui expire dans 90 s, pour un vrai compte ; la session que
+ *    l'app ouvre porte cette fin (JWT `exp`), sert avant, et ne sert plus 35 s après. Le Hub borne `hub open` à IMPERSONATION_SESSION_TTL_S ;
+ *    l'épreuve raccourcit la borne pour la voir tomber sans attendre. Apps déclarées (`SSO_EMPRUNT_BORNE`) : Mail (d2071c0d4, 12/12).
+ */
+type LectureSession = (p: Page) => Promise<{ jeton: string; appel: () => Promise<number> } | null>;
+const SESSIONS: Record<string, LectureSession> = {
+  notifuse: async (p) => {
+    const brut = await p.evaluate(() => Object.entries(localStorage).find(([k]) => /token/i.test(k))?.[1] ?? null).catch(() => null);
+    if (!brut) return null;
+    const jeton = String(brut).replace(/^"|"$/g, '');
+    return {
+      jeton,
+      appel: async () =>
+        (await fetch(`${APP_URL.notifuse}/api/user.me`, { headers: { authorization: `Bearer ${jeton}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null))?.status ?? 0,
+    };
+  },
+};
+const BORNEES = (process.env.SSO_EMPRUNT_BORNE ?? 'notifuse').split(',').map((s) => s.trim()).filter(Boolean);
+const expDuJwt = (jeton: string) => {
+  try {
+    return Number((JSON.parse(Buffer.from(jeton.split('.')[1], 'base64url').toString()) as { exp?: number }).exp);
+  } catch {
+    return NaN;
+  }
+};
+
+for (const app of BORNEES) {
+  cas(null, `emprunt borné · ${app} : la session ouverte par un emprunt ne survit pas à son expire_le`, async ({ browser }) => {
+    if (STAGING) throw new NonAbouti('prod seulement');
+    const cible = APPS[app];
+    const lire = SESSIONS[app];
+    if (!cible || !lire) throw new Error(`app sans lecteur de session : ${app}`);
+    const C = await creerCompteProuve(browser, `borne${app.slice(0, 3)}`);
+    const T = (await lookup(C.email)).json?.tenants?.[0] as { id: string } | undefined;
+    const fin = new Date(Date.now() + 90_000);
+    const corps = {
+      hub_user_id: C.hubUserId,
+      email: C.email,
+      email_proven: true,
+      next: `${cible.url.replace(/\/+$/, '')}/`,
+      ...(T ? { hub_tenant_id: T.id } : {}),
+      emprunt: { id: `epreuve-68-${Date.now()}`, par: 'epreuve:68', expire_le: fin.toISOString() },
+    };
+    const body = JSON.stringify(corps);
+    const url = `${cible.url.replace(/\/+$/, '')}/api/sso/issue-magic-link`;
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...signatureVersApp(app, secretDe(cible.secret), 'POST', url, body) }, body, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    if (!r) throw new NonAbouti(`${app} injoignable`);
+    const j = (await r.json().catch(() => ({}))) as { magic_link_url?: string; error?: string };
+    if (!j.magic_link_url) throw new NonAbouti(`${app} n'émet pas de lien d'emprunt pour ce compte (HTTP ${r.status} ${j.error ?? ''})`);
+    const x = await browser.newContext();
+    try {
+      const p = await x.newPage();
+      await p.goto(j.magic_link_url, { waitUntil: 'domcontentloaded', timeout: 45_000 }).catch(() => undefined);
+      await p.waitForURL((u) => u.host === cible.hote && !/signin|magic|verify/i.test(u.pathname), { timeout: 45_000 }).catch(() => undefined);
+      await p.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => undefined);
+      await capture(p, `borne-${app}`);
+      const s = await lire(p);
+      if (!s) throw new Error(`aucune session ${app} ouverte par l'emprunt (${p.url().split('?')[0]})`);
+      const ecart = Math.abs(expDuJwt(s.jeton) - Math.floor(fin.getTime() / 1000));
+      if (!(ecart <= 5)) throw new Error(`la session ne porte pas la fin de l'emprunt (exp du JWT à ${Number.isNaN(ecart) ? 'illisible' : `${ecart} s`} de expire_le)`);
+      const avant = await s.appel();
+      if (avant !== 200) throw new NonAbouti(`la session d'emprunt ne sert pas avant expire_le (HTTP ${avant})`);
+      // Épreuve : `SSO_SABOTAGE=borne-68` relit sans attendre, AVANT expire_le : la session sert encore, le cas doit échouer.
+      if (sabotage !== 'borne-68') await new Promise((f) => setTimeout(f, Math.max(0, fin.getTime() - Date.now()) + 35_000));
+      const apres = await s.appel();
+      if (apres !== 401 && apres !== 403) throw new Error(`la session d'emprunt sert encore 35 s après expire_le (HTTP ${apres})`);
+      return `exp du JWT = expire_le (${ecart} s) ; HTTP ${avant} avant, ${apres} 35 s après`;
+    } finally {
+      await x.close().catch(() => undefined);
+    }
+  }, { timeout: 300_000 });
 }
