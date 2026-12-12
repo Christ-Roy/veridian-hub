@@ -96,7 +96,8 @@ cas('prospection', 'B. « Se déconnecter » dans Prospection : plus de session 
 }, { timeout: 180_000 });
 
 cas('prospection', 'C. « Se déconnecter partout » au Hub : le cookie de Prospection, gardé à part, ne vaut plus rien', async ({ browser }) => {
-  const A = await compte(browser, 'A');
+  // Compte à part : depuis le 12/12, la déconnexion de B révoque la session de A CÔTÉ SERVEUR, et toute copie de son cookie avec.
+  const A = await creerCompteProuve(browser, 'oidcc');
   const hub = await contexteDe(browser, A);
   const ctx = await hubSeul(browser, hub);
   const pHote = new URL(P).hostname;
