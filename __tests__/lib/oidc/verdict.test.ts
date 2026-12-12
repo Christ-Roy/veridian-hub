@@ -140,15 +140,18 @@ describe('verdict de session (POST /api/oidc/interne/session)', () => {
     expect(v).toMatchObject({ connecte: true, email_verified: false });
   });
 
-  it('ROLE_PORTE fermé (option b, 30/11) : l\'organisation dont il est PROPRIÉTAIRE entre, celles où il n\'est que membre jamais', async () => {
+  it('ROLE_PORTE fermé (parente, 12/12) : toutes ses organisations sont listées ; le rôle n\'est porté que pour le PROPRIÉTAIRE', async () => {
     const v = await verdictDeSession(db(base()), session(), {} as NodeJS.ProcessEnv);
+    // t-oblig (admin) reste hors de orgs : la connexion obligatoire la ferme sans preuve de son fournisseur.
     expect(v.connecte && v.orgs.map((o) => [o.id, o.role])).toEqual([['t-sien', 'owner']]);
   });
-  it('ROLE_PORTE fermé : un simple membre d\'une organisation ne l\'obtient pas, même ajouté comme membre de la sienne', async () => {
+  it('ROLE_PORTE fermé : un simple membre voit l\'organisation dans orgs (l\'appartenance), SANS rôle (la porte du rôle reste fermée)', async () => {
     const autre = { id: 't-autre', name: 'Autre', slug: 'autre', userId: 'quelqu-un', status: 'active', deletedAt: null, createdAt: new Date(4), metadata: null };
     const e = base({ tenants: [...base().tenants, autre], membres: [...base().membres, { tenantId: 't-autre', userId: MOI, role: 'member', deletedAt: null, roleLe: null, joinedAt: new Date(6) }] });
     const v = await verdictDeSession(db(e), session(), {} as NodeJS.ProcessEnv);
-    expect(v.connecte && v.orgs.map((o) => o.id)).not.toContain('t-autre');
+    const autreVue = v.connecte ? v.orgs.find((o) => o.id === 't-autre') : undefined;
+    expect(autreVue).toEqual({ id: 't-autre', nom: 'Autre' });
+    expect(autreVue && 'role' in autreVue).toBe(false);
   });
   it('propriétaire d\'une organisation suspendue ou supprimée : jamais dans le jeton', async () => {
     const e = base({ tenants: [{ ...base().tenants[0], status: 'suspended' }, ...base().tenants.slice(1)] });

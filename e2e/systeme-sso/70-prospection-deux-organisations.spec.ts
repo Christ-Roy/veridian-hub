@@ -17,7 +17,7 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 
 import { APP_URL, HUB_URL } from './lib/cibles';
 import { cas, NonAbouti } from './lib/etat';
-import { admin, adminOk, lookup, marquerTest } from './lib/hub-admin';
+import { admin, adminOk, lookup } from './lib/hub-admin';
 import { contexteDe } from './lib/monde';
 import { creerCompteProuve, type Compte } from './lib/parcours';
 import { RUN_DIR } from './lib/versions';
@@ -70,13 +70,9 @@ function deuxOrganisations(browser: Browser) {
     const O = await creerCompteProuve(browser, 'orgs2o');
     await ouvrirProspection(C);
     const T2 = await ouvrirProspection(O);
-    // Un MEMBRE n'a son organisation dans `veridian_orgs` que si le rôle porté y est ouvert (ROLE_PORTE, fermé sans Robert, VER-245) :
-    // la batterie ouvre ses organisations d'épreuve pour 24 h (`marquerTest`), jamais celles d'un client.
-    await marquerTest(T2);
-    // Les membres partent chez les apps par le document d'organisation (lib/organisations/emission.ts), et seulement vers les modules
-    // cochés d'une organisation RÉGLÉE au Hub : ouvrir l'app ne suffit pas (12/12, rien n'arrivait chez Prospection).
-    const reglage = await admin('PUT', `organisations/${T2}`, { modules: ['prospection'] });
-    if (reglage.status !== 200) throw new NonAbouti(`réglage de l'organisation ${T2} : HTTP ${reglage.status} ${JSON.stringify(reglage.json).slice(0, 160)}`);
+    // Décisions de la parente (12/12) : aucun rôle porté (pas de marquerTest) et organisation NON réglée (aucun PUT) ; un vrai compte
+    // simple membre doit tout de même voir ses deux organisations (veridian_orgs = l'appartenance) et entrer dans la seconde chez
+    // Prospection (les membres suivent toute app activée, réglée ou non). Sur le Hub d'avant : orgs=1, aucune appartenance émise.
     if (sabotage !== 'deux-orgs-sans-membre') {
       const r = await admin('POST', `tenants/${T2}/members`, { email: C.email, role: 'member' });
       if (r.status !== 200 && r.status !== 201 && r.status !== 207) throw new NonAbouti(`membre de la deuxième organisation : HTTP ${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);

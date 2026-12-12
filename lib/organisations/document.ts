@@ -6,7 +6,10 @@ import { createHash } from 'node:crypto';
 
 import type { Organisation, PrismaClient } from '@prisma/client';
 
+import { espaceNote } from '@/lib/apps/presence';
 import { roleOrg, type RoleOrg } from '@/lib/tenants/roles';
+
+import { RESERVEES } from './acces';
 
 export const TYPES = ['individuel', 'organisation'] as const;
 /** Apps qui savent recevoir le document. Rien ne part vers une app tant que l'organisation ne l'a pas cochée (Mail : cocher RENOMME l'espace). */
@@ -42,25 +45,31 @@ async function membresDe(db: Db, t: { id: string; userId: string; createdAt: Dat
 }
 
 /**
- * Le contenu tel qu'il serait émis AUJOURD'HUI, sans rien écrire (le relevé `hub reconcile` le lit ainsi). Null si l'organisation n'est pas
- * réglée au Hub ou n'est plus vivante. `empreinteStockee` : celle de la dernière version posée ; différente = contenu non encore versionné.
+ * Le contenu tel qu'il serait émis AUJOURD'HUI, sans rien écrire (le relevé `hub reconcile` le lit ainsi). Null si l'organisation n'est plus
+ * vivante, ou si elle n'est ni réglée au Hub ni activée dans aucune app. `empreinteStockee` : celle de la dernière version posée ; différente = contenu non encore versionné.
  */
-export async function contenuOrg(db: Db, tenantId: string, base: string): Promise<{ contenu: Omit<DocumentOrg, 'version'>; empreinte: string; version: bigint; empreinteStockee: string | null } | null> {
+export async function contenuOrg(db: Db, tenantId: string, base: string): Promise<{ contenu: Omit<DocumentOrg, 'version'>; empreinte: string; version: bigint; empreinteStockee: string | null; reglee: boolean } | null> {
   const o = await db.organisation.findUnique({ where: { tenantId } });
-  const t = o ? await db.tenant.findFirst({ where: { id: tenantId, deletedAt: null }, select: { id: true, userId: true, name: true, status: true, createdAt: true } }) : null;
-  if (!o || !t || t.status === 'suspended' || t.status === 'deleted') return null;
+  const t = await db.tenant.findFirst({ where: { id: tenantId, deletedAt: null }, select: { id: true, userId: true, name: true, status: true, createdAt: true, notifuseWorkspaceSlug: true, prospectionProvisionedAt: true, metadata: true } });
+  if (!t || t.status === 'suspended' || t.status === 'deleted') return null;
+  // Les membres suivent toute app ACTIVÉE pour l'organisation, réglée ou non (parente, 12/12 : « tout natif, ouvert », Robert 29/11) :
+  // un salarié ajouté par un client qui n'a jamais réglé son organisation entrait sinon dans aucune app. Les apps réservées (CRM,
+  // Academy) restent gouvernées par leur case : décocher les referme (decocher.ts), une activation ne les rouvre pas.
+  const activees = MODULES.filter((m) => !RESERVEES.includes(m) && espaceNote(t, m) !== null);
+  const modules = Array.from(new Set([...(o?.modules ?? []), ...activees])).sort();
+  if (!o && modules.length === 0) return null;
   const contenu = {
     hub_tenant_id: t.id,
-    nom: o.nomAffiche ?? t.name,
-    type: o.type === 'organisation' ? ('organisation' as const) : ('individuel' as const),
+    nom: o?.nomAffiche ?? t.name,
+    type: o?.type === 'organisation' ? ('organisation' as const) : ('individuel' as const),
     // Choisi par le propriétaire, ou null : le nom par défaut d'un compte n'est jamais un choix, une app ne s'en renomme pas (Notifuse, 25/11).
-    marque: { nom_affiche: o.nomAffiche, logo_url: urlLogo(base, o), logo_sombre_url: null, favicon_url: null, couleur_primaire: o.couleurPrimaire, couleur_accent: o.couleurAccent },
-    modules: [...o.modules].sort(),
+    marque: { nom_affiche: o?.nomAffiche ?? null, logo_url: o ? urlLogo(base, o) : null, logo_sombre_url: null, favicon_url: null, couleur_primaire: o?.couleurPrimaire ?? null, couleur_accent: o?.couleurAccent ?? null },
+    modules,
     membres: await membresDe(db, t),
-    reglages: (o.reglages ?? {}) as Record<string, unknown>,
+    reglages: (o?.reglages ?? {}) as Record<string, unknown>,
   };
   const empreinte = createHash('sha256').update(JSON.stringify(contenu)).digest('hex').slice(0, 32);
-  return { contenu, empreinte, version: o.version, empreinteStockee: o.empreinte };
+  return { contenu, empreinte, version: o?.version ?? 0n, empreinteStockee: o?.empreinte ?? null, reglee: Boolean(o) };
 }
 
 /**
@@ -69,6 +78,8 @@ export async function contenuOrg(db: Db, tenantId: string, base: string): Promis
 export async function documentOrg(db: Db, tenantId: string, base: string): Promise<DocumentOrg | null> {
   const c = await contenuOrg(db, tenantId, base);
   if (!c) return null;
+  // Organisation non réglée : rien où ranger la version ; l'horodatage reste monotone, et le document est additif (rejouer est sans effet).
+  if (!c.reglee) return { ...c.contenu, version: Date.now() };
   let version = Number(c.version);
   if (c.empreinte !== c.empreinteStockee) {
     version = Math.max(Date.now(), version + 1);
