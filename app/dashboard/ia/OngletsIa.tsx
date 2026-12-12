@@ -4,18 +4,13 @@
 // changement se fait sans recharger la page (replaceState, les autres paramètres sont gardés). Clavier : flèches, Début, Fin.
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-export type OngletIa = 'mcp' | 'cli' | 'kit';
+import type { OngletIa } from './onglets';
+
 const ONGLETS: { id: OngletIa; libelle: string }[] = [
   { id: 'mcp', libelle: 'Assistant IA (MCP)' },
   { id: 'cli', libelle: 'Terminal (CLI)' },
   { id: 'kit', libelle: 'Kit agent' },
 ];
-
-/** Valeur de `?onglet=` : `cli` ouvre le terminal, `kit` le kit agent, tout le reste (absent, faux) ouvre MCP. */
-export function ongletDepuisUrl(valeur: string | string[] | undefined): OngletIa {
-  const v = Array.isArray(valeur) ? valeur[0] : valeur;
-  return v === 'cli' || v === 'kit' ? v : 'mcp';
-}
 
 export function OngletsIa({ ongletInitial, mcp, cli, kit }: { ongletInitial: OngletIa; mcp: ReactNode; cli: ReactNode; kit: ReactNode }) {
   const [actif, setActif] = useState<OngletIa>(ongletInitial);

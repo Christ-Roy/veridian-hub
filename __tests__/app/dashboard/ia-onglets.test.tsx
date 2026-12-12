@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { OngletsIa, ongletDepuisUrl } from '@/app/dashboard/ia/OngletsIa';
+import { ongletDepuisUrl } from '@/app/dashboard/ia/onglets';
+import { OngletsIa } from '@/app/dashboard/ia/OngletsIa';
 import { PanneauCli } from '@/app/dashboard/ia/PanneauCli';
 import { PanneauMcp } from '@/app/dashboard/ia/PanneauMcp';
 import { COMMANDES_CLI, COMMANDE_INSTALLATION_CLI, CONFIG_CODEX, COMMANDE_CODEX, COMMANDE_CODEX_LOGIN } from '@/app/dashboard/ia/commandes';

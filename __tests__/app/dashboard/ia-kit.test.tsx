@@ -4,7 +4,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { OngletsIa, ongletDepuisUrl } from '@/app/dashboard/ia/OngletsIa';
+import { ongletDepuisUrl } from '@/app/dashboard/ia/onglets';
+import { OngletsIa } from '@/app/dashboard/ia/OngletsIa';
 import { PANNEAU_KIT_PHRASE, PanneauKit } from '@/app/dashboard/ia/PanneauKit';
 
 afterEach(() => cleanup());
