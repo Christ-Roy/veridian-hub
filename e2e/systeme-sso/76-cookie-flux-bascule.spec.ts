@@ -105,9 +105,10 @@ cas(null, 'cookie de flux : un parcours d\'organisation commencé avant la bascu
     const arrivee = new URL(page.url());
     expect(arrivee.search, (await page.locator('body').innerText()).slice(0, 300)).toContain('federation=reliee');
     const session = ((await (await ctx.request.get(`${HUB_URL}/api/auth/session`)).json().catch(() => null)) as { user?: { email?: string; federe?: boolean } } | null)?.user ?? null;
-    expect([session?.email?.toLowerCase(), session?.federe]).toEqual([reprise.membre.toLowerCase(), true]);
+    // Relier garde la session ordinaire du membre : `federe` ne vient qu'en ENTRANT par le fournisseur (cas 41). Mesuré le 12/12.
+    expect(session?.email?.toLowerCase(), 'la session reste celle du membre qui a relié').toBe(reprise.membre.toLowerCase());
     rmSync(FICHIER, { force: true });
-    return `parcours commencé avant la bascule (cookie « ${reprise.prefixe}. ») abouti après : federation=reliee, session fédérée au membre ; vérifier zéro [cookie-flux][ancienne-cle] sur la durée de vie du cookie (docs/COFFRE.md)`;
+    return `parcours commencé avant la bascule (cookie « ${reprise.prefixe}. ») abouti après : federation=reliee, session du membre ; vérifier zéro [cookie-flux][ancienne-cle] sur la durée de vie du cookie (docs/COFFRE.md)`;
   } finally {
     await admin('DELETE', `organisations/${T.id}/idp`).catch(() => undefined);
     await idp.fermer();
