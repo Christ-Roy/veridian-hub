@@ -31,7 +31,7 @@ describe('appsDe et espacesDe', () => {
       tenantApp: { findMany: async () => [] },
       tenantMember: { findMany: async () => (membre ? [{ tenantId: 'T' }] : []) },
       tenant: { findMany: async ({ where }: { where: { OR: { id?: { in: string[] } }[] } }) => where.OR.flatMap((o) => o.id?.in ?? []).map((id) => ({ id })) },
-      organisation: { findMany: async ({ where }: { where: { tenantId: { in: string[] } } }) => where.tenantId.in.map(() => ({ modules: ['crm', 'academy'] })) },
+      organisation: { findMany: async ({ where }: { where: { tenantId: { in: string[] } } }) => where.tenantId.in.map((tenantId) => ({ tenantId, modules: ['crm', 'academy'] })) },
     }) as unknown as Db;
     expect((await appsDe(base(true), 'u', { par: 'personne' })).map((a) => a.appKey)).toEqual(['twenty']);
     expect(await appsDe(base(false), 'u', { par: 'personne' })).toEqual([]);

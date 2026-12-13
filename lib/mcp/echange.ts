@@ -62,7 +62,9 @@ export async function echangerPourApp(db: Db, p: Record<string, string | undefin
     // la personne ouvre cette app, hors celles que la connexion obligatoire ferme pour sa preuve. Pas seulement les organisations
     // prouvées par un fournisseur fédéré : un client sans SSO d'organisation n'en a aucune et serait refusé partout.
     const closes = (await fermees(db as never, qui.hubUserId, qui.preuve)).map((f) => f.tenantId);
-    const ouverte = await appAccessible(db as never, qui.hubUserId, app, 'action', { sauf: closes });
+    // La règle connaît l'app par sa clé du REGISTRE (`twenty`), jamais par l'audience du contrat (`crm`) : avant le 13/12, `veridian
+    // jeton crm` d'une personne était refusé ici.
+    const ouverte = await appAccessible(db as never, qui.hubUserId, reg.appKey, 'action', { sauf: closes });
     if (!ouverte) throw new OauthErreur('invalid_target', 'application non ouverte à ce compte dans ses organisations');
     const t = await db.oauthToken.findUnique({ where: { tokenHash: empreinte(p.subject_token) }, select: { expiresAt: true } });
     ttlS = Math.min(ECHANGE_TTL_S, Math.floor(((t?.expiresAt.getTime() ?? 0) - maintenant) / 1000));

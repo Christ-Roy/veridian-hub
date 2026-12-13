@@ -8,7 +8,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { GatedAppKey } from './index';
 
 /** Clé du module d'organisation → clé de l'app réservée. */
-const OUVERTES_PAR_ORGANISATION: Record<string, GatedAppKey> = { crm: 'twenty' };
+const OUVERTES_PAR_ORGANISATION: Record<string, GatedAppKey> = { crm: 'twenty', analytics: 'analytics' };
 type Db = Pick<PrismaClient, 'tenant' | 'tenantMember' | 'organisation'>;
 
 /** `tenantId` : seulement par CETTE organisation. `sauf` : celles que la preuve de l'appelant n'ouvre pas. Une lecture ratée n'ouvre rien. */

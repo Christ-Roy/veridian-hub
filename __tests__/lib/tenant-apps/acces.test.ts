@@ -8,7 +8,7 @@ import { APPS_RESERVEES, appAccessible, appsAccessibles } from '@/lib/tenant-app
 import { GATED_APP_KEYS, OUVERTES_PAR_DEFAUT } from '@/lib/tenant-apps';
 
 type Ligne = { userId: string; appKey: string; enabled: boolean };
-type T = { id: string; userId: string; status?: string; deletedAt?: Date | null; metadata?: unknown };
+type T = { id: string; userId: string; status?: string; deletedAt?: Date | null; metadata?: unknown; notifuseWorkspaceSlug?: string | null; prospectionProvisionedAt?: Date | null };
 type M = { userId: string; tenantId: string; deletedAt?: Date | null };
 type O = { tenantId: string; modules: string[] };
 
@@ -132,5 +132,56 @@ describe('action', () => {
 
   it('une lecture ratée n\'ouvre rien', async () => {
     expect(await appsAccessibles(base({ panne: true, tenants: [{ id: 't1', userId: U, metadata: espaceCrm }] }), U, ['twenty'], 'action')).toEqual(new Set());
+  });
+});
+
+/**
+ * Toutes les apps des organisations d'une personne (Robert, 13/12 : « les agents ia puisse faire le plus de chose possible », scopé par
+ * personne). Une organisation VIVANTE dont la personne est propriétaire ou membre ouvre une app si elle porte le module OU si son espace
+ * y est noté. Une coupure explicite, une organisation supprimée ou suspendue, une organisation écartée par la preuve : fermé.
+ * Avant ce correctif, Notifuse et Prospection étaient fermées à tout le monde à l'échange (« application non ouverte »).
+ */
+describe('apps de l\'organisation, à l\'usage « action » (13/12)', () => {
+  const org = (modules: string[], t: Partial<T> & Record<string, unknown> = {}) =>
+    base({ tenants: [{ id: 'o1', userId: 'proprio', metadata: {}, ...t } as T], membres: [{ userId: U, tenantId: 'o1' }], orgs: [{ tenantId: 'o1', modules }] });
+
+  it('membre d\'une organisation qui porte le module : Notifuse, Prospection et le CRM ouverts', async () => {
+    const db = org(['notifuse', 'prospection', 'crm']);
+    expect(await appsAccessibles(db, U, ['notifuse', 'prospection', 'twenty'], 'action')).toEqual(new Set(['notifuse', 'prospection', 'twenty']));
+  });
+
+  it('sans module, l\'espace noté ouvre : colonne Notifuse, Prospection provisionnée, note analytics', async () => {
+    const db = org([], { notifuseWorkspaceSlug: 'ws-n', prospectionProvisionedAt: new Date(), metadata: { analytics: { workspace_id: 'a1' } } });
+    expect(await appsAccessibles(db, U, ['notifuse', 'prospection', 'analytics'], 'action')).toEqual(new Set(['notifuse', 'prospection', 'analytics']));
+  });
+
+  it('sa propre organisation avec son espace Notifuse : ouvert', async () => {
+    expect(await appAccessible(base({ tenants: [{ id: 't1', userId: U, notifuseWorkspaceSlug: 'moi' } as T] }), U, 'notifuse', 'action')).toBe(true);
+  });
+
+  it('une personne hors de l\'organisation : fermé', async () => {
+    expect(await appsAccessibles(org(['notifuse', 'prospection', 'crm']), 'etranger', ['notifuse', 'prospection', 'twenty'], 'action')).toEqual(new Set());
+  });
+
+  it('coupure explicite : fermé même si l\'organisation porte le module', async () => {
+    const db = base({
+      lignes: [{ userId: U, appKey: 'notifuse', enabled: false }, { userId: U, appKey: 'twenty', enabled: false }],
+      tenants: [{ id: 'o1', userId: 'proprio', metadata: {} }], membres: [{ userId: U, tenantId: 'o1' }], orgs: [{ tenantId: 'o1', modules: ['notifuse', 'crm'] }],
+    });
+    expect(await appsAccessibles(db, U, ['notifuse', 'twenty'], 'action')).toEqual(new Set());
+  });
+
+  it('organisation supprimée ou suspendue : fermé', async () => {
+    expect(await appAccessible(org(['notifuse'], { deletedAt: new Date() }), U, 'notifuse', 'action')).toBe(false);
+    expect(await appAccessible(org(['notifuse'], { status: 'suspended' }), U, 'notifuse', 'action')).toBe(false);
+  });
+
+  it('organisation écartée par la preuve (`sauf`) ou autre organisation visée (`tenantId`) : fermé', async () => {
+    expect(await appAccessible(org(['notifuse']), U, 'notifuse', 'action', { sauf: ['o1'] })).toBe(false);
+    expect(await appAccessible(org(['notifuse']), U, 'notifuse', 'action', { tenantId: 'autre' })).toBe(false);
+  });
+
+  it('Academy garde sa réserve : le module seul ne l\'ouvre pas (Robert, 22/11)', async () => {
+    expect(await appAccessible(org(['academy']), U, 'academy', 'action')).toBe(false);
   });
 });

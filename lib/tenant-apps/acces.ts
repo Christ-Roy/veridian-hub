@@ -9,6 +9,11 @@
  *   Pourquoi : le 30/11, « ouvert par défaut » lu tel quel aux portes a montré à l'IA les apps d'une organisation suspendue (cas 26) et
  *   délivré un jeton vers une app jamais ouverte (cas 23).
  * - `espace: 'peut_naitre'` : le rebond seul, où la première entrée CRÉE l'espace (bounce/complete). La suspension y est lue à part.
+ * - Toutes les apps du registre, pas seulement les réservées (Robert, 13/12 : « les agents ia puisse faire le plus de chose possible »,
+ *   « scopé par user avec leur droit comme l'API ») : une organisation VIVANTE dont la personne est propriétaire ou membre ouvre une app
+ *   si elle porte son module (`MODULE_DE`) OU si son espace y est noté (`espaceNote`). Avant le 13/12, Notifuse et Prospection n'avaient
+ *   aucune règle « action » : l'échange de jeton les refusait à tout le monde depuis le retrait de l'emprunt.
+ * - Une coupure explicite (`enabled=false`) ferme TOUJOURS, organisation comprise (13/12 : le module d'organisation l'écrasait).
  *
  * Apps réservées par conception (`APPS_RESERVEES`) : fermées sans activation explicite, quel que soit l'usage.
  * Une garde de contrat (`__tests__/contrat/acces-portes.test.ts`) oblige chaque porte à appeler « action ».
@@ -18,7 +23,6 @@ import type { PrismaClient } from '@prisma/client';
 import { idEspaceMeta } from '@/lib/apps/espace-note';
 
 import { GATED_APP_KEYS, OUVERTES_PAR_DEFAUT } from './index';
-import { appsParOrganisation } from './organisation';
 
 /** Fermées sans activation explicite, par conception : le CMS s'éteint (29/11). Toute app réservée ajoutée ici l'est pour tous les usages. */
 export const APPS_RESERVEES: readonly string[] = ['cms'];
@@ -59,16 +63,13 @@ export async function appsAccessibles(db: Db, hubUserId: string, cles: readonly 
     const aVerifier: string[] = [];
     for (const k of cles) {
       const l = ligne.get(k);
+      if (l === false) continue; // coupure explicite : fermée, quoi que porte l'organisation
       if (l === true) ouvertes.add(k);
-      else if (l === undefined && OUVERTES_PAR_ESPACE.includes(k)) aVerifier.push(k);
-      else if (l === undefined && parDefaut(k)) {
-        if (usage === 'affichage' || o.espace === 'peut_naitre') ouvertes.add(k);
-        else aVerifier.push(k);
-      }
-      // l === false : coupure explicite. Réservée sans ligne : fermée.
+      else if (APPS_RESERVEES.includes(k)) continue; // réservée sans ligne : fermée
+      else if (!OUVERTES_PAR_ESPACE.includes(k) && parDefaut(k) && (usage === 'affichage' || o.espace === 'peut_naitre')) ouvertes.add(k);
+      else aVerifier.push(k);
     }
-    if (aVerifier.length) for (const k of Array.from(await avecEspaceVivant(db, hubUserId, aVerifier, o))) ouvertes.add(k);
-    for (const k of Array.from(await appsParOrganisation(db, hubUserId, o.tenantId, [...(o.sauf ?? [])]))) if (cles.includes(k)) ouvertes.add(k);
+    if (aVerifier.length) for (const k of Array.from(await parOrganisations(db, hubUserId, aVerifier, o))) ouvertes.add(k);
     return ouvertes;
   } catch {
     return new Set();
@@ -80,18 +81,38 @@ export async function appAccessible(db: Db, hubUserId: string, cle: string, usag
   return (await appsAccessibles(db, hubUserId, [cle], usage, o)).has(cle);
 }
 
-/** Les apps de `cles` dont une organisation VIVANTE de ce compte (la sienne ou celle dont il est membre) a l'espace noté au Hub. */
-async function avecEspaceVivant(db: Db, hubUserId: string, cles: readonly string[], o: OptionsAcces): Promise<Set<string>> {
+/** Clé du registre → module d'organisation qui l'ouvre (`MODULES`, lib/organisations/document.ts). Academy n'y est pas : sa réserve (22/11). */
+export const MODULE_DE: Record<string, string> = { twenty: 'crm', notifuse: 'notifuse', prospection: 'prospection', analytics: 'analytics' };
+
+type TenantLu = { id: string; metadata: unknown; notifuseWorkspaceSlug?: string | null; prospectionProvisionedAt?: Date | null };
+
+/** L'espace de cette app est-il noté sur ce tenant ? Colonne ou `metadata.<app>`, jamais supposé (pas d'après une colonne de plan). */
+export function espaceNote(t: TenantLu, k: string): boolean {
+  if (k === 'notifuse') return Boolean(t.notifuseWorkspaceSlug) || Boolean(idEspaceMeta(t.metadata, 'notifuse'));
+  if (k === 'prospection') return Boolean(t.prospectionProvisionedAt) || Boolean(idEspaceMeta(t.metadata, 'prospection'));
+  return Boolean(NOTE_ESPACE[k] && idEspaceMeta(t.metadata, NOTE_ESPACE[k]));
+}
+
+/**
+ * Les apps de `cles` qu'une organisation VIVANTE de ce compte (la sienne ou celle dont il est membre, hors `sauf`, seulement `tenantId`
+ * s'il est donné) ouvre : par son module ou par son espace noté. Une lecture ratée remonte (l'appelant n'ouvre rien).
+ */
+async function parOrganisations(db: Db, hubUserId: string, cles: readonly string[], o: OptionsAcces): Promise<Set<string>> {
   const membre = await db.tenantMember.findMany({ where: { userId: hubUserId, deletedAt: null, ...(o.tenantId ? { tenantId: o.tenantId } : {}) }, select: { tenantId: true } });
-  const vivants = await db.tenant.findMany({
-    where: { deletedAt: null, status: { notIn: ['suspended', 'deleted'] }, OR: [{ userId: hubUserId }, { id: { in: membre.map((m) => m.tenantId) } }], ...(o.tenantId ? { id: o.tenantId } : {}) },
-    select: { id: true, metadata: true },
-  });
   const sauf = new Set(o.sauf ?? []);
+  const vivants = ((await db.tenant.findMany({
+    where: { deletedAt: null, status: { notIn: ['suspended', 'deleted'] }, OR: [{ userId: hubUserId }, { id: { in: membre.map((m) => m.tenantId) } }], ...(o.tenantId ? { id: o.tenantId } : {}) },
+    select: { id: true, metadata: true, notifuseWorkspaceSlug: true, prospectionProvisionedAt: true },
+  })) as TenantLu[]).filter((t) => !sauf.has(t.id));
+  if (vivants.length === 0) return new Set();
+  const avecModule = cles.some((k) => MODULE_DE[k]);
+  const orgs = avecModule ? await db.organisation.findMany({ where: { tenantId: { in: vivants.map((t) => t.id) } }, select: { tenantId: true, modules: true } }) : [];
+  const modules = new Map(orgs.map((g) => [g.tenantId, g.modules] as const));
   const res = new Set<string>();
   for (const t of vivants) {
-    if (sauf.has(t.id)) continue;
-    for (const k of cles) if (NOTE_ESPACE[k] && idEspaceMeta(t.metadata, NOTE_ESPACE[k])) res.add(k);
+    for (const k of cles) {
+      if (espaceNote(t, k) || (MODULE_DE[k] && (modules.get(t.id) ?? []).includes(MODULE_DE[k]))) res.add(k);
+    }
   }
   return res;
 }

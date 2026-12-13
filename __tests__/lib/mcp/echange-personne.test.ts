@@ -1,0 +1,75 @@
+// @vitest-environment node
+// Échange RFC 8693 d'une PERSONNE (13/12, bug bloquant : « application non ouverte à ce compte dans ses organisations » pour tout le
+// monde sur Notifuse et Prospection). La VRAIE règle d'accès (lib/tenant-apps/acces.ts) tourne sur une fausse base qui applique les
+// filtres : membre d'une organisation vivante qui porte l'app → jeton à son nom ; hors de l'organisation, coupure, organisation
+// supprimée → refus. L'audience `crm` (contrat) se lit sous la clé du registre `twenty`.
+import { decodeJwt } from 'jose';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const m = vi.hoisted(() => ({ acces: null as null | { hubUserId: string; email: string; clientId: string; preuve: Record<string, unknown> } }));
+
+vi.mock('@/lib/mcp/oauth', async (orig) => ({ ...(await orig<typeof import('@/lib/mcp/oauth')>()), verifierAcces: async () => m.acces }));
+vi.mock('@/lib/federation/obligation', () => ({ fermees: async () => [] }));
+
+import { echangerPourApp } from '@/lib/mcp/echange';
+
+type Monde = {
+  lignes?: { userId: string; appKey: string; enabled: boolean }[];
+  tenants?: { id: string; userId: string; status?: string; deletedAt?: Date | null; metadata?: unknown; notifuseWorkspaceSlug?: string | null }[];
+  membres?: { userId: string; tenantId: string }[];
+  orgs?: { tenantId: string; modules: string[] }[];
+};
+const REGISTRE = ['notifuse', 'prospection', 'twenty', 'analytics', 'academy', 'builder'];
+
+function db(w: Monde) {
+  return {
+    mcpApp: { findUnique: async ({ where }: { where: { appKey: string } }) => (REGISTRE.includes(where.appKey) ? { appKey: where.appKey, enabled: true } : null) },
+    oauthToken: { findUnique: async () => ({ expiresAt: new Date(Date.now() + 600_000) }) },
+    auditLog: { create: async (x: unknown) => x },
+    tenantApp: { findMany: async ({ where }: { where: { userId: string; appKey?: { in: string[] } } }) => (w.lignes ?? []).filter((l) => l.userId === where.userId && (!where.appKey || where.appKey.in.includes(l.appKey))) },
+    tenantMember: { findMany: async ({ where }: { where: { userId: string; tenantId?: string } }) => (w.membres ?? []).filter((x) => x.userId === where.userId && (!where.tenantId || x.tenantId === where.tenantId)) },
+    tenant: {
+      findMany: async ({ where }: { where: { status?: { notIn: string[] }; OR: ({ userId: string } | { id: { in: string[] } })[]; id?: string } }) =>
+        (w.tenants ?? []).filter((t) => !t.deletedAt && !(where.status?.notIn ?? []).includes(t.status ?? 'active') && where.OR.some((c) => ('userId' in c ? t.userId === c.userId : c.id.in.includes(t.id))) && (!where.id || t.id === where.id)),
+    },
+    organisation: { findMany: async ({ where }: { where: { tenantId: { in: string[] } } }) => (w.orgs ?? []).filter((o) => where.tenantId.in.includes(o.tenantId)) },
+  } as never;
+}
+
+const ROBERT = 'hub-robert';
+const plomberie: Monde = { tenants: [{ id: 'org-p', userId: 'hub-guilhem', metadata: {} }], membres: [{ userId: ROBERT, tenantId: 'org-p' }], orgs: [{ tenantId: 'org-p', modules: ['notifuse', 'prospection', 'crm'] }] };
+const demande = (audience: string) => ({ subject_token: 'mcpt_x', subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience });
+
+beforeAll(async () => {
+  const { generateKeyPair, exportJWK } = await import('jose');
+  const { privateKey } = await generateKeyPair('ES256', { extractable: true });
+  process.env.MCP_SIGNING_JWK = JSON.stringify({ ...(await exportJWK(privateKey)), kid: 'k', alg: 'ES256', use: 'sig' });
+  process.env.AUTH_URL = 'https://app.veridian.site';
+});
+beforeEach(() => { m.acces = { hubUserId: ROBERT, email: 'robert@veridian.site', clientId: 'cli', preuve: {} }; });
+
+describe('échange d\'une personne : les apps de ses organisations', () => {
+  it.each(['notifuse', 'prospection', 'crm'])('membre de l\'organisation qui porte %s : jeton à SON nom, ses portées', async (app) => {
+    const r = await echangerPourApp(db(plomberie), demande(app));
+    const c = decodeJwt(r.access_token);
+    expect([c.sub, c.aud, r.scope]).toEqual([ROBERT, app, `apps:lecture:${app} apps:ecriture:${app}`]);
+  });
+
+  it('une personne hors de l\'organisation : refusée', async () => {
+    m.acces = { hubUserId: 'etranger', email: 'x@exemple.fr', clientId: 'cli', preuve: {} };
+    await expect(echangerPourApp(db(plomberie), demande('notifuse'))).rejects.toThrow(/non ouverte/);
+  });
+
+  it('coupure explicite de la personne : refusée malgré le module', async () => {
+    await expect(echangerPourApp(db({ ...plomberie, lignes: [{ userId: ROBERT, appKey: 'notifuse', enabled: false }] }), demande('notifuse'))).rejects.toThrow(/non ouverte/);
+  });
+
+  it('organisation supprimée : refusée', async () => {
+    await expect(echangerPourApp(db({ ...plomberie, tenants: [{ id: 'org-p', userId: 'hub-guilhem', deletedAt: new Date() }] }), demande('prospection'))).rejects.toThrow(/non ouverte/);
+  });
+
+  it('son propre espace Notifuse noté suffit, sans module', async () => {
+    const r = await echangerPourApp(db({ tenants: [{ id: 't-r', userId: ROBERT, notifuseWorkspaceSlug: 'robertbrunon' }] }), demande('notifuse'));
+    expect(decodeJwt(r.access_token).sub).toBe(ROBERT);
+  });
+});
