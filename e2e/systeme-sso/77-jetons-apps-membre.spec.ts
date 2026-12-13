@@ -6,11 +6,14 @@
  * 1. M se connecte par la vraie CLI servie par le Hub (`veridian login`, device flow validé dans le navigateur) ;
  * 2. `veridian jeton notifuse|prospection|crm` rend pour CHACUNE un JWT vérifié sur le JWKS public : sub = M, aud = l'app, sujet = personne ;
  * 3. X, compte prouvé HORS de l'organisation, connecté de même : les trois sont refusées (« non ouverte »).
+ * 4. Le vrai `notifuse-admin` (CLI Python, son échange RFC 8693 et son agent HTTP) lit les gabarits de l'espace Notifuse de l'organisation
+ *    au nom de M (13/12 : Cloudflare refusait « Python-urllib » avant le Hub) ; au nom de X, refusé. Bastion seulement (CLI et compte
+ *    de service de l'opérateur y sont installés).
  * Épreuve : `SSO_SABOTAGE=sans-adhesion` ne rattache pas M à l'organisation : ses jetons doivent être refusés, donc le cas échouer.
  * Les comptes et l'organisation sont retirés par le ménage de la batterie.
  */
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -39,7 +42,7 @@ function lancer(cli: string, home: string, args: string[], surLigne?: (l: string
 }
 
 /** `veridian login` de ce compte, validé dans SON navigateur : rend de quoi lancer la CLI connectée. */
-async function connecter(browser: Browser, c: Compte): Promise<(args: string[]) => Promise<Sortie>> {
+async function connecter(browser: Browser, c: Compte): Promise<{ veridian: (args: string[]) => Promise<Sortie>; jeton: string }> {
   const home = mkdtempSync(join(tmpdir(), 'veridian-77-'));
   const r = await fetch(`${HUB_URL}/cli/veridian.mjs`, { signal: AbortSignal.timeout(20_000) });
   if (!r.ok) throw new NonAbouti(`/cli/veridian.mjs : HTTP ${r.status}`);
@@ -65,7 +68,21 @@ async function connecter(browser: Browser, c: Compte): Promise<(args: string[]) 
   }
   const l = await login;
   expect(l.code, `veridian login : ${l.texte.slice(-200)}`).toBe(0);
-  return (args) => lancer(cli, home, args);
+  const jeton = (JSON.parse(readFileSync(join(home, '.config', 'veridian', 'credentials.json'), 'utf8')) as { access_token: string }).access_token;
+  return { veridian: (args) => lancer(cli, home, args), jeton };
+}
+
+/** Le vrai `notifuse-admin` du bastion, au nom de la personne dont le jeton du Hub est donné (jamais affiché). */
+function notifuseAdmin(jeton: string, args: string[]): Promise<Sortie> {
+  return new Promise((ok) => {
+    const p = spawn('notifuse-admin', args, { env: { ...process.env, VERIDIAN_HUB_TOKEN: jeton, VERIDIAN_HUB_URL: HUB_URL, VERIDIAN_JETON: '' } });
+    let texte = '';
+    p.stdout.on('data', (d: Buffer) => (texte += d.toString()));
+    p.stderr.on('data', (d: Buffer) => (texte += d.toString()));
+    const borne = setTimeout(() => p.kill('SIGTERM'), 180_000);
+    p.on('error', () => { clearTimeout(borne); ok({ code: null, texte: 'notifuse-admin introuvable sur cette machine' }); });
+    p.on('exit', (code) => { clearTimeout(borne); ok({ code, texte }); });
+  });
 }
 
 cas(null, 'jetons d\'app d\'un membre : Notifuse, Prospection et CRM de son organisation à SON nom ; hors de l\'organisation, refusés', async ({ browser }) => {
@@ -73,14 +90,14 @@ cas(null, 'jetons d\'app d\'un membre : Notifuse, Prospection et CRM de son orga
   const P = await creerCompteProuve(browser, 'appsprop');
   const M = await creerCompteProuve(browser, 'appsmem', undefined, true);
   const X = await creerCompteProuve(browser, 'appsdehors', undefined, true);
-  const T = (await lookup(P.email)).json?.tenants?.[0] as { id: string } | undefined;
+  const T = (await lookup(P.email)).json?.tenants?.[0] as { id: string; notifuseWorkspaceSlug?: string | null } | undefined;
   if (!T) throw new NonAbouti('compte de test sans organisation');
   await marquerTest(T.id);
   await adminOk('PUT', `organisations/${T.id}`, { type: 'organisation', nom_affiche: 'TEST JETONS APPS', modules: ['notifuse', 'prospection', 'crm'] });
   if (process.env.SSO_SABOTAGE !== 'sans-adhesion') await adminOk('POST', `tenants/${T.id}/members`, { hub_user_id: M.hubUserId });
 
   const jwks = createRemoteJWKSet(new URL(`${HUB_URL}/.well-known/jwks.json`));
-  const cliM = await connecter(browser, M);
+  const { veridian: cliM, jeton: jetonM } = await connecter(browser, M);
   const vus: string[] = [];
   for (const app of APPS) {
     const j = await cliM(['jeton', app]);
@@ -91,10 +108,18 @@ cas(null, 'jetons d\'app d\'un membre : Notifuse, Prospection et CRM de son orga
     vus.push(`${app} ✓`);
   }
 
-  const cliX = await connecter(browser, X);
+  const { veridian: cliX, jeton: jetonX } = await connecter(browser, X);
   for (const app of APPS) {
     const j = await cliX(['jeton', app]);
     expect([app, j.code === 0, /non ouverte/.test(j.texte)], `hors de l'organisation, jeton ${app} : ${j.texte.trim().slice(0, 160)}`).toEqual([app, false, true]);
   }
-  return `membre : ${vus.join(', ')} (sub = membre, aud = app, vérifiés sur le JWKS) ; hors de l'organisation : 3 refus « non ouverte »`;
+  // 4. Le vrai notifuse-admin (Python) sur l'espace Notifuse de l'organisation.
+  const slug = T.notifuseWorkspaceSlug;
+  if (!slug) throw new NonAbouti('l\'organisation de test n\'a pas d\'espace Notifuse noté : notifuse-admin non mesurable');
+  const lu = await notifuseAdmin(jetonM, ['templates:list', slug]);
+  if (lu.code === null) throw new NonAbouti(lu.texte);
+  expect([lu.code, /Cloudflare|1010|refusé/.test(lu.texte)], `notifuse-admin templates:list au nom du membre : ${lu.texte.slice(0, 300)}`).toEqual([0, false]);
+  const dehors = await notifuseAdmin(jetonX, ['templates:list', slug]);
+  expect(dehors.code, `notifuse-admin au nom d'une personne hors de l'organisation : ${dehors.texte.slice(0, 200)}`).not.toBe(0);
+  return `membre : ${vus.join(', ')} (sub = membre, aud = app, vérifiés sur le JWKS) ; hors de l'organisation : 3 refus « non ouverte » ; notifuse-admin (Python) : gabarits lus au nom du membre, refusé hors de l'organisation (code ${dehors.code})`;
 }, { timeout: 600_000 });
