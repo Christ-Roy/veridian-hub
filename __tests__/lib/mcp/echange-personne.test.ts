@@ -73,3 +73,30 @@ describe('échange d\'une personne : les apps de ses organisations', () => {
     expect(decodeJwt(r.access_token).sub).toBe(ROBERT);
   });
 });
+
+/** Organisation visée (`veridian_org`, en-tête standard `X-Veridian-Org` côté app, décision de la parente du 13/12). */
+describe('échange d\'une personne : organisation visée', () => {
+  const ORG = '97bca36b-7881-47ae-83e4-d3e47c4ecebf';
+  const AUTRE = '11111111-1111-4111-8111-111111111111';
+  const monde: Monde = {
+    tenants: [{ id: ORG, userId: 'hub-guilhem', metadata: {} }, { id: AUTRE, userId: 'hub-autre', metadata: {} }],
+    membres: [{ userId: ROBERT, tenantId: ORG }],
+    orgs: [{ tenantId: ORG, modules: ['notifuse'] }, { tenantId: AUTRE, modules: ['notifuse'] }],
+  };
+
+  it('organisation dont la personne est membre : le jeton la porte (veridian_org)', async () => {
+    const r = await echangerPourApp(db(monde), { ...demande('notifuse'), veridian_org: ORG });
+    const c = decodeJwt(r.access_token);
+    expect([c.sub, c.veridian_org, c.veridian_sujet]).toEqual([ROBERT, ORG, 'personne']);
+  });
+
+  it('organisation dont elle n\'est pas membre : refusée, même si l\'app lui est ouverte ailleurs', async () => {
+    await expect(echangerPourApp(db(monde), { ...demande('notifuse'), veridian_org: AUTRE })).rejects.toThrow(/organisation/);
+  });
+
+  it('identifiant illisible : refusé ; sans organisation visée, aucun veridian_org', async () => {
+    await expect(echangerPourApp(db(monde), { ...demande('notifuse'), veridian_org: 'plomberie' })).rejects.toThrow(/veridian_org/);
+    expect(decodeJwt((await echangerPourApp(db(monde), demande('notifuse'))).access_token).veridian_org).toBeUndefined();
+  });
+});
+

@@ -160,6 +160,8 @@ async function monCompte(db: DbPorte, qui: Appelant, apps: { appKey: string; lab
     espaces: espaces.map((e) => {
       const t = tenants.find((x) => x.id === e.id);
       return {
+        // L'identifiant d'organisation au Hub : c'est lui que porte l'en-tête standard `X-Veridian-Org` (CONTRAT-CLI §7.4).
+        id: e.id,
         nom: e.nom,
         slug: e.slug,
         role: e.role,

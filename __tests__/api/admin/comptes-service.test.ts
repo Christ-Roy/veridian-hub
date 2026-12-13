@@ -25,6 +25,15 @@ vi.mock('@/lib/prisma', () => ({
       findMany: vi.fn(async () => Object.values(comptes).map((c) => ({ ...c, nom: 'x', clientId: 'c', createdAt: new Date(), lastUsedAt: null, secretHash: 'NE-SORT-JAMAIS' }))),
     },
     auditLog: { create: audit },
+    // Deux organisations : une réelle, une de batterie marquée (24 h) dont le propriétaire est un compte de test.
+    tenant: {
+      findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
+        ({
+          '11111111-1111-4111-8111-111111111111': { id: '11111111-1111-4111-8111-111111111111', userId: 'u-reel', metadata: {} },
+          '44444444-4444-4444-8444-444444444444': { id: '44444444-4444-4444-8444-444444444444', userId: 'u-test', metadata: { organisation_de_test: { expire_le: new Date(Date.now() + 3600_000).toISOString() } } },
+        })[where.id] ?? null),
+    },
+    user: { findFirst: vi.fn(async ({ where }: { where: { supabaseUserId: string } }) => ({ 'u-reel': { email: 'client@exemple.fr' }, 'u-test': { email: 'e2e-sso-x-prop@veridian.site' } })[where.supabaseUserId] ?? null) },
   },
 }));
 
@@ -45,10 +54,10 @@ describe('/api/admin/comptes-service', () => {
     expect(Object.keys(comptes)).toHaveLength(0);
   });
 
-  it('crée un compte PLATEFORME, même si le corps glisse un tenant ; secret rendu une fois ; audit', async () => {
+  it('crée un compte PLATEFORME ; un tenant RÉEL glissé est refusé (403), rien n\'est créé ; secret rendu une fois ; audit', async () => {
     const { POST } = await import('@/app/api/admin/comptes-service/route');
     const glisse = await POST(req('POST', { nom: 'x', scopes: ['apps:ecriture:notifuse'], tenant_id: '11111111-1111-4111-8111-111111111111' }));
-    expect(glisse.status).toBe(400);
+    expect([glisse.status, (await glisse.json()).error, Object.keys(comptes).length]).toEqual([403, 'organisation_reelle', 0]);
     const r = await POST(req('POST', { nom: 'opérateur bastion', scopes: ['apps:ecriture:notifuse', 'apps:ecriture:twenty'] }));
     expect(r.status).toBe(201);
     const j = await r.json();
@@ -56,6 +65,15 @@ describe('/api/admin/comptes-service', () => {
     expect(Object.values(comptes)[0].tenantId).toBeNull();
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: 'oauth.service.create', actor: 'token:ADMIN_SECRET' }) }));
     expect(JSON.stringify(audit.mock.calls)).not.toContain(j.client_secret);
+  });
+
+  it('organisation de BATTERIE marquée : compte d\'organisation créé pour elle (preuves des apps, 13/12)', async () => {
+    const { POST } = await import('@/app/api/admin/comptes-service/route');
+    const r = await POST(req('POST', { nom: 'preuve prospection', scopes: ['apps:ecriture:notifuse'], tenant_id: '44444444-4444-4444-8444-444444444444' }));
+    expect(r.status).toBe(201);
+    expect(Object.values(comptes)[0].tenantId).toBe('44444444-4444-4444-8444-444444444444');
+    const inconnue = await POST(req('POST', { nom: 'x', scopes: ['apps:ecriture:notifuse'], tenant_id: '99999999-9999-4999-8999-999999999999' }));
+    expect(inconnue.status).toBe(403);
   });
 
   it('portée inconnue ou app absente du registre : refus', async () => {

@@ -31,6 +31,7 @@ const GRANT_DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
 const GRANT_ECHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const TYPE_ACCES = 'urn:ietf:params:oauth:token-type:access_token';
 const RE_APP = /^[a-z0-9_-]{1,64}$/;
+const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MARQUE_KIT = '<!-- genere par `veridian kit` : ne pas éditer à la main, relancer `veridian kit update` -->';
 
 class Erreur extends Error {
@@ -43,13 +44,17 @@ class Erreur extends Error {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function analyser(argv) {
-  const opts = { hub: null };
+  const opts = { hub: null, org: null };
   const reste = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--hub') {
       opts.hub = argv[++i];
     } else if (argv[i].startsWith('--hub=')) {
       opts.hub = argv[i].slice(6);
+    } else if (argv[i] === '--org') {
+      opts.org = argv[++i];
+    } else if (argv[i].startsWith('--org=')) {
+      opts.org = argv[i].slice(6);
     } else {
       reste.push(argv[i]);
     }
@@ -226,20 +231,41 @@ async function logout() {
   console.log('Déconnecté.');
 }
 
+/**
+ * `--org <id|nom|slug>` : une organisation dont la personne est membre, lue par hub.mon_compte (jamais devinée). Rend son id au Hub,
+ * celui que porte l'en-tête standard `X-Veridian-Org` (CONTRAT-CLI §7.4). Inconnue ou ambiguë : refus, avec la liste des siennes.
+ */
+async function resoudreOrg(s, demande) {
+  const r = await rpc(s.hub, s.jeton, 'executer_outil', { nom: 'hub.mon_compte', arguments: {} });
+  if (r.erreur) throw new Erreur(r.texte || 'organisations illisibles');
+  const espaces = JSON.parse(r.texte).espaces ?? [];
+  const d = demande.trim().toLowerCase();
+  const trouves = espaces.filter((e) => e.id === demande || e.slug === demande || (e.nom ?? '').trim().toLowerCase() === d);
+  const liste = espaces.map((e) => `${e.nom} (${e.id})`).join(', ') || 'aucune';
+  if (trouves.length === 0) throw new Erreur(`organisation inconnue ou dont vous n'êtes pas membre : ${demande}. Les vôtres : ${liste}`, 2);
+  if (trouves.length > 1) throw new Erreur(`plusieurs organisations s'appellent « ${demande} » : préciser l'id parmi ${trouves.map((e) => e.id).join(', ')}`, 2);
+  return trouves[0];
+}
+
 async function jeton(opts, app) {
-  if (!app || !RE_APP.test(app)) throw new Erreur('usage : veridian jeton <app>', 2);
+  if (!app || !RE_APP.test(app)) throw new Erreur('usage : veridian jeton <app> [--org <id|nom>]', 2);
   const c = await lireCache();
   if (!c) throw new Erreur('non connecté : lancez « veridian login »');
   const sujet = await jetonValable();
-  const r = await appeler(hubDe(opts, c), '/api/oauth/token', {
+  const hub = hubDe(opts, c);
+  // Un identifiant est envoyé tel quel : le Hub tranche (membre, vivante, app ouverte). Un nom se résout parmi ses organisations.
+  const org = opts.org ? (RE_UUID.test(opts.org) ? opts.org : (await resoudreOrg({ hub, jeton: sujet }, opts.org)).id) : null;
+  const r = await appeler(hub, '/api/oauth/token', {
     grant_type: GRANT_ECHANGE,
     subject_token: sujet,
     subject_token_type: TYPE_ACCES,
     audience: app,
     client_id: CLIENT_ID,
+    ...(org ? { veridian_org: org } : {}),
   });
   if (!r.ok || !r.json.access_token) throw new Erreur(r.json.error_description || `accès à ${app} refusé`);
   process.stdout.write(`${r.json.access_token}\n`);
+  if (org) process.stderr.write(`Organisation signée dans le jeton ; à joindre aux appels : X-Veridian-Org: ${org}\n`);
 }
 
 // ---------------------------------------------------------------- outils des apps (porte MCP)
@@ -364,8 +390,10 @@ async function commandeApp(opts, app, args) {
     return;
   }
   const { params, espace } = analyserArgs(reste);
+  if (espace && opts.org) throw new Erreur('--org et --espace désignent la même chose : un seul des deux', 2);
   const corps = { nom, arguments: params };
   if (espace) corps.espace = espace;
+  else if (opts.org) corps.espace = (await resoudreOrg(s, opts.org)).id;
   const r = await rpc(s.hub, s.jeton, 'executer_outil', corps);
   if (r.erreur) throw new Erreur(r.texte || `échec de ${nom}`);
   console.log(pretty(r.texte));
@@ -625,9 +653,11 @@ const AIDE = `veridian : connexion et outils Veridian
   veridian whoami                       la personne connectée
   veridian logout                       déconnexion (révoque au Hub)
   veridian jeton <app>                  JWT d'app pour un script
+  veridian jeton <app> --org <id|nom>   le même, pour UNE de ses organisations (signée ; en-tête X-Veridian-Org)
   veridian <app>                        outils de l'app (notifuse, crm, prospection, analytics, academy, builder, hub)
   veridian <app> <outil> --help         décrit un outil et ses paramètres
   veridian <app> <outil> --cle valeur   exécute un outil (ou un JSON entre apostrophes)
+  veridian <app> <outil> --org <id|nom> l'exécute dans cette organisation (sans --org : l'espace par défaut)
   veridian chercher <besoin>            trouve un outil pour un besoin
   veridian kit install                  installe les skills dans ~/.agents/skills et branche les harnais détectés
   veridian kit update                   met à jour le kit (sans effet si rien n'a changé)

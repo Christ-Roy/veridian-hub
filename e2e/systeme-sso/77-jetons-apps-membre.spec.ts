@@ -9,6 +9,8 @@
  * 4. Le vrai `notifuse-admin` (CLI Python, son échange RFC 8693 et son agent HTTP) lit les gabarits de l'espace Notifuse de l'organisation
  *    au nom de M (13/12 : Cloudflare refusait « Python-urllib » avant le Hub) ; au nom de X, refusé. Bastion seulement (CLI et compte
  *    de service de l'opérateur y sont installés).
+ * 5. Organisation visée (`X-Veridian-Org`, CONTRAT-CLI §7.3) : `veridian jeton notifuse --org <son organisation>` porte `veridian_org` ;
+ *    `--org` sur une organisation réelle dont M n'est pas membre (97bca36b) : refusé par le Hub.
  * Épreuve : `SSO_SABOTAGE=sans-adhesion` ne rattache pas M à l'organisation : ses jetons doivent être refusés, donc le cas échouer.
  * Les comptes et l'organisation sont retirés par le ménage de la batterie.
  */
@@ -108,6 +110,15 @@ cas(null, 'jetons d\'app d\'un membre : Notifuse, Prospection et CRM de son orga
     vus.push(`${app} ✓`);
   }
 
+  // 5. Organisation visée.
+  const vise = await cliM(['jeton', 'notifuse', '--org', T.id]);
+  expect(vise.code, `jeton --org <son organisation> : ${vise.texte.slice(0, 200)}`).toBe(0);
+  const jetonVise = vise.texte.split('\n').find((l) => /^ey[\w-]+\.[\w-]+\.[\w-]+$/.test(l.trim()))?.trim() ?? '';
+  const { payload: pv } = await jwtVerify(jetonVise, jwks, { issuer: HUB_URL, audience: 'notifuse' });
+  expect([pv.sub, pv.veridian_org], 'organisation signée dans le jeton').toEqual([M.hubUserId, T.id]);
+  const etrangere = await cliM(['jeton', 'notifuse', '--org', '97bca36b-7881-47ae-83e4-d3e47c4ecebf']);
+  expect([etrangere.code === 0, /organisation non ouverte/.test(etrangere.texte)], `--org sur une organisation dont M n'est pas membre : ${etrangere.texte.slice(0, 200)}`).toEqual([false, true]);
+
   const { veridian: cliX, jeton: jetonX } = await connecter(browser, X);
   for (const app of APPS) {
     const j = await cliX(['jeton', app]);
@@ -121,5 +132,5 @@ cas(null, 'jetons d\'app d\'un membre : Notifuse, Prospection et CRM de son orga
   expect([lu.code, /Cloudflare|1010|refusé/.test(lu.texte)], `notifuse-admin templates:list au nom du membre : ${lu.texte.slice(0, 300)}`).toEqual([0, false]);
   const dehors = await notifuseAdmin(jetonX, ['templates:list', slug]);
   expect(dehors.code, `notifuse-admin au nom d'une personne hors de l'organisation : ${dehors.texte.slice(0, 200)}`).not.toBe(0);
-  return `membre : ${vus.join(', ')} (sub = membre, aud = app, vérifiés sur le JWKS) ; hors de l'organisation : 3 refus « non ouverte » ; notifuse-admin (Python) : gabarits lus au nom du membre, refusé hors de l'organisation (code ${dehors.code})`;
+  return `membre : ${vus.join(', ')} (sub = membre, aud = app, vérifiés sur le JWKS) ; hors de l'organisation : 3 refus « non ouverte » ; notifuse-admin (Python) : gabarits lus au nom du membre, refusé hors de l'organisation (code ${dehors.code}) ; --org : sa propre organisation signée, une organisation étrangère refusée`;
 }, { timeout: 600_000 });

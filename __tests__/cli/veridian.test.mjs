@@ -29,6 +29,14 @@ const PARAMS = {
   required: [],
 };
 
+// Organisations de la personne (hub.mon_compte) : l'id est celui de l'en-tête X-Veridian-Org.
+const ORG_P = '97bca36b-7881-47ae-83e4-d3e47c4ecebf';
+const ESPACES = [
+  { id: ORG_P, nom: 'La Maison de la Plomberie', slug: 'guilhemjacquet', role: 'admin' },
+  { id: '22222222-2222-4222-8222-222222222222', nom: 'Robert Brunon', slug: 'robertbrunon', role: 'owner' },
+];
+let echanges = []; // corps des POST /api/oauth/token
+
 let hub; // serveur factice
 let url;
 let appels = []; // requêtes reçues, pour les assertions
@@ -62,6 +70,7 @@ function traiterRpc(msg) {
     return texteOutil({ nom: trouve.nom, description: trouve.description, parametres: PARAMS });
   }
   if (p.name === 'executer_outil') {
+    if (a.nom === 'hub.mon_compte') return texteOutil({ espaces: ESPACES });
     if (a.nom === 'notifuse.erreur') {
       return { content: [{ type: 'text', text: 'Échec de notifuse.erreur : erreur interne.' }], isError: true };
     }
@@ -75,6 +84,12 @@ before(async () => {
     let corps = '';
     req.on('data', (c) => (corps += c));
     req.on('end', () => {
+      if (req.url === '/api/oauth/token' && req.method === 'POST') {
+        const f = Object.fromEntries(new URLSearchParams(corps));
+        echanges.push(f);
+        if (f.veridian_org === '33333333-3333-4333-8333-333333333333') return repondre(res, { error: 'invalid_target', error_description: 'organisation non ouverte à ce compte pour cette application' }, 400);
+        return repondre(res, { access_token: 'eyJ.jeton.app', token_type: 'Bearer', expires_in: 900 });
+      }
       if (req.url !== '/api/mcp' || req.method !== 'POST') return repondre(res, { error: 'introuvable' }, 404);
       if (req.headers.authorization !== `Bearer ${JETON}`) return repondre(res, { error: 'invalid_token' }, 401);
       const msg = JSON.parse(corps);
@@ -90,6 +105,7 @@ after(() => hub.close());
 
 beforeEach(async () => {
   appels = [];
+  echanges = [];
   tmp = await mkdtemp(join(tmpdir(), 'veridian-cli-'));
   home = join(tmp, 'home');
   await mkdir(join(home, '.config', 'veridian'), { recursive: true });
@@ -317,3 +333,43 @@ async function etats(dir) {
   }
   return out;
 }
+
+describe('--org : viser une de ses organisations (en-tête standard X-Veridian-Org, 13/12)', () => {
+  test('outil d\'app : --org <nom> devient l\'espace = id de l\'organisation', async () => {
+    const r = await veridian(['notifuse', 'contacts_lister', '--org', 'la maison de la plomberie']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(JSON.parse(r.stdout).recu.espace, ORG_P);
+  });
+
+  test('organisation inconnue : refus en code 2, avec la liste des siennes, sans appel d\'outil', async () => {
+    const r = await veridian(['notifuse', 'contacts_lister', '--org', 'Autre Société']);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /pas membre.*La Maison de la Plomberie/);
+    assert.equal(appels.filter((m) => m.params?.arguments?.nom === 'notifuse.contacts_lister').length, 0);
+  });
+
+  test('--org et --espace ensemble : refus', async () => {
+    const r = await veridian(['notifuse', 'contacts_lister', '--org', ORG_P, '--espace', 'acme']);
+    assert.equal(r.code, 2);
+  });
+
+  test('jeton --org <slug> : l\'échange porte veridian_org = id, et la CLI dit l\'en-tête à joindre', async () => {
+    const r = await veridian(['jeton', 'notifuse', '--org', 'guilhemjacquet']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout.trim(), 'eyJ.jeton.app');
+    assert.equal(echanges.at(-1).veridian_org, ORG_P);
+    assert.match(r.stderr, new RegExp(`X-Veridian-Org: ${ORG_P}`));
+  });
+
+  test('jeton --org <id> : envoyé tel quel, le Hub tranche ; refusé → code 1 et la raison du Hub', async () => {
+    const r = await veridian(['jeton', 'notifuse', '--org', '33333333-3333-4333-8333-333333333333']);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /organisation non ouverte/);
+  });
+
+  test('sans --org : aucun veridian_org, l\'espace par défaut', async () => {
+    const r = await veridian(['jeton', 'notifuse']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(echanges.at(-1).veridian_org, undefined);
+  });
+});
