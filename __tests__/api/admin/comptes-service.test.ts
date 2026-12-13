@@ -90,7 +90,7 @@ describe('/api/admin/comptes-service', () => {
     expect(t).not.toContain('mcpx_');
   });
 
-  it('révocation : compte plateforme seulement, journalisée ; inconnu → 404', async () => {
+  it('révocation : compte plateforme ou ORPHELIN, journalisée ; organisation vivante → 403 ; inconnu → 404', async () => {
     const { POST } = await import('@/app/api/admin/comptes-service/route');
     const { DELETE } = await import('@/app/api/admin/comptes-service/[id]/route');
     const { id } = await (await POST(req('POST', { nom: 'x', scopes: ['apps:lecture:notifuse'] }))).json();
@@ -98,7 +98,13 @@ describe('/api/admin/comptes-service', () => {
     expect((await DELETE(req('DELETE', undefined, `/${id}`), ctx(id))).status).toBe(200);
     expect(comptes[id].revokedAt).toBeInstanceOf(Date);
     expect((await DELETE(req('DELETE', undefined, '/44444444-4444-4444-8444-444444444444'), ctx('44444444-4444-4444-8444-444444444444'))).status).toBe(404);
+    // Compte d'une organisation VIVANTE : elle le révoque elle-même (§6.1).
     comptes['55555555-5555-4555-8555-555555555555'] = { id: '55555555-5555-4555-8555-555555555555', tenantId: '11111111-1111-4111-8111-111111111111', revokedAt: null, scopes: [] };
-    expect((await DELETE(req('DELETE', undefined, '/5555'), ctx('55555555-5555-4555-8555-555555555555'))).status).toBe(404);
+    expect((await DELETE(req('DELETE', undefined, '/5555'), ctx('55555555-5555-4555-8555-555555555555'))).status).toBe(403);
+    expect(comptes['55555555-5555-4555-8555-555555555555'].revokedAt).toBeNull();
+    // Compte ORPHELIN (organisation disparue, 13/12) : l'administration le révoque.
+    comptes['66666666-6666-4666-8666-666666666666'] = { id: '66666666-6666-4666-8666-666666666666', tenantId: '99999999-9999-4999-8999-999999999999', revokedAt: null, scopes: [] };
+    expect((await DELETE(req('DELETE', undefined, '/6666'), ctx('66666666-6666-4666-8666-666666666666'))).status).toBe(200);
+    expect(comptes['66666666-6666-4666-8666-666666666666'].revokedAt).toBeInstanceOf(Date);
   });
 });

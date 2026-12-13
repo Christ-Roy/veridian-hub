@@ -41,6 +41,9 @@ const tenantUpdateManyMock = vi.fn(async ({ where, data }: any) => {
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    // 13/12 : la suppression révoque les comptes de service des organisations dans la même transaction.
+    oauthServiceAccount: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
     user: {
       findUnique: vi.fn(async ({ where }: any) => userStore.get(where.email) ?? null),
       delete: vi.fn(async ({ where }: any) => {

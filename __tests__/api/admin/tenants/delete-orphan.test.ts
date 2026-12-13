@@ -6,6 +6,8 @@ vi.mock('@/lib/admin/authenticate', () => ({ authenticateAdmin: async (...a: unk
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => null) }));
 
 const db = vi.hoisted(() => ({
+  oauthServiceAccount: { updateMany: vi.fn(async () => ({ count: 0 })) },
+  $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   tenant: { findUnique: vi.fn(), update: vi.fn(async () => ({})) },
   user: { findUnique: vi.fn() },
   tenantMember: { count: vi.fn() },

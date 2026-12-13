@@ -10,6 +10,7 @@ import { deconnecterOidc } from '@/lib/oidc/deconnexion';
 import { resolveActor, writeAuditLog } from '@/lib/admin/audit-log';
 import { authenticateAdmin } from '@/lib/admin/authenticate';
 import { prisma } from '@/lib/prisma';
+import { revocationDesComptes } from '@/lib/mcp/comptes-service';
 import { isTestAccount } from '@/lib/sync/test-residue';
 
 export const dynamic = 'force-dynamic';
@@ -86,15 +87,16 @@ export async function DELETE(request: NextRequest) {
       // « pourquoi on a autant de workspace sur hub » — 1 210 organisations de batterie supprimées en douceur s'étaient
       // accumulées. Un compte réel garde la suppression douce (trace, jamais reprise par userId).
       const ids = tenants.map((t) => t.id);
+      // Ses comptes de service sont révoqués dans la MÊME transaction (13/12 : un compte survivait à la suppression).
       if (isTestAccount(email)) {
-        const result = await prisma.tenant.deleteMany({ where: { id: { in: ids } } });
-        actions.push(`Purged ${result.count} test tenant(s)`);
+        const [result, revoques] = await prisma.$transaction([prisma.tenant.deleteMany({ where: { id: { in: ids } } }), revocationDesComptes(prisma, ids)]);
+        actions.push(`Purged ${result.count} test tenant(s), revoked ${revoques.count} service account(s)`);
       } else {
-        const result = await prisma.tenant.updateMany({
-          where: { id: { in: ids } },
-          data: { status: 'deleted', deletedAt: new Date() },
-        });
-        actions.push(`Soft-deleted ${result.count} tenant(s)`);
+        const [result, revoques] = await prisma.$transaction([
+          prisma.tenant.updateMany({ where: { id: { in: ids } }, data: { status: 'deleted', deletedAt: new Date() } }),
+          revocationDesComptes(prisma, ids),
+        ]);
+        actions.push(`Soft-deleted ${result.count} tenant(s), revoked ${revoques.count} service account(s)`);
       }
 
       // Garde la trace par-tenant pour l'audit (IDs + warnings notifuse).

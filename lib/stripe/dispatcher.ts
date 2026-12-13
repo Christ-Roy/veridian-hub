@@ -23,6 +23,7 @@
 import Stripe from 'stripe';
 
 import { prisma } from '@/lib/prisma';
+import { revocationDesComptes } from '@/lib/mcp/comptes-service';
 import {
   manageSubscriptionStatusChange,
   type PropagationResult,
@@ -284,10 +285,12 @@ async function softDeleteTenantsForCustomer(customerId: string): Promise<void> {
 
   // Perf: 1 query updateMany au lieu de N×update (cf. todo/2026-05-21-fix-n1-soft-delete-tenants.md).
   // Critique sur le webhook Stripe (timeout 30s côté Stripe).
-  const result = await prisma.tenant.updateMany({
-    where: { userId, deletedAt: null },
-    data: { deletedAt: new Date(), status: 'deleted' },
-  });
+  // Ses comptes de service sont révoqués dans la même transaction (13/12).
+  const ids = (await prisma.tenant.findMany({ where: { userId, deletedAt: null }, select: { id: true } })).map((t) => t.id);
+  const [result] = await prisma.$transaction([
+    prisma.tenant.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: new Date(), status: 'deleted' } }),
+    revocationDesComptes(prisma, ids),
+  ]);
 
   console.log(
     `[stripe-dispatch] customer.deleted ${customerId} → soft-deleted ${result.count} tenant(s)`,

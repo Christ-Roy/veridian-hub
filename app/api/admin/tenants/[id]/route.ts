@@ -20,6 +20,7 @@ import { auth } from '@/auth';
 import { resolveActor, writeAuditLog } from '@/lib/admin/audit-log';
 import { authenticateAdmin } from '@/lib/admin/authenticate';
 import { prisma } from '@/lib/prisma';
+import { revocationDesComptes } from '@/lib/mcp/comptes-service';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -54,7 +55,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     );
   }
 
-  await prisma.tenant.update({ where: { id }, data: { status: 'deleted', deletedAt: new Date() } });
+  await prisma.$transaction([prisma.tenant.update({ where: { id: id }, data: { status: 'deleted', deletedAt: new Date() } }), revocationDesComptes(prisma, [id])]);
   await writeAuditLog(prisma, {
     action: 'admin.tenant.delete_orphan',
     actor: resolveActor(request.headers, (await auth())?.user?.email),
@@ -95,7 +96,7 @@ async function cequiLeRetient(t: EspaceLu): Promise<string[]> {
 async function retirerEspaceVide(request: NextRequest, t: EspaceLu) {
   const motifs = await cequiLeRetient(t);
   if (motifs.length) return NextResponse.json({ error: 'espace_non_vide', motifs }, { status: 409 });
-  await prisma.tenant.update({ where: { id: t.id }, data: { status: 'deleted', deletedAt: new Date() } });
+  await prisma.$transaction([prisma.tenant.update({ where: { id: t.id }, data: { status: 'deleted', deletedAt: new Date() } }), revocationDesComptes(prisma, [t.id])]);
   await writeAuditLog(prisma, {
     action: 'admin.tenant.delete_personal_empty',
     actor: resolveActor(request.headers, (await auth())?.user?.email),

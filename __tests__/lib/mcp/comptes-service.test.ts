@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { exportJWK, generateKeyPair, jwtVerify, importJWK } from 'jose';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { creerCompte, echangerClientCredentials, espaceAutorise, portesValides, revoquerCompte, verifierJetonService } from '@/lib/mcp/comptes-service';
+import { creerCompte, echangerClientCredentials, espaceAutorise, listerOrphelins, portesValides, revocationDesComptes, revoquerCompte, verifierJetonService } from '@/lib/mcp/comptes-service';
 import { echangerPourApp, portesPersonne } from '@/lib/mcp/echange';
 import { mcpResource } from '@/lib/mcp/config';
 import { empreinte, jetonAleatoire } from '@/lib/mcp/crypto';
@@ -32,6 +32,9 @@ beforeEach(async () => {
   await db.mcpApp.create({ data: { appKey: 'notifuse', label: 'Notifuse', mcpUrl: 'https://notifuse.example/mcp', acces: 'tous', enabled: true } });
   // Comme en prod : le registre connaît le CRM sous `twenty`, le contrat sous `crm` (11/12).
   await db.mcpApp.create({ data: { appKey: 'twenty', label: 'CRM', mcpUrl: 'https://crm.example/mcp', acces: 'tous', enabled: true } });
+  // Les organisations des comptes existent et vivent (13/12 : un compte d'une organisation morte n'obtient plus rien).
+  await db.tenant.create({ data: { id: ORG, userId: HUB_USER, status: 'active' } });
+  await db.tenant.create({ data: { id: AUTRE_ORG, userId: 'autre', status: 'active' } });
 });
 
 afterEach(() => {
@@ -228,3 +231,60 @@ describe('le CRM sous ses deux noms', () => {
     await expect(echangerPourApp(db as never, { subject_token: j.access_token, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'crm' }, env)).rejects.toMatchObject({ code: 'invalid_scope' });
   });
 });
+
+/**
+ * Faille mesurée par Analytics le 13/12 : un compte de service d'organisation survivait à `hub delete-tenant`, l'échange émettait encore
+ * un JWT dont veridian_org était le tenant supprimé, et la liste de l'organisation ne le montrait plus. Défense à l'émission + révocation.
+ */
+describe('organisation morte : aucun jeton, comptes révoqués, orphelins visibles', () => {
+  const identifiants = async () => {
+    const c = await compteOrg();
+    return { c, cc: { grant_type: 'client_credentials', client_id: c.client_id, client_secret: c.client_secret } };
+  };
+  const tuer = async (etat: 'supprimee' | 'suspendue' | 'absente') => {
+    const i = db.tenant.lignes.findIndex((t: { id: string }) => t.id === ORG);
+    if (etat === 'absente') db.tenant.lignes.splice(i, 1);
+    else Object.assign(db.tenant.lignes[i], etat === 'supprimee' ? { deletedAt: new Date(), status: 'deleted' } : { status: 'suspended' });
+  };
+
+  it.each(['supprimee', 'suspendue', 'absente'] as const)('organisation %s : client_credentials refusé', async (etat) => {
+    const { cc } = await identifiants();
+    await tuer(etat);
+    await expect(echangerClientCredentials(db as never, cc)).rejects.toThrow(/organisation/);
+  });
+
+  it('jeton émis vivant, organisation supprimée ensuite : le jeton ne vaut plus rien, l\'échange vers une app est refusé', async () => {
+    const { cc } = await identifiants();
+    const t = await echangerClientCredentials(db as never, cc);
+    expect(await verifierJetonService(db as never, t.access_token)).not.toBeNull();
+    await tuer('supprimee');
+    expect(await verifierJetonService(db as never, t.access_token)).toBeNull();
+    await expect(echangerPourApp(db as never, { subject_token: t.access_token, subject_token_type: 'urn:ietf:params:oauth:token-type:access_token', audience: 'notifuse' }, env)).rejects.toThrow();
+  });
+
+  it('un compte plateforme n\'a pas d\'organisation : il reste servi', async () => {
+    const c = await creerCompte(db as never, { tenantId: null, nom: 'opérateur', scopes: ['apps:ecriture:notifuse'], creePar: HUB_USER });
+    const t = await echangerClientCredentials(db as never, { grant_type: 'client_credentials', client_id: c.client_id, client_secret: c.client_secret });
+    expect(await verifierJetonService(db as never, t.access_token)).not.toBeNull();
+  });
+
+  it('revocationDesComptes : les comptes de CES organisations seulement', async () => {
+    const a = await compteOrg();
+    const b = await creerCompte(db as never, { tenantId: AUTRE_ORG, nom: 'autre', scopes: ['apps:lecture:notifuse'], creePar: HUB_USER });
+    expect((await revocationDesComptes(db as never, [ORG])).count).toBe(1);
+    const lu = (id: string) => db.oauthServiceAccount.lignes.find((l: { id: string }) => l.id === id);
+    expect([Boolean(lu(a.id).revokedAt), Boolean(lu(b.id).revokedAt)]).toEqual([true, false]);
+  });
+
+  it('listerOrphelins : les comptes d\'une organisation morte, avec la commande de révocation ; jamais de secret', async () => {
+    const vivant = await creerCompte(db as never, { tenantId: AUTRE_ORG, nom: 'vivant', scopes: ['apps:lecture:notifuse'], creePar: HUB_USER });
+    const mort = await compteOrg();
+    await tuer('absente');
+    const o = await listerOrphelins(db as never);
+    expect(o.map((x) => x.id)).toEqual([mort.id]);
+    expect(o[0].revoquer).toBe(`hub compte-service revoquer ${mort.id}`);
+    expect(JSON.stringify(o)).not.toContain(mort.client_secret);
+    expect(o.map((x) => x.id)).not.toContain(vivant.id);
+  });
+});
+

@@ -33,7 +33,11 @@ vi.mock('@/lib/prisma', () => ({
     user: { findFirst: (...a: unknown[]) => userFindFirstMock(...a) },
     tenant: {
       updateMany: (...a: unknown[]) => tenantUpdateManyMock(...a),
+      findMany: async () => [],
     },
+    // 13/12 : la suppression révoque les comptes de service des organisations dans la même transaction.
+    oauthServiceAccount: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   },
 }));
 

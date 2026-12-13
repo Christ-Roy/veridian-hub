@@ -13,7 +13,7 @@ import { z } from 'zod';
 
 import { resolveActor } from '@/lib/admin/audit-log';
 import { authenticateAdmin } from '@/lib/admin/authenticate';
-import { creerCompte, listerComptes } from '@/lib/mcp/comptes-service';
+import { creerCompte, listerComptes, listerOrphelins } from '@/lib/mcp/comptes-service';
 import { OauthErreur } from '@/lib/mcp/oauth';
 import { prisma } from '@/lib/prisma';
 import { isTestAccount } from '@/lib/sync/test-residue';
@@ -28,7 +28,9 @@ const reponse = (corps: unknown, status = 200) => NextResponse.json(corps, { sta
 export async function GET(request: NextRequest) {
   const auth = await authenticateAdmin(request);
   if (!auth.ok) return auth.response;
-  return reponse({ comptes: await listerComptes(prisma, null) });
+  // `?orphelins=1` : aussi les comptes d'organisation dont l'organisation est morte (13/12), avec la commande pour les révoquer.
+  const orphelins = request.nextUrl.searchParams.get('orphelins') === '1' ? { orphelins: await listerOrphelins(prisma) } : {};
+  return reponse({ comptes: await listerComptes(prisma, null), ...orphelins });
 }
 
 export async function POST(request: NextRequest) {
