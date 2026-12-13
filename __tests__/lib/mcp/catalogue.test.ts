@@ -60,6 +60,19 @@ describe('tousEspaces', () => {
   });
 });
 
+describe('tousEspaces : nom de l\'organisation (13/12)', () => {
+  it('le nom que l\'organisation s\'est donné remplace celui du tenant ; sans nom d\'affichage, celui du tenant reste', async () => {
+    const tenants = [{ id: 'g', name: 'guilhem.jacquet', slug: 'guilhemjacquet', status: 'active' }, { id: 'r', name: 'robert', slug: 'robert', status: 'active' }];
+    const db = {
+      ...LIBRE,
+      tenant: { findMany: async ({ where }: { where: { userId?: string } }) => (where.userId ? tenants : []) },
+      tenantMember: { findMany: async () => [] },
+      organisation: { findMany: async () => [{ tenantId: 'g', nomAffiche: 'La Maison de la Plomberie' }, { tenantId: 'r', nomAffiche: null }] },
+    } as unknown as Db;
+    expect((await espacesDe(db, 'u', { par: 'personne' })).map((e) => e.nom)).toEqual(['La Maison de la Plomberie', 'robert']);
+  });
+});
+
 describe('sessionPour', () => {
   const envois = async (deps: Parameters<typeof sessionPour>[2]) => {
     const entetes: Record<string, string>[] = [];
