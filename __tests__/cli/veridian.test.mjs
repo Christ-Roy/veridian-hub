@@ -36,6 +36,7 @@ const ESPACES = [
   { id: '22222222-2222-4222-8222-222222222222', nom: 'Robert Brunon', slug: 'robertbrunon', role: 'owner' },
 ];
 let echanges = []; // corps des POST /api/oauth/token
+let CLI_SERVIE = ''; // ce que sert GET /cli/veridian.mjs
 
 let hub; // serveur factice
 let url;
@@ -84,6 +85,10 @@ before(async () => {
     let corps = '';
     req.on('data', (c) => (corps += c));
     req.on('end', () => {
+      if (req.url === '/cli/veridian.mjs' && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'text/javascript' });
+        return res.end(CLI_SERVIE);
+      }
       if (req.url === '/api/oauth/token' && req.method === 'POST') {
         const f = Object.fromEntries(new URLSearchParams(corps));
         echanges.push(f);
@@ -373,3 +378,31 @@ describe('--org : viser une de ses organisations (en-tête standard X-Veridian-O
     assert.equal(echanges.at(-1).veridian_org, undefined);
   });
 });
+
+describe('veridian maj : la CLI se remplace par la version servie', () => {
+  test('version différente : le fichier lancé est remplacé, exécutable ; la seconde fois, déjà à jour', async () => {
+    const copie = join(tmp, 'veridian');
+    const actuelle = await readFile(CLI, 'utf8');
+    await writeFile(copie, actuelle, { mode: 0o755 });
+    CLI_SERVIE = `${actuelle}\n// version servie de test\n`;
+    const lancerCopie = () => new Promise((ok) => execFile(process.execPath, [copie, 'maj'], { env: { ...process.env, HOME: home, VERIDIAN_HUB: '' }, timeout: 20000 }, (err, stdout, stderr) => ok({ code: err ? err.code ?? 1 : 0, stdout, stderr })));
+    const r = await lancerCopie();
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /mis à jour/);
+    assert.equal(await readFile(copie, 'utf8'), CLI_SERVIE);
+    assert.ok(((await stat(copie)).mode & 0o111) !== 0, 'reste exécutable');
+    const deux = await lancerCopie();
+    assert.match(deux.stdout, /déjà à jour/);
+  });
+
+  test('version servie illisible : rien n\'est remplacé', async () => {
+    const copie = join(tmp, 'veridian');
+    const actuelle = await readFile(CLI, 'utf8');
+    await writeFile(copie, actuelle, { mode: 0o755 });
+    CLI_SERVIE = '<html>page d\'erreur</html>';
+    const r = await new Promise((ok) => execFile(process.execPath, [copie, 'maj'], { env: { ...process.env, HOME: home, VERIDIAN_HUB: '' }, timeout: 20000 }, (err, stdout, stderr) => ok({ code: err ? err.code ?? 1 : 0, stderr })));
+    assert.notEqual(r.code, 0);
+    assert.equal(await readFile(copie, 'utf8'), actuelle);
+  });
+});
+

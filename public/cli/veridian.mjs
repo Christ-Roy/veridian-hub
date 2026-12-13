@@ -18,7 +18,7 @@
  * et la sortie des outils. `kit` n'écrit jamais de secret : les harnais s'authentifient eux-mêmes auprès de la porte.
  */
 import { spawn } from 'node:child_process';
-import { chmod, copyFile, lstat, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -661,8 +661,35 @@ const AIDE = `veridian : connexion et outils Veridian
   veridian chercher <besoin>            trouve un outil pour un besoin
   veridian kit install                  installe les skills dans ~/.agents/skills et branche les harnais détectés
   veridian kit update                   met à jour le kit (sans effet si rien n'a changé)
+  veridian maj                          se met à jour depuis le Hub
   veridian --hub <url>                  autre Hub (staging)
 `;
+
+/**
+ * `veridian maj` : remplace CE fichier par la version servie par son Hub (`/cli/veridian.mjs`), d'un seul renommage (jamais un fichier
+ * à moitié écrit). 13/12 : la copie du bastion datait d'avant `--org` et l'ignorait en silence. Déjà à jour : rien n'est écrit.
+ */
+async function maj(opts) {
+  const hub = hubDe(opts, await lireCache());
+  let r;
+  try {
+    r = await fetch(`${hub}/cli/veridian.mjs`, { headers: { 'user-agent': 'veridian-cli' } });
+  } catch {
+    throw new Erreur(`Hub injoignable : ${hub}`);
+  }
+  if (!r.ok) throw new Erreur(`mise à jour refusée par le Hub (HTTP ${r.status})`);
+  const neuf = await r.text();
+  if (!neuf.startsWith('#!/usr/bin/env node') || !neuf.includes('async function principal()')) throw new Erreur('version servie illisible : rien n\'est remplacé');
+  const moi = await realpath(process.argv[1]);
+  if ((await readFile(moi, 'utf8')) === neuf) {
+    console.log('veridian est déjà à jour.');
+    return;
+  }
+  const temp = `${moi}.${process.pid}.neuf`;
+  await writeFile(temp, neuf, { mode: 0o755 });
+  await rename(temp, moi);
+  console.log(`veridian mis à jour depuis ${hub} : ${moi}`);
+}
 
 async function principal() {
   const { opts, commande, args } = analyser(process.argv.slice(2));
@@ -679,6 +706,8 @@ async function principal() {
       return commandeChercher(opts, args.join(' '));
     case 'kit':
       return commandeKit(opts, args[0]);
+    case 'maj':
+      return maj(opts);
     case undefined:
     case 'help':
     case '--help':
