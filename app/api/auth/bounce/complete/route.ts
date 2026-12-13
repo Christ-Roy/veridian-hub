@@ -148,8 +148,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   // Une session d'app suit la personne avec TOUS ses espaces : une app qui garde quelque chose d'une organisation que cette session n'ouvre pas reste fermée,
   // et on dit par où passer. Le cookie du rebond reste : elle y revient après son fournisseur.
-  // Une entrée de l'opérateur agit pour la personne : ce qu'elle a prouvé elle-même ces 30 derniers jours, rien de plus (lib/emprunt).
-  const preuve: Preuve = enEmprunt ? { par: 'personne' } : preuveDeSession(session);
+  // Une entrée de l'opérateur (emprunt journalisé) n'est pas arrêtée par la connexion obligatoire de l'organisation (Robert, 13/12 :
+  // l'emprunt d'un membre d'ASD finissait sur la page Infomaniak du client) ; elle n'emporte jamais les preuves de la personne.
+  const preuve: Preuve = enEmprunt ? { par: 'emprunt' } : preuveDeSession(session);
   const closes = user.supabaseUserId ? await fermees(prisma, user.supabaseUserId, preuve) : [];
   for (const f of closes) {
     if (!(await tientApp(prisma, f, parsed.app))) continue;

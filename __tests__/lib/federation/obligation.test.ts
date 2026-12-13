@@ -109,8 +109,14 @@ describe('fermees', () => {
     b.db.tenantConnexion.findMany.mockRejectedValueOnce(new Error('base'));
     await expect(fermees(b.db, MOI, { par: 'session' })).rejects.toThrow('base');
   });
-  it('une session d\'emprunt ne porte aucune preuve', () => {
-    expect(preuveDeSession({ user: { federeOrg: ORG, preuves: preuve().preuves, impersonated: true } })).toEqual({ par: 'session' });
+  // Robert, 13/12 : « l'impersonate sur mes tenants ne marche pas […] j'arrive pas à aller sur asd ». Un emprunt d'administrateur de plateforme
+  // (journalisé) se heurtait à la connexion obligatoire de l'organisation de la personne empruntée, qu'aucun opérateur ne peut franchir.
+  it('une session d\'emprunt est une preuve d\'opérateur, jamais les preuves de la personne empruntée', () => {
+    expect(preuveDeSession({ user: { federeOrg: ORG, preuves: preuve().preuves, impersonated: true } })).toEqual({ par: 'emprunt' });
+  });
+  it('emprunt : la connexion obligatoire n\'arrête pas l\'opérateur, même organisation reliée, sans passage ni accès gardé', async () => {
+    expect(await ids(base({ relie: true, passage: null }), { par: 'emprunt' })).toEqual([]);
+    expect(await ids(base({ relie: false }), { par: 'emprunt' })).toEqual([]);
   });
 });
 
