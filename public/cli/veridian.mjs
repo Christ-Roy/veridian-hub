@@ -240,10 +240,12 @@ async function resoudreOrg(s, demande) {
   if (r.erreur) throw new Erreur(r.texte || 'organisations illisibles');
   const espaces = JSON.parse(r.texte).espaces ?? [];
   const d = demande.trim().toLowerCase();
-  const trouves = espaces.filter((e) => e.id === demande || e.slug === demande || (e.nom ?? '').trim().toLowerCase() === d);
+  // Un préfixe d'identifiant d'au moins 8 caractères vaut s'il ne désigne qu'une organisation (13/12 : « 97bca36b » sortait en code 2).
+  const prefixe = /^[0-9a-f-]{8,35}$/i.test(demande) ? d : null;
+  const trouves = espaces.filter((e) => e.id === demande || e.slug === demande || (e.nom ?? '').trim().toLowerCase() === d || (prefixe !== null && e.id.toLowerCase().startsWith(prefixe)));
   const liste = espaces.map((e) => `${e.nom} (${e.id})`).join(', ') || 'aucune';
   if (trouves.length === 0) throw new Erreur(`organisation inconnue ou dont vous n'êtes pas membre : ${demande}. Les vôtres : ${liste}`, 2);
-  if (trouves.length > 1) throw new Erreur(`plusieurs organisations s'appellent « ${demande} » : préciser l'id parmi ${trouves.map((e) => e.id).join(', ')}`, 2);
+  if (trouves.length > 1) throw new Erreur(`« ${demande} » est ambigu : préciser l'id parmi ${trouves.map((e) => `${e.nom} (${e.id})`).join(', ')}`, 2);
   return trouves[0];
 }
 

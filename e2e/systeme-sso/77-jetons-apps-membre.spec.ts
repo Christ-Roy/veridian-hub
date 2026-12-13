@@ -116,6 +116,11 @@ cas(null, 'jetons d\'app d\'un membre : Notifuse, Prospection et CRM de son orga
   const jetonVise = vise.texte.split('\n').find((l) => /^ey[\w-]+\.[\w-]+\.[\w-]+$/.test(l.trim()))?.trim() ?? '';
   const { payload: pv } = await jwtVerify(jetonVise, jwks, { issuer: HUB_URL, audience: 'notifuse' });
   expect([pv.sub, pv.veridian_org], 'organisation signée dans le jeton').toEqual([M.hubUserId, T.id]);
+  // Préfixe court de 8 caractères (13/12 : « 97bca36b » sortait en code 2) : résolu parmi ses organisations, la même signée.
+  const court = await cliM(['jeton', 'notifuse', '--org', T.id.slice(0, 8)]);
+  const jetonCourt = court.texte.split('\n').find((l) => /^ey[\w-]+\.[\w-]+\.[\w-]+$/.test(l.trim()))?.trim() ?? '';
+  expect(court.code, `jeton --org <préfixe> : ${court.texte.slice(0, 200)}`).toBe(0);
+  expect((await jwtVerify(jetonCourt, jwks, { issuer: HUB_URL, audience: 'notifuse' })).payload.veridian_org, 'préfixe résolu en id complet').toBe(T.id);
   const etrangere = await cliM(['jeton', 'notifuse', '--org', '97bca36b-7881-47ae-83e4-d3e47c4ecebf']);
   expect([etrangere.code === 0, /organisation non ouverte/.test(etrangere.texte)], `--org sur une organisation dont M n'est pas membre : ${etrangere.texte.slice(0, 200)}`).toEqual([false, true]);
 
@@ -132,5 +137,5 @@ cas(null, 'jetons d\'app d\'un membre : Notifuse, Prospection et CRM de son orga
   expect([lu.code, /Cloudflare|1010|refusé/.test(lu.texte)], `notifuse-admin templates:list au nom du membre : ${lu.texte.slice(0, 300)}`).toEqual([0, false]);
   const dehors = await notifuseAdmin(jetonX, ['templates:list', slug]);
   expect(dehors.code, `notifuse-admin au nom d'une personne hors de l'organisation : ${dehors.texte.slice(0, 200)}`).not.toBe(0);
-  return `membre : ${vus.join(', ')} (sub = membre, aud = app, vérifiés sur le JWKS) ; hors de l'organisation : 3 refus « non ouverte » ; notifuse-admin (Python) : gabarits lus au nom du membre, refusé hors de l'organisation (code ${dehors.code}) ; --org : sa propre organisation signée, une organisation étrangère refusée`;
+  return `membre : ${vus.join(', ')} (sub = membre, aud = app, vérifiés sur le JWKS) ; hors de l'organisation : 3 refus « non ouverte » ; notifuse-admin (Python) : gabarits lus au nom du membre, refusé hors de l'organisation (code ${dehors.code}) ; --org : sa propre organisation signée (id complet et préfixe de 8), une organisation étrangère refusée`;
 }, { timeout: 600_000 });

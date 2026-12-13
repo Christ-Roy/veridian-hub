@@ -34,6 +34,9 @@ const ORG_P = '97bca36b-7881-47ae-83e4-d3e47c4ecebf';
 const ESPACES = [
   { id: ORG_P, nom: 'La Maison de la Plomberie', slug: 'guilhemjacquet', role: 'admin' },
   { id: '22222222-2222-4222-8222-222222222222', nom: 'Robert Brunon', slug: 'robertbrunon', role: 'owner' },
+  // Deux organisations au même début d'identifiant : un préfixe qui ne départage pas est refusé (13/12).
+  { id: 'abcdef12-1111-4111-8111-111111111111', nom: 'Jumelle A', slug: 'jumelle-a', role: 'member' },
+  { id: 'abcdef12-2222-4222-8222-222222222222', nom: 'Jumelle B', slug: 'jumelle-b', role: 'member' },
 ];
 let echanges = []; // corps des POST /api/oauth/token
 let CLI_SERVIE = ''; // ce que sert GET /cli/veridian.mjs
@@ -370,6 +373,23 @@ describe('--org : viser une de ses organisations (en-tête standard X-Veridian-O
     const r = await veridian(['jeton', 'notifuse', '--org', '33333333-3333-4333-8333-333333333333']);
     assert.equal(r.code, 1);
     assert.match(r.stderr, /organisation non ouverte/);
+  });
+
+  test('jeton --org <préfixe de 8 caractères> : résolu en id complet (13/12 : « 97bca36b » sortait en code 2)', async () => {
+    const r = await veridian(['jeton', 'notifuse', '--org', '97bca36b']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(echanges.at(-1).veridian_org, ORG_P);
+  });
+
+  test('préfixe ambigu : refus en code 2 avec les candidats ; préfixe trop court (< 8) : inconnu', async () => {
+    const r = await veridian(['jeton', 'notifuse', '--org', 'abcdef12']);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /ambigu/);
+    assert.doesNotMatch(r.stderr, /pas membre/);
+    assert.match(r.stderr, /abcdef12-1111.*abcdef12-2222|abcdef12-2222.*abcdef12-1111/);
+    assert.equal(echanges.length, 0);
+    const court = await veridian(['jeton', 'notifuse', '--org', '97bca3']);
+    assert.equal(court.code, 2);
   });
 
   test('sans --org : aucun veridian_org, l\'espace par défaut', async () => {
