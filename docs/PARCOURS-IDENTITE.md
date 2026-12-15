@@ -296,3 +296,16 @@ Rejouer à la main : copier le bloc `run:` de l'étape dans un fichier, `HUB_URL
 Le cron horaire `hub-reconcile-cron.yml` ne publie plus que des comptes dans ses logs (publics) et alerte quand
 `testResidue.total` dépasse `RESIDUE_SEUIL` (variable du dépôt, 0 par défaut). Entre 1 et le seuil :
 annotation, pas de rouge. Total absent : annotation « non mesuré ».
+
+## Connexion par code reçu par mail (15/12)
+
+Une adresse, un code, et c'est tout : pas de mot de passe à créer, pas de preuve à faire à part. Ordre de Robert relayé par Academy (une stagiaire sur une adresse Yahoo).
+
+- **Demande** : `POST /api/auth/code/demander` (origine du Hub, débit par IP). `lib/auth/connexion-code.ts` : débit par adresse (4 par heure), puis aiguillage. Un domaine d'organisation à connexion obligatoire ne reçoit rien : la réponse dit « fournisseur » et mène à `/connexion/<porte>`. Sinon un code à 6 chiffres part, valable 10 minutes, avec un lien qui porte le même code. La réponse est la même que l'adresse existe ou non.
+- **Stockage** : table `hub_app.connexion_codes`, clé = empreinte HMAC de l'adresse, valeur = empreinte HMAC du code. Ni l'adresse ni le code en clair. Cinq essais, comptés avant la comparaison.
+- **Vérification** : Auth.js, fournisseur `code` (`auth.ts`). Le lien ne consomme rien au chargement : la page `/auth/code` attend le clic.
+- **Compte existant** : entre, adresse prouvée si ce n'était pas le cas (`prouverParMail`). Compte protégé par la 2FA : refusé (`mfa_requise`), la 2FA reste exigée par le mot de passe.
+- **Compte inconnu** : créé comme à l'inscription (`supabaseUserId` = id, pas de mot de passe, adresse prouvée). Espace par défaut et mesure d'inscription en best-effort. Les préinscriptions se joignent au premier passage au tableau de bord, comme pour les autres comptes.
+- **Adresse secondaire d'un autre compte** : refusée (`adresse_secondaire`), aucun compte créé.
+- **Inchangé** : révocation sur `authAt`, `denyUnlessEmailProven`, un compte supprimé n'est pas repris par une recherche par `userId`.
+- **Épreuve** : `__tests__/lib/auth/connexion-code.test.ts` (vu rouge avant le code). Batterie `79-connexion-code` : la partie sans mail tourne ; le parcours complet est NON ABOUTI tant qu'il n'existe pas de boîte d'épreuve isolée (`e2e/systeme-sso/lib/boite.ts`).

@@ -1,4 +1,5 @@
 import { LoginForm } from '@/components/auth/LoginForm';
+import { CodeConnexion } from '@/components/auth/CodeConnexion';
 import { GoogleOneTap } from '@/components/auth/GoogleOneTap';
 import { VeridianHubLogo } from '@/components/icons/VeridianHubLogo';
 import { AppTree } from '@/components/auth/AppTree';
@@ -113,6 +114,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               allowOauth={allowOauth}
               bounceApp={safeAppHint}
             />
+            {allowEmail && <CodeConnexion bounceApp={safeAppHint} />}
           </Card>
           {/* Un compte local non relié n'a pas sa place ici : le retour lui rend l'écran de son outil,
               qui n'ouvre pas un second rebond automatique (§6bis.8.0, point 3). */}

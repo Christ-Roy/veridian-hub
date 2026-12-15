@@ -26,6 +26,28 @@ import { createOauthEventLogger } from '@/lib/auth/oauth-event-log';
 import { empruntRetire, impersonationExpiree } from '@/lib/auth/emprunt-bornes';
 import { normaliserEmail } from '@/lib/auth/email-normalize';
 import { verifierMotDePasse } from '@/lib/auth/plafond-compte';
+import { verifierCodeConnexion, verifsConnexionParIp } from '@/lib/auth/connexion-code';
+import { ipClient } from '@/lib/auth/ip-client';
+import { provisionDefaultWorkspace } from '@/lib/workspace/provision';
+import { hubSessionId, trackGoal } from '@/lib/analytics/track-event';
+
+/** Refus d'une connexion par code, avec son motif (le formulaire le lit). */
+class CodeRefuse extends CredentialsSignin {
+  constructor(motif: string) {
+    super();
+    this.code = motif;
+  }
+}
+
+/** Un compte né d'un code : même espace et même mesure que l'inscription par mot de passe (best-effort). */
+async function alCreationParCode(u: { id: string; email: string; name: string | null }): Promise<void> {
+  try {
+    await provisionDefaultWorkspace({ userId: u.id, email: u.email, name: u.name }, { prisma, actor: 'system:connexion-code' });
+  } catch (err) {
+    console.error('[connexion-code] espace par défaut', err instanceof Error ? err.message.slice(0, 160) : 'erreur');
+  }
+  void trackGoal({ userEmail: u.email, goal: 'signup', sessionId: hubSessionId(u.id), properties: { provider: 'code' } });
+}
 
 /** Trop d'échecs récents sur ce compte : le formulaire reçoit `code=rate_limited`, jamais « mot de passe faux ». */
 class CompteRalenti extends CredentialsSignin {
@@ -188,6 +210,20 @@ export const { auth, handlers, signIn, signOut, unstable_update } = NextAuth({
           name: user.name,
           image: user.image,
         };
+      },
+    }),
+    // Connexion par code reçu par mail (lib/auth/connexion-code.ts). Le code prouve l'adresse ; un compte protégé par la 2FA est refusé ici.
+    Credentials({
+      id: 'code',
+      name: 'Code par mail',
+      credentials: { email: {}, code: {} },
+      async authorize(credentials, request) {
+        if (!(await verifsConnexionParIp.enforce(ipClient(request.headers))).ok) throw new CodeRefuse('rate_limited');
+        const v = await verifierCodeConnexion(prisma, String(credentials?.email ?? ''), String(credentials?.code ?? ''), { alCreation: alCreationParCode });
+        if (v.etat === 'ok') return v.user;
+        if (v.etat === 'mfa') throw new CodeRefuse('mfa_requise');
+        if (v.etat === 'secondaire') throw new CodeRefuse('adresse_secondaire');
+        return null;
       },
     }),
   ],

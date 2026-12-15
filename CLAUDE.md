@@ -30,15 +30,11 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
 - **Signature vers les apps** : `lib/hmac/signature-hub.ts`, seul signataire, batterie comprise (`lib/signature-app.ts`, 27/11 : Academy refuse
   la v1). `HMAC_V2_APPS` (job) : apps en v2 (signature liée à la requête, usage unique) ; vide = v1. Prod : les cinq ; n'ajouter une app
   qu'après sa v2 servie ET mesurée. Une app ferme la v1 après un jour sans v1 reçue.
-- **Rebond refusé** : jamais muet (08/11, Robert renvoyé sans un mot). Tout refus va sur `/auth/bounce/error` qui
-  l'explique (`user_not_in_app`, `hub_user_conflict` : un compte d'app n'appartient qu'au premier compte Hub relié),
-  et laisse `[bounce][refus]` (app, code, hub_user_id, jamais l'adresse) ; un succès, `[bounce][reussi]`. Batterie : `09-adresses` ; `10-creation`
-  (OAuth jusqu'au fournisseur ; inscription pendant un déploiement : `SSO_PENDANT_DEPLOIEMENT=1 … 10-` après un push).
+- **Rebond refusé** : jamais muet (08/11). Tout refus va sur `/auth/bounce/error`, et laisse `[bounce][refus]` (jamais l'adresse).
+  Batterie : `09-adresses` ; `10-creation` (`SSO_PENDANT_DEPLOIEMENT=1 … 10-` après un push).
 - **Variables du job** : toute variable lue par le code est rendue par `deploy/hub.nomad.hcl` (source de la CI) ou
   déclarée facultative avec sa raison (`__tests__/contrat/variables-job.test.ts`). Une clé de `nomad/jobs/hub` se pose AVANT le déploiement.
-- **Essai** : le 5e mail Notifuse nourrit `tenant_trials` ; le tick (30 min) n'active qu'à 48 h. Drapeau
-  `TRIAL_MACHINE_ENABLED` (`lib/trial/flag.ts`) rendu par le template depuis `nomad/jobs/hub` : absent = 1, seul `0` coupe.
-  **Couper** : clé à 0, puis `nomad-v run hub`.
+- **Essai** : le 5e mail Notifuse nourrit `tenant_trials`, activation à 48 h. Couper : `TRIAL_MACHINE_ENABLED` à 0, puis `nomad-v run hub`.
 - **Academy** (22/11, Robert seul) : espace comme le CRM (`lib/apps/espace-app.ts`, tenant créé s'il manque).
   Plans à la main, hors Stripe et essai. Secret : `ACADEMY_HUB_API_SECRET` de `nomad/jobs/hub`.
 - **Accès** (30/11) : `lib/tenant-apps/acces.ts`. « affichage » : ouvert par défaut. « action » (MCP, délégation, rebond, emprunt) : de plus
@@ -58,12 +54,12 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
 - **Appartenance, rôle, délégation** (VER-245, contrat §5.19.3 à §5.19.5) : `lib/tenants/membres.ts` seul écrivain de
   `tenant_members`. Rôle porté aux apps (`ROLE_PORTE`) : fermé sans Robert. Liaisons (`DELEGATION_CIBLES`) : ouvertes, éteintes jusqu'au
   clic du propriétaire ; jamais de jeton à `act` sans « garde servie ». Organisation unique (§5.19.6, `hub org`). Cas 21 à 26.
-- **Adresses** (§5.19.6 à 8) : changement fermé chez Academy et pour un compte non relié ; l'ancienne adresse annule 72 h. 30 à 33, 42.
+- **Adresses** (§5.19.6 à 8) : annulation 72 h. 30 à 33, 42.
+- **Connexion par code mail** (15/12, `lib/auth/connexion-code.ts`, fournisseur `code`) : 2FA toujours exigée. Épreuve 79 (boîte absente). `docs/PARCOURS-IDENTITE.md`.
 - **Fournisseur d'une organisation** (§5.19.6) : OIDC ou SAML, `hub org idp` ou à l'écran (essai avant). Session bornée à l'org. 39, 41.
 - **Connexion obligatoire** (§5.19.6, VER-261) : `hub org connexion`. Lecture d'espaces : `Preuve` (`lib/federation/obligation.ts`). 46.
 - **Connexions extérieures** (`docs/CONNECTEURS.md`) : ouvertes par défaut (29/11), aucun appel réel en épreuve. 43.
-- **Fournisseurs** (`docs/INTEGRATIONS.md`) : Microsoft, Google, Infomaniak ; le Hub garde le refresh token, rend un jeton par usage aux
-  apps signées. Banc d'essai `/dashboard/admin/integrations` (provisoire : cible = « Connecter » dans le CRM et Notifuse).
+- **Fournisseurs** (`docs/INTEGRATIONS.md`) : Microsoft, Google, Infomaniak ; refresh token au Hub. Banc : `/dashboard/admin/integrations`.
 - **CSP** (VER-265) : nonce (`lib/security/csp.ts`), bloquante (`CSP_MODE=appliquer`, retour `rapport`) ; rapports `[csp_violation]` ;
   garde : cas 52 ; zod sans eval (`lib/zod-sans-eval.ts`).
 - **Garde rapide** : `__tests__/contrat/` (révocation sans `iat`, `authAt`, rebond, origines) ; tout nouvel

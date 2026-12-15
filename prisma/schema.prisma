@@ -639,6 +639,17 @@ model UserEmailCode {
   @@schema("hub_app")
 }
 
+/// Code de connexion par mail (15/12, lib/auth/connexion-code.ts). Clé = empreinte de l'adresse, jamais l'adresse ni le code en clair.
+model ConnexionCode {
+  cle           String   @id
+  codeEmpreinte String   @map("code_empreinte")
+  essais        Int      @default(0)
+  expireLe      DateTime @map("expire_le")
+
+  @@map("connexion_codes")
+  @@schema("hub_app")
+}
+
 /// Adresse pré-inscrite dans une organisation (VER-227 S1, lib/tenants/preinscription.ts) : jointe au premier passage avec l'adresse PROUVÉE.
 model TenantPreinscription {
   id          String    @id @default(cuid())
