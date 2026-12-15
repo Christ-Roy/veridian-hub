@@ -49,6 +49,7 @@ export const META_OUTILS = [
       properties: {
         besoin: { type: 'string', description: 'Le besoin en quelques mots.' },
         app: { type: 'string', description: "Facultatif : limiter à une app (clé rendue par la recherche, ex. 'analytics')." },
+        tous: { type: 'boolean', description: "Avec app : tous les outils de l'app et leurs paramètres, sans limite (sa référence : veridian docs <app>)." },
       },
       required: ['besoin'],
     },
@@ -409,9 +410,18 @@ async function appelerOutil(db: DbPorte, qui: Appelant, nom: string, args: Recor
   if (nom === 'chercher_outils') {
     const besoin = typeof args.besoin === 'string' ? args.besoin : '';
     const app = typeof args.app === 'string' && args.app ? args.app : undefined;
-    const trouves = chercher(cat.outils, besoin, app);
+    // 15/12 (ordre de Robert, doc client centralisée au Hub) : `tous` avec une app rend sa liste entière et ses paramètres, la référence
+    // que `veridian docs <app>` imprime. Générée à chaque appel depuis ce que l'app sert : elle ne peut pas retarder sur l'app.
+    const tous = args.tous === true && app !== undefined;
+    const trouves = tous ? cat.outils.filter((o) => o.app === app) : chercher(cat.outils, besoin, app);
     return texte({
-      outils: trouves.map((o, i) => ({ nom: o.nom, description: o.description, ...origine(o), ...(i < SIGNATURES_RECHERCHE && !o.externe ? { signature: signatureOutil(o.nom, o.inputSchema, exigeAutorisation(o)) } : {}) })),
+      outils: trouves.map((o, i) => ({
+        nom: o.nom,
+        description: o.nom === HUB_PROGRAMME.nom && tous ? OUTIL_PROGRAMME.description : o.description,
+        ...origine(o),
+        ...(tous ? { parametres: o.inputSchema, ...(o.annotations ? { annotations: o.annotations } : {}) } : {}),
+        ...((tous || i < SIGNATURES_RECHERCHE) && !o.externe ? { signature: signatureOutil(o.nom, o.inputSchema, exigeAutorisation(o)) } : {}),
+      })),
       apps: ['hub', ...cat.apps.map((a) => a.appKey)],
       ...(cat.injoignables.length ? { injoignables: cat.injoignables } : {}),
       ...(trouves.length === 0 ? { conseil: 'Aucun outil ne correspond : reformuler, ou chercher avec app=<cle>.' } : {}),

@@ -11,6 +11,7 @@
  *   veridian <app> <outil> --help       décrit un outil et ses paramètres
  *   veridian <app> <outil> --cle val    exécute un outil ; ou un JSON entre apostrophes : '{"limit":2}'
  *   veridian chercher <besoin>          trouve un outil pour un besoin
+ *   veridian docs [<app>]               référence générée par la porte : apps du compte, ou chaque outil d'une app et ses paramètres
  *   veridian kit install | update       installe les skills dans ~/.agents/skills et branche les harnais détectés
  *   veridian --hub <url>                autre Hub (staging) : par défaut https://app.veridian.site
  *
@@ -280,10 +281,11 @@ async function sessionMcp(opts) {
   return { hub: hubDe(opts, c), jeton: jetonAcces };
 }
 
-/** Lecture seule : `chercher_outils` rend au plus 10 outils (sans besoin, les 10 premiers) et la liste des apps du compte. */
-async function chercherOutils(s, besoin, app) {
+/** Lecture seule : `chercher_outils` rend la liste des apps du compte et au plus 10 outils ; `tous` avec une app : toute sa liste (15/12). */
+async function chercherOutils(s, besoin, app, tous = false) {
   const args = { besoin };
   if (app) args.app = app;
+  if (app && tous) args.tous = true;
   const r = await rpc(s.hub, s.jeton, 'chercher_outils', args);
   if (r.erreur) throw new Erreur(r.texte || 'recherche refusée');
   return JSON.parse(r.texte);
@@ -296,7 +298,7 @@ function imprimerOutils(app, r) {
   } else {
     console.log(`Outils de ${app} :`);
     for (const o of outils) console.log(`  ${o.nom}: ${o.description}`);
-    if (outils.length >= 10) console.log('(10 premiers seulement : précisez avec « veridian chercher <besoin> »)');
+    if (outils.length === 10 && !outils[0].parametres) console.log('(10 premiers seulement : Hub antérieur au 15/12 ; précisez avec « veridian chercher <besoin> »)');
   }
   console.log(`Détail d'un outil : veridian ${app} <outil> --help`);
 }
@@ -379,7 +381,7 @@ async function commandeApp(opts, app, args) {
   const s = await sessionMcp(opts);
   const [outil, ...reste] = args;
   if (!outil || outil === '--help' || outil === '-h') {
-    const r = await chercherOutils(s, '', app);
+    const r = await chercherOutils(s, '', app, true);
     if (!r.apps?.includes(app)) throw new Erreur(`app inconnue ou non ouverte sur ce compte : ${app}. Apps : ${(r.apps ?? []).join(', ')}`, 2);
     imprimerOutils(app, r);
     return;
@@ -577,7 +579,7 @@ async function kit(opts) {
   const apps = [...new Set(racine.apps ?? [])].filter((a) => RE_APP.test(a));
   const parApp = {};
   for (const app of apps) {
-    const r = await chercherOutils(s, '', app);
+    const r = await chercherOutils(s, '', app, true);
     parApp[app] = r.outils ?? [];
   }
 
@@ -649,6 +651,70 @@ async function commandeKit(opts, sous) {
 
 // ---------------------------------------------------------------- aide et répartition
 
+/**
+ * `veridian docs [<app>]` : la référence client, générée à chaque appel depuis ce que sert la porte (ordre de Robert, 15/12/2026 :
+ * « une doc pour les apps »). Sans app : les apps du compte et leurs outils. Avec une app : chaque outil, sa description et ses
+ * paramètres, en Markdown. Rien n'est écrit à la main : la doc ne peut pas retarder sur l'app.
+ */
+async function docs(opts, app) {
+  const s = await sessionMcp(opts);
+  if (!app) {
+    const r = await chercherOutils(s, '', undefined);
+    const lignes = ['# Veridian : apps de votre compte', '', 'Référence d\'une app : `veridian docs <app>`. Exécuter un outil : `veridian <app> <outil> --cle valeur`.', ''];
+    for (const a of r.apps ?? []) {
+      const t = await rpc(s.hub, s.jeton, 'chercher_outils', { besoin: '', app: a, tous: true });
+      const n = t.erreur ? '?' : (JSON.parse(t.texte).outils ?? []).length;
+      lignes.push(`- **${a}** : ${n} outils`);
+    }
+    if (r.injoignables?.length) lignes.push('', `Injoignables pour l'instant : ${r.injoignables.join(', ')}`);
+    console.log(lignes.join('\n'));
+    return;
+  }
+  if (!RE_APP.test(app)) throw new Erreur(`nom d'app illisible : ${app}`, 2);
+  const t = await rpc(s.hub, s.jeton, 'chercher_outils', { besoin: '', app, tous: true });
+  if (t.erreur) throw new Erreur(t.texte || 'référence refusée');
+  const r = JSON.parse(t.texte);
+  if (!r.apps?.includes(app)) throw new Erreur(`app inconnue ou non ouverte sur ce compte : ${app}. Apps : ${(r.apps ?? []).join(', ')}`, 2);
+  const lignes = [`# ${app} : référence des outils`, '', `> Générée par la porte du Hub à partir de ce que sert ${app} (${new Date().toISOString().slice(0, 10)}).`,
+    `> Exécuter : \`veridian ${app} <outil> --cle valeur\` ; \`--org <id|nom>\` pour une de vos organisations.`, ''];
+  for (const o of r.outils ?? []) {
+    const court = o.nom.startsWith(`${app}.`) ? o.nom.slice(app.length + 1) : o.nom;
+    const ecrit = o.annotations?.readOnlyHint === true ? 'lecture' : 'écriture';
+    lignes.push(`## \`${court}\` (${ecrit})`, '', o.description ?? '', '');
+    const props = o.parametres?.properties ?? {};
+    const requis = new Set(o.parametres?.required ?? []);
+    const entrees = Object.entries(props);
+    if (entrees.length) {
+      lignes.push('| Paramètre | Type | Description |', '|---|---|---|');
+      for (const [k, v] of entrees) lignes.push(`| \`--${k}\`${requis.has(k) ? ' (obligatoire)' : ''} | ${v.type ?? (v.enum ? 'choix' : '?')}${v.enum ? ` : ${v.enum.join(', ')}` : ''} | ${String(v.description ?? '').replace(/\|/g, '/')} |`);
+      lignes.push('');
+    }
+  }
+  console.log(lignes.join('\n'));
+}
+
+/**
+ * Registre de couverture du CLI CLIENT (Robert, 15/12/2026 : « bien distinguer le CLI admin Veridian du CLI des clients »).
+ * Chaque commande déclare les routes du Hub qu'elle appelle ; une commande `hub <outil>` passe par la porte MCP et fait le même geste
+ * que la route d'écran citée (même code, mêmes droits). Lu par scripts/ci/api-reference.py (`veridian __couverture`) : une route
+ * d'administration citée ici est une FUITE et refuse le push ; un outil `hub.*` disparu de la porte aussi.
+ */
+const COMMANDES = [
+  { nom: 'login', aide: 'connexion (device flow : un code à saisir dans le navigateur)', routes: [['POST', '/api/oauth/device_authorization'], ['POST', '/api/oauth/token']] },
+  { nom: 'whoami', aide: 'la personne connectée', routes: [['GET', '/api/oauth/userinfo']] },
+  { nom: 'logout', aide: 'révoque la connexion au Hub, puis efface le cache', routes: [['POST', '/api/oauth/revoke']] },
+  { nom: 'jeton', aide: 'JWT d\'app (RFC 8693) pour un script, `--org` pour une de ses organisations', routes: [['POST', '/api/oauth/token']] },
+  { nom: '<app> [<outil>]', aide: 'liste, décrit et exécute les outils d\'une app par la porte MCP (rien de codé par app)', routes: [['POST', '/api/mcp']] },
+  { nom: 'chercher', aide: 'trouve un outil pour un besoin, toutes apps confondues', routes: [['POST', '/api/mcp']] },
+  { nom: 'kit', aide: 'installe ou met à jour les skills et branche les harnais d\'IA détectés', routes: [['POST', '/api/mcp']] },
+  { nom: 'docs', aide: 'référence des apps du compte, ou d\'une app (outils, descriptions, paramètres), générée par la porte', routes: [['POST', '/api/mcp']] },
+  { nom: 'maj', aide: 'se remplace par la version servie par son Hub (/cli/veridian.mjs)', routes: [] },
+  { nom: 'hub integrations_lister', outil: 'hub.integrations_lister', aide: 'liaisons entre les apps de mon organisation, comme /dashboard/liaisons', routes: [] },
+  { nom: 'hub integrations_regler', outil: 'hub.integrations_regler', aide: 'allumer ou éteindre une liaison, même geste que le formulaire de /dashboard/liaisons', routes: [['POST', '/api/integrations/regler']] },
+  { nom: 'hub mon_compte', outil: 'hub.mon_compte', aide: 'mon compte : adresse, espaces, plans, essai, apps ouvertes', routes: [] },
+  { nom: 'hub executer_programme', outil: 'hub.executer_programme', aide: 'traitement en masse par un petit programme, quand Mon IA l\'a ouvert', routes: [] },
+];
+
 const AIDE = `veridian : connexion et outils Veridian
 
   veridian login                        connexion (device flow)
@@ -661,6 +727,7 @@ const AIDE = `veridian : connexion et outils Veridian
   veridian <app> <outil> --cle valeur   exécute un outil (ou un JSON entre apostrophes)
   veridian <app> <outil> --org <id|nom> l'exécute dans cette organisation (sans --org : l'espace par défaut)
   veridian chercher <besoin>            trouve un outil pour un besoin
+  veridian docs [<app>]                 référence des apps, ou d'une app (outils, paramètres), en Markdown
   veridian kit install                  installe les skills dans ~/.agents/skills et branche les harnais détectés
   veridian kit update                   met à jour le kit (sans effet si rien n'a changé)
   veridian maj                          se met à jour depuis le Hub
@@ -696,6 +763,9 @@ async function maj(opts) {
 async function principal() {
   const { opts, commande, args } = analyser(process.argv.slice(2));
   switch (commande) {
+    case '__couverture':
+      process.stdout.write(`${JSON.stringify({ cli: 'veridian', mode: 'client', commandes: COMMANDES.map((c) => ({ mode: 'client', ...c })) }, null, 2)}\n`);
+      return;
     case 'login':
       return login(opts);
     case 'whoami':
@@ -710,6 +780,8 @@ async function principal() {
       return commandeKit(opts, args[0]);
     case 'maj':
       return maj(opts);
+    case 'docs':
+      return docs(opts, args[0]);
     case undefined:
     case 'help':
     case '--help':

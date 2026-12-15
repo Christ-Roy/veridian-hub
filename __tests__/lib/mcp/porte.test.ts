@@ -124,6 +124,15 @@ describe('catalogue fédéré', () => {
     const r2 = json(await appel('chercher_outils', { besoin: 'objectif conversion' }, f));
     expect(r2.outils[0].nom).toBe('analytics.creer_objectif');
   });
+  it('tous avec une app : la liste entière et les paramètres (référence de veridian docs), au-delà des 10 de la recherche', async () => {
+    const outils = Array.from({ length: 14 }, (_, i) => ({ name: `outil_${i}`, description: `Outil ${i}.`, inputSchema: { type: 'object', properties: { n: { type: 'number' } } } }));
+    const r = json(await appel('chercher_outils', { besoin: '', app: 'analytics', tous: true }, appFactice({ outils })));
+    expect(r.outils).toHaveLength(14);
+    expect(r.outils[13]).toMatchObject({ nom: 'analytics.outil_13', parametres: { properties: { n: { type: 'number' } } } });
+    const sans = json(await appel('chercher_outils', { besoin: '', app: 'analytics' }, appFactice({ outils })));
+    expect(sans.outils).toHaveLength(10);
+    expect(sans.outils[0].parametres).toBeUndefined();
+  });
   it('une app non activée pour ce compte n\'est pas proposée', async () => {
     db.tenantApp.lignes[0].enabled = false;
     const r = json(await appel('chercher_outils', { besoin: 'visites' }, appFactice()));

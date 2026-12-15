@@ -64,8 +64,8 @@ function traiterRpc(msg) {
     const liste = Object.entries(OUTILS)
       .filter(([k]) => !app || k === app)
       .flatMap(([, v]) => v)
-      .slice(0, 10)
-      .map((o) => ({ nom: o.nom, description: o.description }));
+      .slice(0, a.tous && app ? undefined : 10)
+      .map((o) => ({ nom: o.nom, description: o.description, ...(a.tous && app ? { parametres: PARAMS, annotations: { readOnlyHint: o.nom.endsWith('lister') } } : {}) }));
     return texteOutil({ outils: liste, apps: ['hub', ...Object.keys(OUTILS)] });
   }
   if (p.name === 'decrire_outil') {
@@ -157,6 +157,26 @@ describe('commandes par app', () => {
     assert.match(r.stdout, /notifuse\.contacts_lister/);
     assert.match(r.stdout, /notifuse\.campagne_envoyer/);
     assert.doesNotMatch(r.stdout, /crm\.api_lire/);
+  });
+
+  test('veridian docs <app> : la référence de l\'app en Markdown, chaque outil et ses paramètres (15/12)', async () => {
+    const r = await veridian(['docs', 'notifuse']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /^# notifuse : référence des outils/m);
+    assert.match(r.stdout, /## `contacts_lister` \(lecture\)/);
+    assert.match(r.stdout, /## `campagne_envoyer` \(écriture\)/);
+    assert.match(r.stdout, /\| `--limit` \| integer \| Nombre maximum de lignes \|/);
+    assert.doesNotMatch(r.stdout, /crm\.api_lire/);
+  });
+
+  test('veridian docs : les apps du compte et leur nombre d\'outils ; app inconnue refusée en code 2', async () => {
+    const r = await veridian(['docs']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /\*\*notifuse\*\* : 2 outils/);
+    assert.match(r.stdout, /\*\*crm\*\* : 1 outils/);
+    const inconnue = await veridian(['docs', 'jeu']);
+    assert.equal(inconnue.code, 2);
+    assert.match(inconnue.stderr, /app inconnue/);
   });
 
   test('veridian <app> <outil> --help décrit l\'outil et ses paramètres', async () => {

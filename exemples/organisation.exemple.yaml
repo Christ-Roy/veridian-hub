@@ -1,0 +1,25 @@
+# Organisation as code (docs/ORGANISATION-AS-CODE.md) : hub appliquer exemples/organisation.exemple.yaml --a-blanc
+# Adresses fictives. Le fichier d'un vrai client vit dans SON dossier (~/veridian-formation/clients/<client>/organisation.yaml), jamais dans ce dépôt public.
+nom: École Exemple
+responsable:
+  email: direction@ecole-exemple.test
+  nom: Camille Exemple
+# tenant: <tenant_id du Hub>       # facultatif : sinon créée ou retrouvée avec le compte du responsable
+type: organisation
+marque:
+  primaire: "#1f6f5c"
+  accent: "#e0a526"
+membres:                           # pré-inscrits 30 jours ; ils entrent avec leur adresse prouvée
+  - email: adjointe@ecole-exemple.test
+    role: admin
+  - stagiaire.un@ecole-exemple.test
+apps:
+  notifuse:                        # sans section : l'app est cochée, rien d'autre
+  academy:                         # passée telle quelle à `academy-admin appliquer` (veridian-academy, docs/ORGANISATION-AS-CODE.md)
+    reglages:
+      heures_prevues: 14
+      message_accueil: "Bienvenue ! Commencez par le module 1."
+    stagiaires:
+      - email: stagiaire.un@ecole-exemple.test
+        parcours:
+          de_cote: [ecosysteme]
