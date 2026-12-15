@@ -3,7 +3,7 @@
 > Généré par `python3 scripts/ci/api-reference.py --ecrire` depuis le code (routes, registres des deux CLI, outils de la porte MCP,
 > `cli/exemptions.tsv`). Ne pas éditer à la main : le push est refusé si ce fichier diffère de ce que l'on régénère.
 
-**231 routes** : 89 par une commande, 70 écran, 50 machine, **22 à couvrir** (dette du 15/12/2026, ne fait que baisser).
+**231 routes** : 97 par une commande, 81 écran, 53 machine, **0 à couvrir** (dette du 15/12/2026, ne fait que baisser).
 
 ## Deux CLI
 
@@ -79,11 +79,20 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | `veridian <app> [<outil>]` | liste, décrit et exécute les outils d'une app par la porte MCP (rien de codé par app) | `POST /api/mcp` |
 | `veridian chercher` | trouve un outil pour un besoin, toutes apps confondues | `POST /api/mcp` |
 | `veridian docs` | référence des apps du compte, ou d'une app (outils, descriptions, paramètres), générée par la porte | `POST /api/mcp` |
+| `veridian hub adresses_lister` | mes adresses de connexion : principale, prouvée, secondaires (lecture) | `GET /api/account/adresses` |
+| `veridian hub coffre_journal` | le journal du coffre de mon organisation, sans valeur (propriétaire ou admin) | `GET /api/coffre/audit` |
+| `veridian hub coffre_lister` | les secrets du coffre de mon organisation, sans valeur (lecture) | `GET /api/coffre` |
+| `veridian hub coffre_retirer` | retirer un secret du coffre par son identifiant (propriétaire ou admin) | `DELETE /api/coffre/[id]` |
 | `veridian hub executer_programme` | traitement en masse par un petit programme, quand Mon IA l'a ouvert | outil `hub.executer_programme` de la porte |
+| `veridian hub federation_lister` | le fournisseur de connexion de mon organisation relié à mon compte (lecture) | `GET /api/account/federation` |
+| `veridian hub gmail_essai` | envoyer un mail d'essai par mon Gmail, à mon adresse | `POST /api/gmail/test-send` |
+| `veridian hub ia_branchements` | les IA branchées à mon compte, sans clé (lecture) | `GET /api/ia/branchement` |
 | `veridian hub integrations_lister` | liaisons entre les apps de mon organisation, comme /dashboard/liaisons | outil `hub.integrations_lister` de la porte |
 | `veridian hub integrations_regler` | allumer ou éteindre une liaison, même geste que le formulaire de /dashboard/liaisons | `POST /api/integrations/regler` |
 | `veridian hub invitation_revoquer` | révoquer une invitation que j'ai envoyée à une autre app | `POST /api/invitations/revoke/[id]` |
+| `veridian hub methodes_connexion` | mes méthodes de connexion reliées, sans jeton (lecture) | `GET /api/account/connected-providers` |
 | `veridian hub mon_compte` | mon compte : adresse, espaces, plans, essai, apps ouvertes | outil `hub.mon_compte` de la porte |
+| `veridian hub nom_modifier` | changer le nom affiché de mon compte ; l'adresse se change à l'écran | outil `hub.nom_modifier` de la porte |
 | `veridian hub organisation_compte_service_revoquer` | révoquer un compte de service de mon organisation (propriétaire ou admin) | `DELETE /api/organisations/comptes-service/[id]` |
 | `veridian hub organisation_comptes_service` | comptes de service de mon organisation, sans secret (propriétaire ou admin) | `GET /api/organisations/comptes-service` |
 | `veridian hub organisation_regler` | régler mon organisation (type, nom affiché, couleurs), comme /dashboard/organisation sans le logo | `POST /api/organisations/regler` |
@@ -102,17 +111,17 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | GET | `/.well-known/oauth-authorization-server` | `app/.well-known/oauth-authorization-server/route.ts` | machine : découverte OAuth (RFC 8414), lue par les clients MCP et veridian |
 | GET | `/.well-known/oauth-protected-resource` | `app/.well-known/oauth-protected-resource/route.ts` | machine : découverte de la ressource protégée (RFC 9728), lue par les clients MCP |
 | GET | `/.well-known/oauth-protected-resource/api/mcp` | `app/.well-known/oauth-protected-resource/api/mcp/route.ts` | machine : découverte de la ressource protégée de la porte MCP, lue par les clients MCP |
-| GET | `/api/account/adresses` | `app/api/account/adresses/route.ts` | **à couvrir** : adresses de mon compte : veridian hub adresses |
-| POST | `/api/account/adresses` | `app/api/account/adresses/route.ts` | **à couvrir** : changer d'adresse (preuve envoyée à la nouvelle) : veridian hub adresses |
+| GET | `/api/account/adresses` | `app/api/account/adresses/route.ts` | `veridian hub adresses_lister` |
+| POST | `/api/account/adresses` | `app/api/account/adresses/route.ts` | écran : changer d'adresse : preuve récente (24 h) exigée à l'écran, preuve envoyée à la nouvelle ; la porte n'a aucune preuve récente de connexion. Pas d'équivalent CLI |
 | POST | `/api/account/adresses/annuler` | `app/api/account/adresses/annuler/route.ts` | écran : lien d'annulation reçu par l'ANCIENNE adresse (72 h) : un clic de la personne, jamais un script |
-| GET | `/api/account/connected-providers` | `app/api/account/connected-providers/route.ts` | **à couvrir** : méthodes de connexion de mon compte : veridian hub mon_compte |
+| GET | `/api/account/connected-providers` | `app/api/account/connected-providers/route.ts` | `veridian hub methodes_connexion` |
 | DELETE | `/api/account/connected-providers/[provider]` | `app/api/account/connected-providers/[provider]/route.ts` | écran : retirer une méthode de connexion : preuve récente dans le navigateur (sécurité du compte) |
-| GET | `/api/account/federation` | `app/api/account/federation/route.ts` | **à couvrir** : fournisseur d'organisation relié à mon compte : veridian hub mon_compte |
+| GET | `/api/account/federation` | `app/api/account/federation/route.ts` | `veridian hub federation_lister` |
 | POST | `/api/account/federation` | `app/api/account/federation/route.ts` | écran : relier ou délier son compte au fournisseur de son organisation : aller-retour chez le fournisseur |
 | POST | `/api/account/password` | `app/api/account/password/route.ts` | écran : mot de passe : saisi par la personne, jamais passé à un CLI ni à une IA |
-| PATCH | `/api/account/profile` | `app/api/account/profile/route.ts` | **à couvrir** : nom et préférences de mon compte : veridian hub profil |
+| PATCH | `/api/account/profile` | `app/api/account/profile/route.ts` | écran : nom : outil hub.nom_modifier (veridian hub nom_modifier) ; adresse : écran, preuve récente (24 h) exigée, que la porte n'a pas |
 | GET | `/api/account/recent-subscription` | `app/api/account/recent-subscription/route.ts` | écran : retour de paiement Stripe affiché après le Checkout |
-| POST | `/api/account/sessions/revoke-all` | `app/api/account/sessions/revoke-all/route.ts` | **à couvrir** : se déconnecter partout : veridian hub deconnecter_partout |
+| POST | `/api/account/sessions/revoke-all` | `app/api/account/sessions/revoke-all/route.ts` | écran : se déconnecter partout : geste à l'écran ; coupe aussi la session de l'appelant, sans preuve récente côté porte |
 | POST | `/api/admin/alerte-test` | `app/api/admin/alerte-test/route.ts` | `hub alerte-test` |
 | GET | `/api/admin/appartenance` | `app/api/admin/appartenance/route.ts` | `hub reconcile` |
 | GET | `/api/admin/audit-log` | `app/api/admin/audit-log/route.ts` | `hub audit` |
@@ -222,15 +231,15 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | POST | `/api/auth/session-hint/refresh` | `app/api/auth/session-hint/refresh/route.ts` | écran : indice de session du navigateur (connexion silencieuse des apps) |
 | POST | `/api/auth/signup` | `app/api/auth/signup/route.ts` | écran : inscription par la page ; équivalent admin : hub users:create |
 | POST | `/api/billing/checkout` | `app/api/billing/checkout/route.ts` | écran : paiement Stripe Checkout : la carte se saisit chez Stripe, par la personne |
-| GET | `/api/coffre` | `app/api/coffre/route.ts` | **à couvrir** : coffre clients de mon organisation, sans valeur : veridian hub coffre |
-| POST | `/api/coffre` | `app/api/coffre/route.ts` | **à couvrir** : poser un secret au coffre de mon organisation : veridian hub coffre |
-| DELETE | `/api/coffre/[id]` | `app/api/coffre/[id]/route.ts` | **à couvrir** : retirer un secret du coffre : veridian hub coffre |
-| PUT | `/api/coffre/[id]` | `app/api/coffre/[id]/route.ts` | **à couvrir** : remplacer un secret du coffre : veridian hub coffre |
+| GET | `/api/coffre` | `app/api/coffre/route.ts` | `veridian hub coffre_lister` |
+| POST | `/api/coffre` | `app/api/coffre/route.ts` | écran : poser un secret : la valeur se saisit à l'écran, jamais en argument d'outil (docs/COFFRE.md, docs/MON-IA.md) |
+| DELETE | `/api/coffre/[id]` | `app/api/coffre/[id]/route.ts` | `veridian hub coffre_retirer` |
+| PUT | `/api/coffre/[id]` | `app/api/coffre/[id]/route.ts` | écran : faire tourner un secret : la nouvelle valeur se saisit à l'écran, jamais en argument d'outil (docs/COFFRE.md) |
 | POST | `/api/coffre/alerte` | `app/api/coffre/alerte/route.ts` | machine : alerte de volume du Worker coffre-clients, signée |
 | POST | `/api/coffre/app` | `app/api/coffre/app/route.ts` | machine : jeton de lecture du coffre pour une app signée |
-| GET | `/api/coffre/audit` | `app/api/coffre/audit/route.ts` | **à couvrir** : journal du coffre de mon organisation : veridian hub coffre |
+| GET | `/api/coffre/audit` | `app/api/coffre/audit/route.ts` | `veridian hub coffre_journal` |
 | GET | `/api/config` | `app/api/config/route.ts` | machine : configuration publique lue par les pages |
-| POST | `/api/connecteurs` | `app/api/connecteurs/route.ts` | **à couvrir** : brancher un connecteur extérieur à mon organisation : veridian hub connecteurs |
+| POST | `/api/connecteurs` | `app/api/connecteurs/route.ts` | écran : brancher un connecteur : preuve récente et consentement chez le fournisseur dans le navigateur (retour /api/connecteurs/retour) |
 | GET | `/api/connecteurs/retour` | `app/api/connecteurs/retour/route.ts` | écran : retour du fournisseur après consentement (navigateur) |
 | POST | `/api/cron/alerte` | `app/api/cron/alerte/route.ts` | machine : tâche planifiée (CRON_SECRET), jouée par all-cron |
 | POST | `/api/cron/cleanup-orphan-users` | `app/api/cron/cleanup-orphan-users/route.ts` | machine : tâche planifiée (CRON_SECRET), jouée par all-cron |
@@ -244,7 +253,7 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | POST | `/api/cron/trial-tick` | `app/api/cron/trial-tick/route.ts` | machine : tâche planifiée (CRON_SECRET), toutes les 30 min |
 | POST | `/api/csp` | `app/api/csp/route.ts` | machine : rapports de violation CSP envoyés par le navigateur |
 | POST | `/api/delegation/jeton` | `app/api/delegation/jeton/route.ts` | machine : jeton de délégation demandé par une app signée |
-| POST | `/api/delegation/paires` | `app/api/delegation/paires/route.ts` | **à couvrir** : paires de délégation de mon organisation : veridian hub integrations_lister (à étendre) |
+| POST | `/api/delegation/paires` | `app/api/delegation/paires/route.ts` | machine : appelée par une app signée (jeton de délégation), jamais par une personne ; les liaisons se lisent par hub.integrations_lister |
 | POST | `/api/delegation/poignees` | `app/api/delegation/poignees/route.ts` | machine : poignées de délégation demandées par une app après l'OIDC (id_token) |
 | POST | `/api/evenements/analytics/lot` | `app/api/evenements/analytics/lot/route.ts` | machine : événements poussés par Analytics, signés |
 | POST | `/api/evenements/notifuse` | `app/api/evenements/notifuse/route.ts` | machine : événements poussés par Mail, signés |
@@ -254,19 +263,19 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | GET | `/api/fournisseurs/[fournisseur]/retour` | `app/api/fournisseurs/[fournisseur]/retour/route.ts` | écran : retour du fournisseur après consentement (navigateur) |
 | GET | `/api/gmail/connect` | `app/api/gmail/connect/route.ts` | écran : consentement Google pour l'envoi Gmail (navigateur) |
 | GET | `/api/gmail/connect/callback` | `app/api/gmail/connect/callback/route.ts` | écran : retour Google après consentement (navigateur) |
-| POST | `/api/gmail/disconnect` | `app/api/gmail/disconnect/route.ts` | **à couvrir** : débrancher Gmail : veridian hub gmail |
-| POST | `/api/gmail/test-send` | `app/api/gmail/test-send/route.ts` | **à couvrir** : mail d'essai par Gmail : veridian hub gmail |
+| POST | `/api/gmail/disconnect` | `app/api/gmail/disconnect/route.ts` | écran : débrancher Gmail : geste à l'écran ; reconnecter exige un consentement Google dans le navigateur |
+| POST | `/api/gmail/test-send` | `app/api/gmail/test-send/route.ts` | `veridian hub gmail_essai` |
 | GET | `/api/health` | `app/api/health/route.ts` | `hub doctor` |
 | GET | `/api/hub/connexions-ia` | `app/api/hub/connexions-ia/route.ts` | machine : assistants IA reliés à un compte, lus par les apps signées |
-| POST | `/api/ia/abonnement` | `app/api/ia/abonnement/route.ts` | **à couvrir** : abonnement Mon IA : veridian hub ia |
-| POST | `/api/ia/activation` | `app/api/ia/activation/route.ts` | **à couvrir** : activer Mon IA : veridian hub ia |
+| POST | `/api/ia/abonnement` | `app/api/ia/abonnement/route.ts` | écran : abonnement Claude de Mon IA : connexion chez Anthropic dans le navigateur, engagement de dépense (loi 1) |
+| POST | `/api/ia/activation` | `app/api/ia/activation/route.ts` | écran : interrupteur de Mon IA par app : une IA ne s'ouvre pas elle-même l'accès aux apps, allumé à la main (docs/MON-IA.md) |
 | GET | `/api/ia/atelier/connecter` | `app/api/ia/atelier/connecter/route.ts` | écran : connexion de l'atelier IA depuis la page Mon IA |
 | POST | `/api/ia/atelier/connecter` | `app/api/ia/atelier/connecter/route.ts` | écran : connexion de l'atelier IA depuis la page Mon IA |
-| POST | `/api/ia/atelier/fermer` | `app/api/ia/atelier/fermer/route.ts` | **à couvrir** : fermer l'atelier IA : veridian hub ia |
-| POST | `/api/ia/atelier/lecture-seule` | `app/api/ia/atelier/lecture-seule/route.ts` | **à couvrir** : atelier IA en lecture seule : veridian hub ia |
-| POST | `/api/ia/atelier/outil` | `app/api/ia/atelier/outil/route.ts` | **à couvrir** : ouvrir ou fermer un outil à l'atelier IA : veridian hub ia |
-| DELETE | `/api/ia/branchement` | `app/api/ia/branchement/route.ts` | **à couvrir** : débrancher une IA : veridian hub ia (admin : hub ia) |
-| GET | `/api/ia/branchement` | `app/api/ia/branchement/route.ts` | **à couvrir** : IA branchée à mon compte : veridian hub ia (admin : hub ia) |
+| POST | `/api/ia/atelier/fermer` | `app/api/ia/atelier/fermer/route.ts` | écran : fermer l'atelier : débranche l'abonnement Claude et coupe le volume, sans preuve récente côté porte |
+| POST | `/api/ia/atelier/lecture-seule` | `app/api/ia/atelier/lecture-seule/route.ts` | machine : appelée par l'atelier IA, signée par lui ; jamais par une personne |
+| POST | `/api/ia/atelier/outil` | `app/api/ia/atelier/outil/route.ts` | machine : appelée par l'atelier IA pour un tour de conversation, signée par lui ; les outils sont ceux de la porte |
+| DELETE | `/api/ia/branchement` | `app/api/ia/branchement/route.ts` | écran : débrancher une IA : geste à l'écran ; la porte n'a aucune preuve récente, un jeton volé couperait l'IA sans trace (docs/MON-IA.md) |
+| GET | `/api/ia/branchement` | `app/api/ia/branchement/route.ts` | `veridian hub ia_branchements` |
 | POST | `/api/ia/branchement` | `app/api/ia/branchement/route.ts` | écran : brancher une IA avec sa clé : saisie par la personne, jamais en argument (docs/MON-IA.md) |
 | POST | `/api/ia/chat` | `app/api/ia/chat/route.ts` | écran : fenêtre de discussion du tableau de bord |
 | POST | `/api/ia/etat` | `app/api/ia/etat/route.ts` | écran : état de la fenêtre de discussion (affichée seulement si elle répond) |
@@ -340,11 +349,20 @@ Les outils de chaque app passent par `veridian <app> <outil>` ; leur liste vit d
 | `decrire_outil` | Rend la description et le schéma des paramètres d'un outil trouvé par chercher_outils. |
 | `executer_outil` | Exécute un outil d'une app Veridian au nom de l'utilisateur connecté. Lire d'abord ses paramètres avec decrire_outil. |
 | `executer_programme` | Pour traiter beaucoup de lignes (extraire, filtrer, déplacer d'une app à l'autre) sans les lire une à une : exécute du JavaScript qui appelle les outils Veridian en boucle, et ne rend que la valeur de son return (16 000 caractères). Le code est le corps d'une fonction async. Il dispose de : await outil("<app>.<outil>", {arguments}) qui rend la donnée de l'outil ou lève une erreur ; sauver(etat) pour garder où on en est (petit, JSON) ; reprise, la valeur passée en paramètre ; journal(texte) ; await pause(ms). Ni réseau, ni fichiers, ni modules. Bornes : 45 s, 200 appels, 4 de front, 64 Mo, 1 Mo par réponse d'outil (paginer). Au-delà de 45 s, le programme est arrêté et la réponse rend la dernière valeur sauvée : relancer le même code avec reprise. Lire d'abord les outils avec decrire_outil, qui rend aussi leur signature TypeScript (outil("<app>.<outil>", {…}), avec la mention « à nommer dans autoriser » quand il le faut). Un outil qui modifie des données doit être nommé dans autoriser. Exemple : let i = reprise?.page ?? 0, n = reprise?.n ?? 0; for (;;) { const p = await outil("prospection.lister_epingles", {page: i}); if (!p.lignes?.length) return {n}; n += p.lignes.length; i++; sauver({page: i, n}); } |
+| `hub.adresses_lister` | Mes adresses de connexion : l'adresse principale, si elle est prouvée, et les adresses secondaires prouvées. Lecture seule. |
+| `hub.coffre_journal` | Le journal du coffre de mon organisation : qui a lu, posé ou retiré quoi, et quand. Jamais de valeur. Propriétaire ou admin seulement. Lecture seule. |
+| `hub.coffre_lister` | Les secrets du coffre de mon organisation, avec leur nom, leur genre, leur app et les quatre derniers caractères. Jamais la valeur : elle ne sort d'aucun outil. Lecture seule. |
+| `hub.coffre_retirer` | Retirer un secret du coffre de mon organisation, par son identifiant (rendu par hub.coffre_lister). Irréversible : poser le secret à nouveau passe par l'écran. Propriétaire ou admin seulement. |
 | `hub.executer_programme` | Traiter en masse, en une fois et en boucle : extraire, importer, copier ou déplacer des milliers de lignes, contacts, prospects ou fiches d'une app à l'autre, par lots, par un petit programme JavaScript. À préférer dès que l'on répéterait le même outil. |
+| `hub.federation_lister` | Le fournisseur de connexion de mon organisation relié à mon compte (SSO), par espace. Lecture seule. |
+| `hub.gmail_essai` | Envoie un mail d'essai par mon compte Gmail, à mon adresse, pour vérifier que l'envoi fonctionne de bout en bout. |
+| `hub.ia_branchements` | Les IA branchées à mon compte (fournisseur, modèle, quatre derniers caractères de la clé, date). Jamais la clé. Lecture seule. |
 | `hub.integrations_lister` | Liaisons entre les apps de mon organisation (Prospection vers CRM, Mail vers CRM…) : sens, allumée (par défaut ou réglée) ou éteinte, qui l'a changée et quand, dernier passage, dernière erreur. |
 | `hub.integrations_regler` | Allumer ou éteindre une liaison entre deux apps de mon organisation. Actives par défaut entre les apps ouvertes. Éteindre : direct, et cela tient. Rallumer une liaison jamais confirmée rend un lien que le propriétaire confirme dans Veridian. Propriétaire ou admin seulement. |
 | `hub.invitation_revoquer` | Révoquer une invitation que j'ai envoyée à une autre app (elle expire aussitôt). Seul celui qui l'a envoyée peut la révoquer. Une invitation déjà acceptée ne se révoque pas. |
+| `hub.methodes_connexion` | Les méthodes de connexion reliées à mon compte (Google, Microsoft, mot de passe). Aucun jeton n'est rendu. Lecture seule. |
 | `hub.mon_compte` | Mon compte Veridian : adresse, espaces, plans, essai en cours, apps ouvertes à la connexion IA. |
+| `hub.nom_modifier` | Changer le nom affiché de mon compte, dans les apps et dans les documents de mes organisations. Ne change jamais l'adresse : celle-ci se change à l'écran, avec une preuve récente. |
 | `hub.organisation_compte_service_revoquer` | Révoquer un compte de service de mon organisation : ses jetons ne passent plus, immédiatement. Une ligne d'audit par révocation. Propriétaire ou admin seulement. |
 | `hub.organisation_comptes_service` | Lister les comptes de service de mon organisation (nom, identifiant client, portées, création, dernier usage). Jamais de secret. Propriétaire ou admin seulement. |
 | `hub.organisation_regler` | Régler mon organisation : type (individuel ou organisation), nom affiché, couleurs de marque. Même geste que /dashboard/organisation, sans le logo (il se pose à l'écran). Propriétaire ou admin seulement. Les apps ouvertes et leurs réglages restent à l'opérateur Veridian. |

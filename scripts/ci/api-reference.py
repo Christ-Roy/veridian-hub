@@ -35,7 +35,7 @@ PREFIXES_ADMIN = ("/api/admin/", "/api/cron/")
 NATURES = {"machine", "ecran", "a_couvrir"}
 # Cliquet de la dette (15/12/2026 : 49 routes à couvrir). Le chiffre ne fait que baisser : couvrir une route oblige à le baisser
 # du même nombre, et une route neuve ne s'exempte jamais en « a_couvrir ». Le garde exige l'égalité exacte.
-DETTE_PLAFOND = 22
+DETTE_PLAFOND = 0
 PLANCHER_ROUTES = 150
 PLANCHER_OUTILS = 4
 
@@ -168,6 +168,7 @@ def main():
         non_abouti(f"extraction des routes suspecte ({len(routes)}, plancher {PLANCHER_ROUTES})")
     # Outils du Hub rangés dans lib/mcp/outils-hub/ (un fichier par domaine) : la porte les branche, la CLI les appelle.
     outils = outils_porte(os.path.join(RACINE, "lib", "mcp", "porte.ts"))
+    # Outils du Hub rangés par domaine (lib/mcp/outils-hub/*.ts, 15/12) : la porte les branche, la liste vit là.
     for fichier in sorted(glob.glob(os.path.join(RACINE, "lib", "mcp", "outils-hub", "*.ts"))):
         outils += outils_porte(fichier)
     if len(outils) < PLANCHER_OUTILS:

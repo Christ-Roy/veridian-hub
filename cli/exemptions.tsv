@@ -7,17 +7,14 @@ GET	/.well-known/jwks.json	machine	clés publiques des JWT, lues par les apps qu
 GET	/.well-known/oauth-authorization-server	machine	découverte OAuth (RFC 8414), lue par les clients MCP et veridian
 GET	/.well-known/oauth-protected-resource	machine	découverte de la ressource protégée (RFC 9728), lue par les clients MCP
 GET	/.well-known/oauth-protected-resource/api/mcp	machine	découverte de la ressource protégée de la porte MCP, lue par les clients MCP
-GET	/api/account/adresses	a_couvrir	adresses de mon compte : veridian hub adresses
-POST	/api/account/adresses	a_couvrir	changer d'adresse (preuve envoyée à la nouvelle) : veridian hub adresses
+POST	/api/account/adresses	ecran	changer d'adresse : preuve récente (24 h) exigée à l'écran, preuve envoyée à la nouvelle ; la porte n'a aucune preuve récente de connexion. Pas d'équivalent CLI
 POST	/api/account/adresses/annuler	ecran	lien d'annulation reçu par l'ANCIENNE adresse (72 h) : un clic de la personne, jamais un script
-GET	/api/account/connected-providers	a_couvrir	méthodes de connexion de mon compte : veridian hub mon_compte
 DELETE	/api/account/connected-providers/[provider]	ecran	retirer une méthode de connexion : preuve récente dans le navigateur (sécurité du compte)
-GET	/api/account/federation	a_couvrir	fournisseur d'organisation relié à mon compte : veridian hub mon_compte
 POST	/api/account/federation	ecran	relier ou délier son compte au fournisseur de son organisation : aller-retour chez le fournisseur
 POST	/api/account/password	ecran	mot de passe : saisi par la personne, jamais passé à un CLI ni à une IA
-PATCH	/api/account/profile	a_couvrir	nom et préférences de mon compte : veridian hub profil
+PATCH	/api/account/profile	ecran	nom : outil hub.nom_modifier (veridian hub nom_modifier) ; adresse : écran, preuve récente (24 h) exigée, que la porte n'a pas
 GET	/api/account/recent-subscription	ecran	retour de paiement Stripe affiché après le Checkout
-POST	/api/account/sessions/revoke-all	a_couvrir	se déconnecter partout : veridian hub deconnecter_partout
+POST	/api/account/sessions/revoke-all	ecran	se déconnecter partout : geste à l'écran ; coupe aussi la session de l'appelant, sans preuve récente côté porte
 POST	/api/admin/delegation/poignee	machine	épreuve de batterie (comptes de test marqués seulement), appelée par e2e/systeme-sso
 POST	/api/admin/emprunt	ecran	entrer chez un client depuis l'écran d'administration (session d'admin, jamais la clé) ; équivalent CLI : hub open
 POST	/api/admin/integrations	ecran	banc d'essai provisoire de la page Intégrations (session d'admin, même origine, ses propres comptes)
@@ -49,15 +46,12 @@ POST	/api/auth/session-hint/clear	ecran	indice de session du navigateur (connexi
 POST	/api/auth/session-hint/refresh	ecran	indice de session du navigateur (connexion silencieuse des apps)
 POST	/api/auth/signup	ecran	inscription par la page ; équivalent admin : hub users:create
 POST	/api/billing/checkout	ecran	paiement Stripe Checkout : la carte se saisit chez Stripe, par la personne
-GET	/api/coffre	a_couvrir	coffre clients de mon organisation, sans valeur : veridian hub coffre
-POST	/api/coffre	a_couvrir	poser un secret au coffre de mon organisation : veridian hub coffre
-DELETE	/api/coffre/[id]	a_couvrir	retirer un secret du coffre : veridian hub coffre
-PUT	/api/coffre/[id]	a_couvrir	remplacer un secret du coffre : veridian hub coffre
+POST	/api/coffre	ecran	poser un secret : la valeur se saisit à l'écran, jamais en argument d'outil (docs/COFFRE.md, docs/MON-IA.md)
+PUT	/api/coffre/[id]	ecran	faire tourner un secret : la nouvelle valeur se saisit à l'écran, jamais en argument d'outil (docs/COFFRE.md)
 POST	/api/coffre/alerte	machine	alerte de volume du Worker coffre-clients, signée
 POST	/api/coffre/app	machine	jeton de lecture du coffre pour une app signée
-GET	/api/coffre/audit	a_couvrir	journal du coffre de mon organisation : veridian hub coffre
 GET	/api/config	machine	configuration publique lue par les pages
-POST	/api/connecteurs	a_couvrir	brancher un connecteur extérieur à mon organisation : veridian hub connecteurs
+POST	/api/connecteurs	ecran	brancher un connecteur : preuve récente et consentement chez le fournisseur dans le navigateur (retour /api/connecteurs/retour)
 GET	/api/connecteurs/retour	ecran	retour du fournisseur après consentement (navigateur)
 POST	/api/cron/alerte	machine	tâche planifiée (CRON_SECRET), jouée par all-cron
 POST	/api/cron/cleanup-orphan-users	machine	tâche planifiée (CRON_SECRET), jouée par all-cron
@@ -71,7 +65,7 @@ GET	/api/cron/trial-tick	machine	tâche planifiée (CRON_SECRET), toutes les 30 
 POST	/api/cron/trial-tick	machine	tâche planifiée (CRON_SECRET), toutes les 30 min
 POST	/api/csp	machine	rapports de violation CSP envoyés par le navigateur
 POST	/api/delegation/jeton	machine	jeton de délégation demandé par une app signée
-POST	/api/delegation/paires	a_couvrir	paires de délégation de mon organisation : veridian hub integrations_lister (à étendre)
+POST	/api/delegation/paires	machine	appelée par une app signée (jeton de délégation), jamais par une personne ; les liaisons se lisent par hub.integrations_lister
 POST	/api/delegation/poignees	machine	poignées de délégation demandées par une app après l'OIDC (id_token)
 POST	/api/evenements/analytics/lot	machine	événements poussés par Analytics, signés
 POST	/api/evenements/notifuse	machine	événements poussés par Mail, signés
@@ -81,18 +75,16 @@ POST	/api/fournisseurs/[fournisseur]/jeton	machine	jeton d'un fournisseur rendu 
 GET	/api/fournisseurs/[fournisseur]/retour	ecran	retour du fournisseur après consentement (navigateur)
 GET	/api/gmail/connect	ecran	consentement Google pour l'envoi Gmail (navigateur)
 GET	/api/gmail/connect/callback	ecran	retour Google après consentement (navigateur)
-POST	/api/gmail/disconnect	a_couvrir	débrancher Gmail : veridian hub gmail
-POST	/api/gmail/test-send	a_couvrir	mail d'essai par Gmail : veridian hub gmail
+POST	/api/gmail/disconnect	ecran	débrancher Gmail : geste à l'écran ; reconnecter exige un consentement Google dans le navigateur
 GET	/api/hub/connexions-ia	machine	assistants IA reliés à un compte, lus par les apps signées
-POST	/api/ia/abonnement	a_couvrir	abonnement Mon IA : veridian hub ia
-POST	/api/ia/activation	a_couvrir	activer Mon IA : veridian hub ia
+POST	/api/ia/abonnement	ecran	abonnement Claude de Mon IA : connexion chez Anthropic dans le navigateur, engagement de dépense (loi 1)
+POST	/api/ia/activation	ecran	interrupteur de Mon IA par app : une IA ne s'ouvre pas elle-même l'accès aux apps, allumé à la main (docs/MON-IA.md)
 GET	/api/ia/atelier/connecter	ecran	connexion de l'atelier IA depuis la page Mon IA
 POST	/api/ia/atelier/connecter	ecran	connexion de l'atelier IA depuis la page Mon IA
-POST	/api/ia/atelier/fermer	a_couvrir	fermer l'atelier IA : veridian hub ia
-POST	/api/ia/atelier/lecture-seule	a_couvrir	atelier IA en lecture seule : veridian hub ia
-POST	/api/ia/atelier/outil	a_couvrir	ouvrir ou fermer un outil à l'atelier IA : veridian hub ia
-DELETE	/api/ia/branchement	a_couvrir	débrancher une IA : veridian hub ia (admin : hub ia)
-GET	/api/ia/branchement	a_couvrir	IA branchée à mon compte : veridian hub ia (admin : hub ia)
+POST	/api/ia/atelier/fermer	ecran	fermer l'atelier : débranche l'abonnement Claude et coupe le volume, sans preuve récente côté porte
+POST	/api/ia/atelier/lecture-seule	machine	appelée par l'atelier IA, signée par lui ; jamais par une personne
+POST	/api/ia/atelier/outil	machine	appelée par l'atelier IA pour un tour de conversation, signée par lui ; les outils sont ceux de la porte
+DELETE	/api/ia/branchement	ecran	débrancher une IA : geste à l'écran ; la porte n'a aucune preuve récente, un jeton volé couperait l'IA sans trace (docs/MON-IA.md)
 POST	/api/ia/branchement	ecran	brancher une IA avec sa clé : saisie par la personne, jamais en argument (docs/MON-IA.md)
 POST	/api/ia/chat	ecran	fenêtre de discussion du tableau de bord
 POST	/api/ia/etat	ecran	état de la fenêtre de discussion (affichée seulement si elle répond)

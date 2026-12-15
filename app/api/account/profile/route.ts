@@ -17,8 +17,7 @@ import { normaliserEmail } from '@/lib/auth/email-normalize';
 import { writeAuditLog } from '@/lib/admin/audit-log';
 import { prevenirAncienne } from '@/lib/adresses/annulation';
 import { direArret, verifierApps } from '@/lib/adresses/garde';
-import { pushUserToApps } from '@/lib/identity/push-user';
-import { suivreOrganisationsDe } from '@/lib/organisations/emission';
+import { diffuserNom } from '@/lib/account/nom';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
@@ -126,11 +125,8 @@ export async function PATCH(req: Request) {
       console.error('[account/profile] email proof failed (non-blocking):', err);
     });
   }
-  if (name !== undefined && user.supabaseUserId) {
-    const hubUserId = user.supabaseUserId;
-    // Les apps, puis le document de chaque organisation où la personne figure (son nom y est) : sans faire attendre l'écran (27/11).
-    void pushUserToApps({ hubUserId, name }).catch(() => undefined).then(() => suivreOrganisationsDe(prisma, hubUserId)).catch(() => undefined);
-  }
+  // Les apps, puis le document de chaque organisation où la personne figure : sans faire attendre l'écran (27/11). Même geste pour la porte.
+  if (name !== undefined && user.supabaseUserId) diffuserNom(user.supabaseUserId, name);
 
   return NextResponse.json({ ok: true });
 }

@@ -15,6 +15,7 @@ import { AppDebit, AppInjoignable, type SessionOutils } from './client-app';
 import { listerIntegrations } from '@/lib/delegation/interrupteur';
 import { reglerEtSuivre } from '@/lib/delegation/regler';
 import { estOrganisation, jouerOrganisation, OUTILS_ORGANISATION } from './outils-hub/organisation';
+import { executerCompte, OUTILS_COMPTE } from './outils-hub/compte';
 
 import type { DbObligation } from '@/lib/federation/obligation';
 import { estCompteDeTest } from '@/lib/email/compte-de-test';
@@ -27,7 +28,7 @@ import { ACTION_DEBUT } from './programmes-lus';
 import { AUTORISER_MAX, CODE_MAX_CAR, DELAI_MS, executerProgramme, exigeAutorisation, ETAT_MAX_CAR, prendrePlace, presenter, REPONSE_MAX_OCTETS, type Contenu } from './programme';
 import { ouvrirMoteur, programmeConfigure } from './programme-moteur';
 
-export type DbPorte = Pick<PrismaClient, 'integrationPaire' | 'integrationDemande' | 'evenementAbonnement' | 'user' | 'mcpApp' | 'tenantApp' | 'tenant' | 'tenantTrial' | 'tenantMember' | 'organisation' | 'auditLog' | 'oauthServiceAccount'> & DbObligation;
+export type DbPorte = Pick<PrismaClient, 'integrationPaire' | 'integrationDemande' | 'evenementAbonnement' | 'user' | 'userEmail' | 'iaBranchement' | 'iaActivation' | 'iaSession' | 'mcpApp' | 'tenantApp' | 'tenant' | 'tenantTrial' | 'tenantMember' | 'organisation' | 'auditLog' | 'oauthServiceAccount'> & DbObligation;
 
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 
@@ -290,7 +291,7 @@ async function jouer(
       r = await integrations(db, qui, o, params, espaces, tenantId);
     } else if (estOrganisation(o.nom)) { r = await jouerOrganisation(o.nom, { db: db as never, qui, tenantId: tenantId ?? seulEspace(espaces), params });
     } else if (o.app === 'hub') {
-      throw new AppInjoignable(`${o.nom} ne se joue pas ici`);
+      r = await executerCompte(db, qui, o, params, tenantId ?? seulEspace(espaces));
     } else {
       if (!app || (app.externe && p.programme)) throw new AppInjoignable(`${o.nom} ne se joue pas ici`);
       const s = p.session ? await p.session(o.app) : await sessionOuCreation(app, qui, { ...deps, db }, tenantId);
@@ -408,7 +409,7 @@ async function appelerOutil(db: DbPorte, qui: Appelant, nom: string, args: Recor
   const arrivee = Date.now();
   if (qui.service && nom === 'executer_programme') return texte("Un programme est réservé aux personnes. Rien n'a été fait.", true);
   const dirige = async () => (await tousEspaces(db, qui.hubUserId, qui.preuve)).vivants.some((e) => roleOrg(e.role) !== 'member');
-  const outilsHub = [...OUTILS_HUB, HUB_LISTER, ...(args.nom === HUB_REGLER.nom || nom === 'chercher_outils' ? ((await dirige()) ? [HUB_REGLER] : []) : []), ...(programmeOffert(deps) ? [HUB_PROGRAMME] : [])];
+  const outilsHub = [...OUTILS_HUB, ...OUTILS_COMPTE, HUB_LISTER, ...(args.nom === HUB_REGLER.nom || nom === 'chercher_outils' ? ((await dirige()) ? [HUB_REGLER] : []) : []), ...(programmeOffert(deps) ? [HUB_PROGRAMME] : [])];
   const cat = await catalogue(db, qui, outilsHub, deps);
   if (nom === 'chercher_outils') {
     const besoin = typeof args.besoin === 'string' ? args.besoin : '';

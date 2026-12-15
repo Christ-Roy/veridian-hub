@@ -112,7 +112,7 @@ class Garde(unittest.TestCase):
         self.assertIn("dette nouvelle", out)
 
     def test_dette_remboursee_baisse_le_plafond(self):
-        remplacer(self.d, "cli/exemptions.tsv", "GET\t/api/account/adresses\ta_couvrir", "GET\t/api/account/adresses\tecran")
+        remplacer(self.d, "scripts/ci/api-reference.py", "DETTE_PLAFOND = 0", "DETTE_PLAFOND = 1")
         rc, out = jouer(self.d)
         self.assertEqual(rc, 1, out)
         self.assertIn("baisser DETTE_PLAFOND", out)
