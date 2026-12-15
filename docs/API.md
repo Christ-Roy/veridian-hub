@@ -29,6 +29,7 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | `hub billing-state` | état billing consolidé d'une app (read-only) | `POST /api/admin/tenant-billing-state` |
 | `hub compte-service` | comptes de service PLATEFORME (VER-283) : creer (secret rangé au coffre, jamais affiché), lister, revoquer, run (jeton passé à une commande, jamais écrit) | `GET /api/admin/comptes-service`<br>`POST /api/admin/comptes-service`<br>`DELETE /api/admin/comptes-service/[id]`<br>`POST /api/oauth/token` |
 | `hub comptes` | comptes provisionnés : liste (lecture seule) et migration vers provisionne_max | `GET /api/admin/comptes-provisionnes`<br>`POST /api/admin/comptes-provisionnes` |
+| `hub couverture` | doc des apps centralisée au Hub : le registre de couverture de chaque app (<app>-admin __couverture), agrégé ; 0 toutes, 1 une app sans registre (nommée), 2 illisible | — |
 | `hub crm-retraits` | retraits du CRM retenus par le fusible (VER-203) : liste ou --rejouer <hub_user_id> | `GET /api/admin/crm-retraits`<br>`POST /api/admin/crm-retraits` |
 | `hub delete-tenant` | supprime le tenant Hub (exige --confirm) | `DELETE /api/admin/delete-tenant` |
 | `hub doctor` | self-test Hub + secret admin | `GET /api/health`<br>`GET /api/admin/list-tenants` |

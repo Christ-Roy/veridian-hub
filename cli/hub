@@ -1221,6 +1221,47 @@ def _admin_de(app):
     return None
 
 
+def _cli_admin(app):
+    """La commande d'administration d'une app, qu'elle sache `appliquer` ou non : PATH, sinon le dépôt voisin."""
+    import shutil
+    nom, depot = ADMIN_DES_APPS.get(app, (f"{app}-admin", f"veridian-{app}"))
+    voisin = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), depot, "cli", nom)
+    return shutil.which(nom) or (voisin if os.access(voisin, os.X_OK) else None)
+
+
+def cmd_couverture(a):
+    """La doc des apps centralisée au Hub (ordre de Robert, 15/12) : le registre de chaque app (`<app>-admin __couverture`), agrégé.
+    Sortie 0 : toutes les apps ont un registre ; 1 : une app n'en a pas encore (nommée) ; 2 : un registre illisible."""
+    import subprocess
+    lignes, manque, illisible = [], [], []
+    hub_reg = couverture(build_parser())
+    lignes.append({"app": "hub", "cli": "hub + veridian", "admin": len(hub_reg["commandes"]), "client": "porte MCP (veridian)", "registre": "cli/hub"})
+    for app in APPS_ORG:
+        outil = _cli_admin(app)
+        if not outil:
+            manque.append(app)
+            lignes.append({"app": app, "registre": None, "manque": "aucune commande d'administration trouvée"})
+            continue
+        p = subprocess.run([outil, "__couverture"], capture_output=True, text=True, timeout=60)
+        try:
+            r = json.loads(p.stdout)
+        except ValueError:
+            manque.append(app)
+            lignes.append({"app": app, "cli": os.path.basename(outil), "registre": None, "manque": "pas de `__couverture` (registre de couverture)"})
+            continue
+        if not isinstance(r, dict) or not isinstance(r.get("commandes"), list):
+            illisible.append(app)
+            continue
+        modes = {}
+        for c in r["commandes"]:
+            modes[c.get("mode", "?")] = modes.get(c.get("mode", "?"), 0) + 1
+        routes = {tuple(x) for c in r["commandes"] for x in (c.get("routes") or [])}
+        lignes.append({"app": app, "cli": os.path.basename(outil), "commandes": len(r["commandes"]), "par_mode": modes, "routes_couvertes": len(routes),
+                       "exemptions": len(r.get("exemptions") or []), "registre": outil})
+    print(json.dumps({"apps": lignes, **({"sans_registre": manque} if manque else {}), **({"illisibles": illisible} if illisible else {})}, ensure_ascii=False, indent=2))
+    sys.exit(2 if illisible else 1 if manque else 0)
+
+
 def cmd_appliquer(a):
     import csv
     import subprocess
@@ -1347,6 +1388,7 @@ COUVERTURE = {
             ("GET", A + "organisations/[id]/connexion"), ("PUT", A + "organisations/[id]/connexion"),
             ("POST", A + "organisations/[id]/connexion"), ("DELETE", A + "organisations/[id]/connexion")],
     "test-organisation": [("POST", A + "tenants/[id]/test")],
+    "couverture": [],
     "appliquer": [("POST", A + "users-lookup"), ("POST", A + "users/create"), ("GET", A + "organisations/[id]"), ("PUT", A + "organisations/[id]"),
                   ("POST", A + "organisations/[id]/membres")],
     "raw": [],
@@ -1638,6 +1680,9 @@ def build_parser():
     sp.add_argument("--modules", help="apps séparées par une virgule : academy, notifuse (Mail : RENOMME l'espace au nom affiché)")
     sp.add_argument("--reglages", help="JSON par app")
     sp.set_defaults(func=cmd_org)
+
+    sp = sub.add_parser("couverture", help="doc des apps centralisée au Hub : le registre de couverture de chaque app (<app>-admin __couverture), agrégé ; 0 toutes, 1 une app sans registre (nommée), 2 illisible")
+    sp.set_defaults(func=cmd_couverture)
 
     sp = sub.add_parser("appliquer", help="organisation as code : un fichier YAML ou JSON par client (responsable, organisation, marque, membres, une section par app passée à <app>-admin appliquer) ; rejouable ; 0 fait, 1 en partie ou refusé, 2 erreur")
     sp.add_argument("fichier", help="docs/ORGANISATION-AS-CODE.md ; modèle : exemples/organisation.exemple.yaml")
