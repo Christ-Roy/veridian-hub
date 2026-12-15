@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           # Fetch depth 0 pour que check-test-mapping puisse faire
           # `git diff origin/main...HEAD`. Sinon le diff renvoie tout.
@@ -100,7 +100,7 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: 'pnpm'
@@ -212,7 +212,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           submodules: recursive  # shared/ submodule veridian-infra
@@ -271,7 +271,7 @@ jobs:
         id: build1
         if: steps.version.outputs.reprise != 'true'
         continue-on-error: true
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
@@ -287,7 +287,7 @@ jobs:
       # Échecs passagers du push GHCR (« context deadline exceeded »).
       - name: Build and push (second essai)
         if: steps.build1.outcome == 'failure' && steps.version.outputs.reprise != 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
@@ -346,7 +346,7 @@ jobs:
       JOB_FILE: deploy/hub.nomad.hcl
       PROD_URL: https://app.veridian.site
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         # Le HCL vit dans le repo (deploy/) — pas besoin du submodule ici.
 
       - name: Install SSH key (bastion Nomad, clé contrainte V2)
@@ -435,12 +435,12 @@ jobs:
     # 03:06:59Z par http-generic-401-bf, sonde suivante en 403) ; l'IP de sortie de rise est en liste blanche (infra).
     runs-on: [self-hosted, veridian-jit]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           submodules: recursive  # shared/ submodule veridian-infra
           token: ${{ secrets.CR_PAT }}  # PAT cross-repo (veridian-infra privé)
       # Nos runners n'ont pas Node préinstallé : setup-node AVANT pnpm/action-setup (spawn npm ENOENT au premier run, 30/11).
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       # L'auto-installateur de pnpm/action-setup sort en 127 sur nos runners (30/11) : pnpm par npm, après setup-node.
@@ -491,7 +491,7 @@ jobs:
           [ "$ECHECS" -eq 0 ] || { echo "::error::$ECHECS contrôle(s) d'identité en échec"; exit 1; }
       - name: Upload trace on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hub-prod-smoke-trace
           path: test-results/
