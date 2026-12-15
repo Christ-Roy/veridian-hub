@@ -14,6 +14,7 @@ import { PLANNED_APPS, readAppPlan, tenantHasApp } from '@/lib/plans/app-plan';
 import { AppDebit, AppInjoignable, type SessionOutils } from './client-app';
 import { listerIntegrations } from '@/lib/delegation/interrupteur';
 import { reglerEtSuivre } from '@/lib/delegation/regler';
+import { estOrganisation, jouerOrganisation, OUTILS_ORGANISATION } from './outils-hub/organisation';
 
 import type { DbObligation } from '@/lib/federation/obligation';
 import { estCompteDeTest } from '@/lib/email/compte-de-test';
@@ -144,6 +145,7 @@ const OUTILS_HUB: Outil[] = [
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
+  ...OUTILS_ORGANISATION,
 ];
 
 async function monCompte(db: DbPorte, qui: Appelant, apps: { appKey: string; label: string }[], { vivants: espaces, suspendus, fermes }: Espaces) {
@@ -286,6 +288,7 @@ async function jouer(
       r = texte(await monCompte(db, qui, cat.apps, espaces));
     } else if (o.nom === HUB_LISTER.nom || o.nom === HUB_REGLER.nom) {
       r = await integrations(db, qui, o, params, espaces, tenantId);
+    } else if (estOrganisation(o.nom)) { r = await jouerOrganisation(o.nom, { db: db as never, qui, tenantId: tenantId ?? seulEspace(espaces), params });
     } else if (o.app === 'hub') {
       throw new AppInjoignable(`${o.nom} ne se joue pas ici`);
     } else {
