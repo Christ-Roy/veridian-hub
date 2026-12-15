@@ -103,7 +103,6 @@ POST	/api/integrations/confirmer	ecran	le clic du propriétaire qui confirme une
 POST	/api/invitations/[token]/accept	ecran	la personne invitée accepte, avec sa session
 GET	/api/invitations/[token]/verify	ecran	page d'invitation ouverte par la personne invitée
 POST	/api/invitations/create	machine	invitation demandée par une app signée
-POST	/api/invitations/revoke/[id]	a_couvrir	révoquer une invitation : veridian hub invitations
 POST	/api/mail/send-as-user	machine	envoi au nom d'une personne, par une app signée
 DELETE	/api/mcp	machine	protocole MCP (fin de session) des harnais d'IA ; veridian passe par POST /api/mcp
 GET	/api/mcp	machine	protocole MCP (flux) des harnais d'IA ; veridian passe par POST /api/mcp
@@ -120,15 +119,12 @@ POST	/api/onboarding/[token]/activate	ecran	activation par la personne invitée 
 POST	/api/onboarding/[token]/renouveler	ecran	renouvellement d'un lien expiré par la personne ; équivalent admin : hub invite
 GET	/api/onboarding/qualification	ecran	questionnaire d'arrivée
 POST	/api/onboarding/qualification	ecran	questionnaire d'arrivée
-POST	/api/organisations/active	a_couvrir	choisir l'organisation où les apps ouvrent : veridian --org (à étendre aux écrans)
-POST	/api/organisations/activite	a_couvrir	activité de mon organisation : veridian hub organisation
-GET	/api/organisations/comptes-service	a_couvrir	comptes de service de mon organisation : veridian hub comptes_service
-POST	/api/organisations/comptes-service	a_couvrir	créer un compte de service de mon organisation : veridian hub comptes_service
-DELETE	/api/organisations/comptes-service/[id]	a_couvrir	révoquer un compte de service de mon organisation : veridian hub comptes_service
-POST	/api/organisations/connexion	a_couvrir	connexion obligatoire de mon organisation : veridian hub organisation (admin : hub org connexion)
+POST	/api/organisations/active	ecran	choisir l'organisation active : cookie de navigateur (veridian_org) ; le CLI vise son organisation à chaque appel (espace=<slug>, veridian --org, docs/CONTRAT-CLI.md §7.3)
+POST	/api/organisations/activite	machine	appelée par Academy avec une signature à nonce : l'activité d'un membre, jamais une personne
+POST	/api/organisations/comptes-service	ecran	créer un compte de service : le secret n'est rendu qu'une fois et ne doit pas entrer dans la conversation d'une IA (docs/CONTRAT-CLI.md §6.1) ; écran /dashboard/organisation
+POST	/api/organisations/connexion	ecran	connexion obligatoire de mon organisation : preuve récente de 24 h de la session web (lib/auth/recent-auth.ts), qu'un jeton CLI ne porte pas ; propriétaire seul (écran /dashboard/organisation)
 POST	/api/organisations/fournisseur	ecran	fournisseur d'identité de mon organisation : essai de connexion par la personne avant l'enregistrement (admin : hub org idp)
 POST	/api/organisations/lire	machine	document d'organisation relu par une app signée (rattrapage)
-POST	/api/organisations/regler	a_couvrir	régler mon organisation (nom, marque, apps) : veridian hub organisation (admin : hub org regler)
 GET	/api/pricing/plans	machine	grille publique lue par les pages de prix
 GET	/api/public/org/[id]/logo	machine	logo public d'une organisation, lu par les apps et les mails
 GET	/api/tenants/[tenantId]/billing-state	machine	état de facturation lu par une app signée
@@ -142,10 +138,10 @@ GET	/api/vivant	machine	sonde de vie (Traefik, Nomad)
 POST	/api/webhooks	machine	webhook Stripe, signé
 POST	/api/webhooks/notifuse	machine	webhook de Mail, signé
 POST	/api/webhooks/prospection	machine	webhook de Prospection, signé
-PATCH	/api/workspace/[id]/rename	a_couvrir	renommer un espace : veridian hub organisation
-POST	/api/workspace/invite	a_couvrir	inviter quelqu'un dans mon organisation : veridian hub membres
+PATCH	/api/workspace/[id]/rename	ecran	Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber
+POST	/api/workspace/invite	ecran	Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber
 POST	/api/workspace/invite/accept	ecran	la personne invitée accepte, avec sa session
-DELETE	/api/workspace/members/[id]	a_couvrir	retirer un membre de mon organisation : veridian hub membres (admin : hub membre)
-PATCH	/api/workspace/members/[id]	a_couvrir	changer le rôle d'un membre : veridian hub membres
+DELETE	/api/workspace/members/[id]	ecran	Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber
+PATCH	/api/workspace/members/[id]	ecran	Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber
 POST	/auth/reset_password	ecran	réinitialisation du mot de passe par la personne
 GET	/connexion/[slug]	ecran	porte de connexion d'une organisation (/connexion/<alias>)

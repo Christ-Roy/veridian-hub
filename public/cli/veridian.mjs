@@ -712,6 +712,10 @@ const COMMANDES = [
   { nom: 'hub integrations_lister', outil: 'hub.integrations_lister', aide: 'liaisons entre les apps de mon organisation, comme /dashboard/liaisons', routes: [] },
   { nom: 'hub integrations_regler', outil: 'hub.integrations_regler', aide: 'allumer ou éteindre une liaison, même geste que le formulaire de /dashboard/liaisons', routes: [['POST', '/api/integrations/regler']] },
   { nom: 'hub mon_compte', outil: 'hub.mon_compte', aide: 'mon compte : adresse, espaces, plans, essai, apps ouvertes', routes: [] },
+  { nom: 'hub organisation_regler', outil: 'hub.organisation_regler', aide: 'régler mon organisation (type, nom affiché, couleurs), comme /dashboard/organisation sans le logo', routes: [['POST', '/api/organisations/regler']] },
+  { nom: 'hub organisation_comptes_service', outil: 'hub.organisation_comptes_service', aide: 'comptes de service de mon organisation, sans secret (propriétaire ou admin)', routes: [['GET', '/api/organisations/comptes-service']] },
+  { nom: 'hub organisation_compte_service_revoquer', outil: 'hub.organisation_compte_service_revoquer', aide: 'révoquer un compte de service de mon organisation (propriétaire ou admin)', routes: [['DELETE', '/api/organisations/comptes-service/[id]']] },
+  { nom: 'hub invitation_revoquer', outil: 'hub.invitation_revoquer', aide: 'révoquer une invitation que j\'ai envoyée à une autre app', routes: [['POST', '/api/invitations/revoke/[id]']] },
   { nom: 'hub executer_programme', outil: 'hub.executer_programme', aide: 'traitement en masse par un petit programme, quand Mon IA l\'a ouvert', routes: [] },
 ];
 
