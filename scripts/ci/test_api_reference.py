@@ -13,7 +13,7 @@ RACINE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)
 
 def copie():
     d = tempfile.mkdtemp(prefix="apiref-hub-")
-    for x in ("app", "lib/mcp/porte.ts", "cli", "public/cli/veridian.mjs", "scripts/ci/api-reference.py", "docs/API.md"):
+    for x in ("app", "lib/mcp/porte.ts", "lib/mcp/outils-hub", "cli", "public/cli/veridian.mjs", "scripts/ci/api-reference.py", "docs/API.md"):
         s, t = os.path.join(RACINE, x), os.path.join(d, x)
         os.makedirs(os.path.dirname(t), exist_ok=True)
         (shutil.copytree if os.path.isdir(s) else shutil.copy)(s, t)
