@@ -21,7 +21,13 @@ export async function GET(request: NextRequest, { params }: Ctx) {
   const id = IdTenant.safeParse((await params).id);
   if (!id.success) return rendre({ error: 'invalid' }, 400);
   const d = await documentOrg(prisma, id.data, hubPublicUrl());
-  if (!d) return rendre({ error: 'organisation_non_reglee' }, 404);
+  if (!d) {
+    // 15/12 (Academy) : une organisation NEUVE (jamais réglée, aucune app activée) rendait 404 et `hub org regler --a-blanc` ne pouvait
+    // rien décrire. Vivante : 200 sans document ; inconnue ou supprimée : 404.
+    const t = await prisma.tenant.findFirst({ where: { id: id.data, deletedAt: null }, select: { status: true } });
+    if (!t || t.status === 'deleted') return rendre({ error: 'organisation_inconnue' }, 404);
+    return rendre({ document: null, reglee: false, statut: t.status, emissions: [] });
+  }
   const e = await prisma.organisationEmission.findMany({ where: { tenantId: id.data } });
   return rendre({ document: d, emissions: e.map((x) => ({ app: x.app, version: Number(x.version), a_jour: Number(x.version) === d.version && x.etat === 'applique', etat: x.etat, detail: x.detail, le: x.le.toISOString() })) });
 }

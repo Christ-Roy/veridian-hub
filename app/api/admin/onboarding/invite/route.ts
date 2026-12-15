@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { authenticateAdmin } from '@/lib/admin/authenticate';
 import { resolveActor, writeAuditLog } from '@/lib/admin/audit-log';
 import { prisma } from '@/lib/prisma';
-import { createOnboardingInvitation } from '@/lib/onboarding/service';
+import { createOnboardingInvitation, ONBOARDING_APP_KEYS } from '@/lib/onboarding/service';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 const bodySchema = z.object({
   email: z.string().email(),
   // Absent : toutes les apps pour un compte provisionné (VER-279), le Hub seul sinon (lib/onboarding/service.ts).
-  apps: z.array(z.enum(['hub', 'notifuse', 'prospection', 'analytics', 'cms', 'crm'])).optional(),
+  apps: z.array(z.enum(ONBOARDING_APP_KEYS)).optional(),
   invitedBy: z.string().min(1).max(120).optional(),
   sendEmail: z.boolean().default(true),
   /** Lien plus court que les 14 jours : une minute au moins. */

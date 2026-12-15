@@ -16,7 +16,7 @@ import {
   userIdFromOnboardingIdentifier,
 } from './tokens';
 
-export type OnboardingAppKey = 'hub' | 'notifuse' | 'prospection' | 'analytics' | 'cms' | 'crm';
+export type OnboardingAppKey = 'hub' | 'notifuse' | 'prospection' | 'analytics' | 'cms' | 'crm' | 'academy';
 
 export type PublicOnboardingInvite = {
   email: string;
@@ -78,15 +78,24 @@ const APP_DETAILS: Record<string, PublicOnboardingInvite['apps'][number]> = {
     suffix: '.crm',
     tagline: 'Suivi commercial et relation client.',
   },
+  // 15/12 (Academy) : `hub invite --apps academy` refusait l'app. L'espace naît à la première ouverture, comme le CRM.
+  academy: {
+    id: 'academy',
+    label: 'Academy',
+    suffix: '.academy',
+    tagline: 'Vos formations, vos parcours et vos attestations.',
+  },
 };
 
-const ONBOARDING_APP_KEYS = [
+/** Seule liste des apps d'une invitation : la route d'administration la reprend, jamais une copie. */
+export const ONBOARDING_APP_KEYS = [
   'hub',
   'notifuse',
   'prospection',
   'analytics',
   'cms',
   'crm',
+  'academy',
 ] as const satisfies readonly OnboardingAppKey[];
 
 function isOnboardingAppKey(value: string): value is OnboardingAppKey {
