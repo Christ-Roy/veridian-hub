@@ -11,7 +11,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import EmbeddedPostgres from 'embedded-postgres';
+// 16/12 : embedded-postgres pose `exit-hook` à son import. Ce crochet intercepte beforeExit, exit, SIGINT, SIGTERM et `message`, et
+// appelle process.exit avec le code qu'il lit AVANT que node:test ait posé le sien : 9 tests rouges sortaient en code 0 en direct, et
+// sous `node --test` le fichier sortait au hasard en code 1, ses sous-tests verts (12/12 au 15/12). Le banc arrête lui-même PostgreSQL
+// (after → arreter) : ses crochets sont retirés, le code de sortie redevient celui de node:test.
+const SORTIES = ['beforeExit', 'exit', 'SIGINT', 'SIGTERM', 'message'];
+const avantImport = new Map(SORTIES.map((e) => [e, process.listeners(e)]));
+const { default: EmbeddedPostgres } = await import('embedded-postgres');
+for (const [e, avant] of avantImport) for (const f of process.listeners(e)) if (!avant.includes(f)) process.removeListener(e, f);
 import pg from 'pg';
 
 import { chiffrerSecret, deriver, INFO_CLIENTS, INFO_INTERNE, signer, verifier } from '../cles.mjs';
