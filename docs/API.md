@@ -3,7 +3,7 @@
 > Généré par `python3 scripts/ci/api-reference.py --ecrire` depuis le code (routes, registres des deux CLI, outils de la porte MCP,
 > `cli/exemptions.tsv`). Ne pas éditer à la main : le push est refusé si ce fichier diffère de ce que l'on régénère.
 
-**230 routes** : 70 par une commande, 62 écran, 49 machine, **49 à couvrir** (dette du 15/12/2026, ne fait que baisser).
+**231 routes** : 70 par une commande, 63 écran, 49 machine, **49 à couvrir** (dette du 15/12/2026, ne fait que baisser).
 
 ## Deux CLI
 
@@ -188,6 +188,7 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | GET | `/api/auth/bounce/complete` | `app/api/auth/bounce/complete/route.ts` | écran : rebond du navigateur vers une app (session Hub ouverte) |
 | GET | `/api/auth/bounce/prepare` | `app/api/auth/bounce/prepare/route.ts` | écran : rebond du navigateur vers une app |
 | POST | `/api/auth/callback/google-one-tap` | `app/api/auth/callback/google-one-tap/route.ts` | écran : connexion Google One Tap dans la page |
+| POST | `/api/auth/code/demander` | `app/api/auth/code/demander/route.ts` | écran : connexion par code reçu par mail, demandée par la personne sur la page de connexion ; équivalent CLI : veridian login |
 | POST | `/api/auth/email-proof/confirm` | `app/api/auth/email-proof/confirm/route.ts` | écran : preuve d'adresse par le lien reçu |
 | POST | `/api/auth/email-proof/send` | `app/api/auth/email-proof/send/route.ts` | écran : envoi du lien de preuve d'adresse, depuis la page de la personne |
 | POST | `/api/auth/emprunt/sortir` | `app/api/auth/emprunt/sortir/route.ts` | écran : l'administrateur quitte un emprunt et retrouve sa session |

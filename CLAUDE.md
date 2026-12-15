@@ -69,7 +69,9 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
 
 ## Que faire si
 
-Outil admin : `hub` (`hub doctor` d'abord : santé, secret, auth admin). Aucune de ces commandes n'affiche de secret.
+Outil admin : `hub` (code : `cli/hub` ; `hub doctor` d'abord). Aucune commande n'affiche de secret. **Route neuve = sa commande** (`hub`
+admin, `veridian` client) ou une exemption motivée (`cli/exemptions.tsv`), sinon push refusé (`scripts/ci/api-reference.py --ecrire`
+régénère `docs/API.md`). Organisation as code : `hub appliquer` (`docs/ORGANISATION-AS-CODE.md`).
 
 - **Un client ne peut plus se connecter** : `hub tenant <email>` (adresse prouvée ? apps liées ?), `hub audit --since <date>`.
   Adresse non prouvée : `hub invite <email>` (`--no-email` : lien seul). Entrer chez lui : `hub open <email>` (45) ; `hub admin-partout`.
@@ -91,8 +93,7 @@ Outil admin : `hub` (`hub doctor` d'abord : santé, secret, auth admin). Aucune 
 - **Renouveler le secret d'une app** (`lib/hmac/secrets-entrants.ts`, Prospection le 11/12) : neuf en second chez l'app, neuf au Hub
   (ancien gardé en `_SECOND` ou ancien nom), app au neuf, ancien retiré ; un redémarrage roulant à chaque pas.
 - **`AUTH_SECRET` à changer** : coupe TOUTES les sessions du Hub et les rebonds en cours, pas celles des apps. Par `nomad-v raw` : SUSPENDU (24/11).
-- **Restes de test** : `hub reconcile` (`testResidue.total`) et, par app, `scripts/orphelins-e2e.sh` (skill hub-admin).
-  `delete-tenant` déprovisionne les apps (`lib/apps/deprovision.ts`). Cron : alerte au-dessus de `RESIDUE_SEUIL`.
+- **Restes de test** : `hub reconcile` (`testResidue.total`), par app `scripts/orphelins-e2e.sh` (skill hub-admin).
 - **Batterie rouge** : `e2e/systeme-sso/.run/resultat.txt`. ÉCHOUE = vrai défaut ; NON ABOUTI = pas mesuré (Hub en déploiement, jeton
   Nomad, compte non créé). Un filtre : `bash scripts/test-systeme-sso.sh 08-`.
 - **Jeton Nomad 403** : `nomad-v acl status`, `nomad-v acl mint var-hub` ; jamais le jeton management.
@@ -122,4 +123,4 @@ Version servie : `/api/health` ou `nomad job inspect hub`, jamais le miroir de n
 
 Pricing : lire `docs/PRICING-VERIDIAN.md` avant de toucher au pricing, à l'essai, à Stripe ou aux limites. Tout illimité (Free 15 j,
 marque blanche Business+), jamais de limite visible, Stripe → Hub → apps. CI `hub-ci.yml` : test → audit → docker → trivy → deploy-prod
-(`main`) → smoke → rollback ; Dependabot : patch et mineures fusionnés seuls si verts (`fusion-dependances.yml`). Journaux : `obs search`.
+(`main`) → smoke → rollback ; Dependabot : mineures fusionnées seules si vertes. Journaux : `obs search`.

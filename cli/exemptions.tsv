@@ -43,6 +43,7 @@ POST	/api/auth/[...nextauth]	ecran	moteur Auth.js du navigateur ; équivalent CL
 GET	/api/auth/bounce/complete	ecran	rebond du navigateur vers une app (session Hub ouverte)
 GET	/api/auth/bounce/prepare	ecran	rebond du navigateur vers une app
 POST	/api/auth/callback/google-one-tap	ecran	connexion Google One Tap dans la page
+POST	/api/auth/code/demander	ecran	connexion par code reçu par mail, demandée par la personne sur la page de connexion ; équivalent CLI : veridian login
 POST	/api/auth/email-proof/confirm	ecran	preuve d'adresse par le lien reçu
 POST	/api/auth/email-proof/send	ecran	envoi du lien de preuve d'adresse, depuis la page de la personne
 POST	/api/auth/emprunt/sortir	ecran	l'administrateur quitte un emprunt et retrouve sa session
