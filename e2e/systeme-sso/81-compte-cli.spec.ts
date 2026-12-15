@@ -47,9 +47,11 @@ function lancer(cli: string, home: string, args: string[], surLigne?: (l: string
 }
 
 /** Une sortie JSON de `veridian hub <outil>` : la forme même de la réponse, jamais un texte qu'on cherche. */
+/** La CLI écrit une erreur d'outil sur stderr, préfixée par « veridian : » : le JSON commence au premier « { ». */
 const json = (s: Sortie): Record<string, unknown> => {
+  const debut = s.texte.indexOf('{');
   try {
-    return JSON.parse(s.texte) as Record<string, unknown>;
+    return JSON.parse(debut >= 0 ? s.texte.slice(debut).trim() : '') as Record<string, unknown>;
   } catch {
     throw new Error(`sortie non JSON (code ${s.code}) : ${s.texte.slice(0, 200)}`);
   }
