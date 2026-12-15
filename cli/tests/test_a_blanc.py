@@ -26,7 +26,7 @@ def faux_call(env, method, route, body=None, query=None, timeout=20):
     if method == "GET":
         if NEUVE["oui"]:
             return 200, {"document": None, "reglee": False, "emissions": []}
-        return 200, {"document": {"type": "individuel", "nom": "Ancien nom", "modules": ["notifuse"]}, "emissions": []}
+        return 200, {"document": {"type": "individuel", "nom": "Ancien nom", "modules": ["notifuse"], "marque": {"couleur_primaire": "#112233"}}, "emissions": []}
     return 200, {"ok": True}
 
 
@@ -62,6 +62,15 @@ code = lancer(args(geste="regler", nom="École X", type="organisation", modules=
 NEUVE["oui"] = False
 if code != 0 or [x for x in appels if x[0] != "GET"]:
     echecs.append(f"regler --a-blanc sur une organisation neuve : code {code} (0 attendu), appels {appels}")
+
+# 16/12 : la couleur se lisait sous marque.primaire (absente du document) : une couleur inchangée était annoncée comme changée.
+import io, contextlib, json as _json
+tampon = io.StringIO()
+with contextlib.redirect_stdout(tampon):
+    code = lancer(args(geste="regler", primaire="#112233"))
+sortie = _json.loads(tampon.getvalue()[tampon.getvalue().index("{"):])
+if "couleur_primaire" in sortie.get("changerait", {}):
+    echecs.append(f"regler --a-blanc : couleur inchangée annoncée comme changée ({sortie['changerait']})")
 
 for geste in ("idp", "liens", "connexion", "annuler"):
     code = lancer(args(geste=geste, fichier="x"))

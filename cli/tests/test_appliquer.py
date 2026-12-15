@@ -105,5 +105,28 @@ academy = etats.get("app academy", {}).get("detail") or []
 if code != 0 or "app prospection" not in r.get("en_attente", []) or not any(e.get("etape") == "tenant" and e.get("detail") == "t-neuf" for e in academy):
     echecs.append(f"appliqué : academy reçoit l'organisation du Hub, prospection en attente (sortie 0, listée) ({code}, {academy})")
 
+# 16/12 (prod) : une app cochée pas encore reliée rend 207 ; c'est une attente, jamais un échec (la sortie reste 0).
+_vrai_call = hub.call
+
+
+def call_207(env, method, route, body=None, query=None, timeout=20):
+    if method == "PUT" and route.startswith("organisations/"):
+        appels.append((method, route, body))
+        return 207, {"emissions": [{"app": "academy", "etat": "applique"}, {"app": "notifuse", "etat": "echec", "detail": "espace_non_relie"}], "retraits": []}
+    if route.endswith("/membres") and method == "POST":
+        appels.append((method, route, body))
+        return 207, {"lignes": [{"email": m["email"], "etat": "preinscrit"} for m in body["membres"]]}
+    return _vrai_call(env, method, route, body, query, timeout)
+
+
+hub.call = call_207
+code, r = lancer(ecrire({**BON, "apps": {"notifuse": None, "academy": None}}), False)
+etats = {e["etape"]: e for e in r["plan"]} if isinstance(r, dict) else {}
+if code != 0 or etats.get("organisation réglée", {}).get("etat") != "en_attente" or etats.get("membres", {}).get("etat") != "en_attente":
+    echecs.append(f"207 : en_attente et sortie 0 attendus ({code}, {[(k, v['etat']) for k, v in etats.items()]})")
+if ["notifuse", "espace_non_relie"] not in (etats.get("organisation réglée", {}).get("detail") or []):
+    echecs.append(f"207 : l'app qui attend doit être nommée ({etats.get('organisation réglée')})")
+hub.call = _vrai_call
+
 print("\n".join(echecs) if echecs else "hub appliquer : fichier faux refusé avant tout appel, à blanc sans écriture, identité au Hub d'abord, chaque app reçoit sa section")
 sys.exit(1 if echecs else 0)

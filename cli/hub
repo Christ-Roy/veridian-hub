@@ -970,7 +970,7 @@ def _regler_a_blanc(a, corps):
     premier = r.get("document") is None
     doc = r.get("document") or {}
     lu = {"type": doc.get("type"), "nom_affiche": doc.get("nom", doc.get("nom_affiche")), "modules": doc.get("modules"), "reglages": doc.get("reglages"),
-          "couleur_primaire": (doc.get("marque") or {}).get("primaire"), "couleur_accent": (doc.get("marque") or {}).get("accent")}
+          "couleur_primaire": (doc.get("marque") or {}).get("couleur_primaire"), "couleur_accent": (doc.get("marque") or {}).get("couleur_accent")}
     changerait = {k: {"avant": lu.get(k), "apres": v} for k, v in corps.items() if lu.get(k) != v}
     print(json.dumps({"a_blanc": True, "ecrit": False, "premier_reglage": premier, "changerait": changerait}, ensure_ascii=False, indent=2))
     sys.exit(0)
@@ -1375,6 +1375,13 @@ def cmd_couverture(a):
     sys.exit(2 if illisible else 1 if manque else 0)
 
 
+def _non_suivies(r):
+    """Les apps qui n'ont pas encore reçu le document (app, raison) : ce qui reste à faire, en clair."""
+    if not isinstance(r, dict):
+        return r
+    return [[e.get("app"), e.get("detail") or e.get("etat")] for e in r.get("emissions", []) if e.get("etat") != "applique"] or r
+
+
 def cmd_appliquer(a):
     import csv
     import subprocess
@@ -1407,19 +1414,23 @@ def cmd_appliquer(a):
         st, r = call(a.env, "GET", f"organisations/{T}")
         doc = (r.get("document") or {}) if st == 200 and isinstance(r, dict) else {}
         lu = {"type": doc.get("type"), "nom_affiche": doc.get("nom"), "modules": doc.get("modules"),
-              "couleur_primaire": (doc.get("marque") or {}).get("primaire"), "couleur_accent": (doc.get("marque") or {}).get("accent")}
+              "couleur_primaire": (doc.get("marque") or {}).get("couleur_primaire"), "couleur_accent": (doc.get("marque") or {}).get("couleur_accent")}
         change = {k: {"avant": lu.get(k), "apres": v} for k, v in corps.items() if lu.get(k) != v}
         etape("organisation réglée", "a_faire" if change else "deja", change)
     elif a.a_blanc:
         etape("organisation réglée", "a_faire", corps)
     elif T:
+        # 207 : réglée au Hub, une app cochée ne l'a pas encore reçue (espace pas encore relié) : en attente, pas un échec (16/12).
         st, r = call(a.env, "PUT", f"organisations/{T}", corps, timeout=95)
-        etape("organisation réglée", "fait" if st == 200 else "echec", None if st == 200 else r)
+        etape("organisation réglée", "fait" if st == 200 else "en_attente" if st == 207 else "echec",
+              None if st == 200 else _non_suivies(r) if st == 207 else r)
     # 3. Membres : pré-inscrits (sans compte) ou rattachés ; ils entrent avec leur adresse prouvée.
     if d["membres"] and T:
         st, r = call(a.env, "POST", f"organisations/{T}/membres", {"membres": d["membres"], "a_blanc": a.a_blanc}, timeout=95)
         lignes = r.get("lignes", []) if isinstance(r, dict) else []
-        etape("membres", ("a_faire" if a.a_blanc else "fait") if st == 200 else "echec", [[x.get("email"), x.get("etat")] for x in lignes] or r)
+        bonnes = all(x.get("etat") in ("joint", "deja", "preinscrit") for x in lignes)
+        etat = ("a_faire" if a.a_blanc else "fait") if st == 200 else "en_attente" if st == 207 and bonnes else "echec"
+        etape("membres", etat, [[x.get("email"), x.get("etat")] for x in lignes] or r)
     elif d["membres"]:
         etape("membres", "a_faire", [[m["email"], m["role"]] for m in d["membres"]])
     # 4. Chaque app : sa section passe à SON `<app>-admin appliquer`, avec l'organisation déjà connue du Hub.
@@ -1443,7 +1454,8 @@ def cmd_appliquer(a):
             rendu = json.loads(p.stdout)
         except ValueError:
             rendu = (p.stdout + p.stderr).strip()[-400:]
-        etat = ("a_faire" if a.a_blanc else "fait") if p.returncode == 0 else "echec"
+        # Le contrat de `<app>-admin appliquer` : 0 tout fait, 1 en partie (une étape attend), 2 erreur.
+        etat = ("a_faire" if a.a_blanc else "fait") if p.returncode == 0 else "en_attente" if p.returncode == 1 else "echec"
         etape(f"app {app}", etat, rendu.get("plan", rendu) if isinstance(rendu, dict) else rendu)
     echecs = [e for e in plan if e["etat"] == "echec"]
     attente = [e["etape"] for e in plan if e["etat"] == "en_attente"]
