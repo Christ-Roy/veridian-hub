@@ -3,7 +3,7 @@
 > Généré par `python3 scripts/ci/api-reference.py --ecrire` depuis le code (routes, registres des deux CLI, outils de la porte MCP,
 > `cli/exemptions.tsv`). Ne pas éditer à la main : le push est refusé si ce fichier diffère de ce que l'on régénère.
 
-**231 routes** : 85 par une commande, 63 écran, 49 machine, **34 à couvrir** (dette du 15/12/2026, ne fait que baisser).
+**231 routes** : 89 par une commande, 70 écran, 50 machine, **22 à couvrir** (dette du 15/12/2026, ne fait que baisser).
 
 ## Deux CLI
 
@@ -82,7 +82,11 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | `veridian hub executer_programme` | traitement en masse par un petit programme, quand Mon IA l'a ouvert | outil `hub.executer_programme` de la porte |
 | `veridian hub integrations_lister` | liaisons entre les apps de mon organisation, comme /dashboard/liaisons | outil `hub.integrations_lister` de la porte |
 | `veridian hub integrations_regler` | allumer ou éteindre une liaison, même geste que le formulaire de /dashboard/liaisons | `POST /api/integrations/regler` |
+| `veridian hub invitation_revoquer` | révoquer une invitation que j'ai envoyée à une autre app | `POST /api/invitations/revoke/[id]` |
 | `veridian hub mon_compte` | mon compte : adresse, espaces, plans, essai, apps ouvertes | outil `hub.mon_compte` de la porte |
+| `veridian hub organisation_compte_service_revoquer` | révoquer un compte de service de mon organisation (propriétaire ou admin) | `DELETE /api/organisations/comptes-service/[id]` |
+| `veridian hub organisation_comptes_service` | comptes de service de mon organisation, sans secret (propriétaire ou admin) | `GET /api/organisations/comptes-service` |
+| `veridian hub organisation_regler` | régler mon organisation (type, nom affiché, couleurs), comme /dashboard/organisation sans le logo | `POST /api/organisations/regler` |
 | `veridian jeton` | JWT d'app (RFC 8693) pour un script, `--org` pour une de ses organisations | `POST /api/oauth/token` |
 | `veridian kit` | installe ou met à jour les skills et branche les harnais d'IA détectés | `POST /api/mcp` |
 | `veridian login` | connexion (device flow : un code à saisir dans le navigateur) | `POST /api/oauth/device_authorization`<br>`POST /api/oauth/token` |
@@ -274,7 +278,7 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | POST | `/api/invitations/[token]/accept` | `app/api/invitations/[token]/accept/route.ts` | écran : la personne invitée accepte, avec sa session |
 | GET | `/api/invitations/[token]/verify` | `app/api/invitations/[token]/verify/route.ts` | écran : page d'invitation ouverte par la personne invitée |
 | POST | `/api/invitations/create` | `app/api/invitations/create/route.ts` | machine : invitation demandée par une app signée |
-| POST | `/api/invitations/revoke/[id]` | `app/api/invitations/revoke/[id]/route.ts` | **à couvrir** : révoquer une invitation : veridian hub invitations |
+| POST | `/api/invitations/revoke/[id]` | `app/api/invitations/revoke/[id]/route.ts` | `veridian hub invitation_revoquer` |
 | POST | `/api/mail/send-as-user` | `app/api/mail/send-as-user/route.ts` | machine : envoi au nom d'une personne, par une app signée |
 | DELETE | `/api/mcp` | `app/api/mcp/route.ts` | machine : protocole MCP (fin de session) des harnais d'IA ; veridian passe par POST /api/mcp |
 | GET | `/api/mcp` | `app/api/mcp/route.ts` | machine : protocole MCP (flux) des harnais d'IA ; veridian passe par POST /api/mcp |
@@ -296,15 +300,15 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | POST | `/api/onboarding/[token]/renouveler` | `app/api/onboarding/[token]/renouveler/route.ts` | écran : renouvellement d'un lien expiré par la personne ; équivalent admin : hub invite |
 | GET | `/api/onboarding/qualification` | `app/api/onboarding/qualification/route.ts` | écran : questionnaire d'arrivée |
 | POST | `/api/onboarding/qualification` | `app/api/onboarding/qualification/route.ts` | écran : questionnaire d'arrivée |
-| POST | `/api/organisations/active` | `app/api/organisations/active/route.ts` | **à couvrir** : choisir l'organisation où les apps ouvrent : veridian --org (à étendre aux écrans) |
-| POST | `/api/organisations/activite` | `app/api/organisations/activite/route.ts` | **à couvrir** : activité de mon organisation : veridian hub organisation |
-| GET | `/api/organisations/comptes-service` | `app/api/organisations/comptes-service/route.ts` | **à couvrir** : comptes de service de mon organisation : veridian hub comptes_service |
-| POST | `/api/organisations/comptes-service` | `app/api/organisations/comptes-service/route.ts` | **à couvrir** : créer un compte de service de mon organisation : veridian hub comptes_service |
-| DELETE | `/api/organisations/comptes-service/[id]` | `app/api/organisations/comptes-service/[id]/route.ts` | **à couvrir** : révoquer un compte de service de mon organisation : veridian hub comptes_service |
-| POST | `/api/organisations/connexion` | `app/api/organisations/connexion/route.ts` | **à couvrir** : connexion obligatoire de mon organisation : veridian hub organisation (admin : hub org connexion) |
+| POST | `/api/organisations/active` | `app/api/organisations/active/route.ts` | écran : choisir l'organisation active : cookie de navigateur (veridian_org) ; le CLI vise son organisation à chaque appel (espace=<slug>, veridian --org, docs/CONTRAT-CLI.md §7.3) |
+| POST | `/api/organisations/activite` | `app/api/organisations/activite/route.ts` | machine : appelée par Academy avec une signature à nonce : l'activité d'un membre, jamais une personne |
+| GET | `/api/organisations/comptes-service` | `app/api/organisations/comptes-service/route.ts` | `veridian hub organisation_comptes_service` |
+| POST | `/api/organisations/comptes-service` | `app/api/organisations/comptes-service/route.ts` | écran : créer un compte de service : le secret n'est rendu qu'une fois et ne doit pas entrer dans la conversation d'une IA (docs/CONTRAT-CLI.md §6.1) ; écran /dashboard/organisation |
+| DELETE | `/api/organisations/comptes-service/[id]` | `app/api/organisations/comptes-service/[id]/route.ts` | `veridian hub organisation_compte_service_revoquer` |
+| POST | `/api/organisations/connexion` | `app/api/organisations/connexion/route.ts` | écran : connexion obligatoire de mon organisation : preuve récente de 24 h de la session web (lib/auth/recent-auth.ts), qu'un jeton CLI ne porte pas ; propriétaire seul (écran /dashboard/organisation) |
 | POST | `/api/organisations/fournisseur` | `app/api/organisations/fournisseur/route.ts` | écran : fournisseur d'identité de mon organisation : essai de connexion par la personne avant l'enregistrement (admin : hub org idp) |
 | POST | `/api/organisations/lire` | `app/api/organisations/lire/route.ts` | machine : document d'organisation relu par une app signée (rattrapage) |
-| POST | `/api/organisations/regler` | `app/api/organisations/regler/route.ts` | **à couvrir** : régler mon organisation (nom, marque, apps) : veridian hub organisation (admin : hub org regler) |
+| POST | `/api/organisations/regler` | `app/api/organisations/regler/route.ts` | `veridian hub organisation_regler` |
 | GET | `/api/pricing/plans` | `app/api/pricing/plans/route.ts` | machine : grille publique lue par les pages de prix |
 | GET | `/api/public/org/[id]/logo` | `app/api/public/org/[id]/logo/route.ts` | machine : logo public d'une organisation, lu par les apps et les mails |
 | GET | `/api/tenants/[tenantId]/billing-state` | `app/api/tenants/[tenantId]/billing-state/route.ts` | machine : état de facturation lu par une app signée |
@@ -318,11 +322,11 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | POST | `/api/webhooks` | `app/api/webhooks/route.ts` | machine : webhook Stripe, signé |
 | POST | `/api/webhooks/notifuse` | `app/api/webhooks/notifuse/route.ts` | machine : webhook de Mail, signé |
 | POST | `/api/webhooks/prospection` | `app/api/webhooks/prospection/route.ts` | machine : webhook de Prospection, signé |
-| PATCH | `/api/workspace/[id]/rename` | `app/api/workspace/[id]/rename/route.ts` | **à couvrir** : renommer un espace : veridian hub organisation |
-| POST | `/api/workspace/invite` | `app/api/workspace/invite/route.ts` | **à couvrir** : inviter quelqu'un dans mon organisation : veridian hub membres |
+| PATCH | `/api/workspace/[id]/rename` | `app/api/workspace/[id]/rename/route.ts` | écran : Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber |
+| POST | `/api/workspace/invite` | `app/api/workspace/invite/route.ts` | écran : Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber |
 | POST | `/api/workspace/invite/accept` | `app/api/workspace/invite/accept/route.ts` | écran : la personne invitée accepte, avec sa session |
-| DELETE | `/api/workspace/members/[id]` | `app/api/workspace/members/[id]/route.ts` | **à couvrir** : retirer un membre de mon organisation : veridian hub membres (admin : hub membre) |
-| PATCH | `/api/workspace/members/[id]` | `app/api/workspace/members/[id]/route.ts` | **à couvrir** : changer le rôle d'un membre : veridian hub membres |
+| DELETE | `/api/workspace/members/[id]` | `app/api/workspace/members/[id]/route.ts` | écran : Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber |
+| PATCH | `/api/workspace/members/[id]` | `app/api/workspace/members/[id]/route.ts` | écran : Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber |
 | POST | `/auth/reset_password` | `app/(auth)/auth/reset_password/route.ts` | écran : réinitialisation du mot de passe par la personne |
 | GET | `/connexion/[slug]` | `app/connexion/[slug]/route.ts` | écran : porte de connexion d'une organisation (/connexion/<alias>) |
 
@@ -339,4 +343,8 @@ Les outils de chaque app passent par `veridian <app> <outil>` ; leur liste vit d
 | `hub.executer_programme` | Traiter en masse, en une fois et en boucle : extraire, importer, copier ou déplacer des milliers de lignes, contacts, prospects ou fiches d'une app à l'autre, par lots, par un petit programme JavaScript. À préférer dès que l'on répéterait le même outil. |
 | `hub.integrations_lister` | Liaisons entre les apps de mon organisation (Prospection vers CRM, Mail vers CRM…) : sens, allumée (par défaut ou réglée) ou éteinte, qui l'a changée et quand, dernier passage, dernière erreur. |
 | `hub.integrations_regler` | Allumer ou éteindre une liaison entre deux apps de mon organisation. Actives par défaut entre les apps ouvertes. Éteindre : direct, et cela tient. Rallumer une liaison jamais confirmée rend un lien que le propriétaire confirme dans Veridian. Propriétaire ou admin seulement. |
+| `hub.invitation_revoquer` | Révoquer une invitation que j'ai envoyée à une autre app (elle expire aussitôt). Seul celui qui l'a envoyée peut la révoquer. Une invitation déjà acceptée ne se révoque pas. |
 | `hub.mon_compte` | Mon compte Veridian : adresse, espaces, plans, essai en cours, apps ouvertes à la connexion IA. |
+| `hub.organisation_compte_service_revoquer` | Révoquer un compte de service de mon organisation : ses jetons ne passent plus, immédiatement. Une ligne d'audit par révocation. Propriétaire ou admin seulement. |
+| `hub.organisation_comptes_service` | Lister les comptes de service de mon organisation (nom, identifiant client, portées, création, dernier usage). Jamais de secret. Propriétaire ou admin seulement. |
+| `hub.organisation_regler` | Régler mon organisation : type (individuel ou organisation), nom affiché, couleurs de marque. Même geste que /dashboard/organisation, sans le logo (il se pose à l'écran). Propriétaire ou admin seulement. Les apps ouvertes et leurs réglages restent à l'opérateur Veridian. |

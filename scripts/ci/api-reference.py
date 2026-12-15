@@ -7,7 +7,7 @@ Sources de vérité, jamais recopiées :
   - les routes : chaque `route.ts` sous app/ (méthodes exportées ; groupes « (x) » retirés) ;
   - le CLI admin `hub` : `python3 cli/hub __couverture` (registre COUVERTURE, aide lue dans argparse) ;
   - le CLI client `veridian` : `node public/cli/veridian.mjs __couverture` (registre COMMANDES) ;
-  - les outils de la porte MCP : lib/mcp/porte.ts ;
+  - les outils de la porte MCP : lib/mcp/porte.ts et lib/mcp/outils-hub/*.ts ;
   - les exemptions motivées : cli/exemptions.tsv.
 
   python3 scripts/ci/api-reference.py            vérifie (pre-push et CI) ; 0 vert, 1 rouge, 2 non abouti
@@ -21,6 +21,7 @@ celui que l'on régénère. Non abouti (2) : un registre illisible ou une extrac
 """
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
@@ -34,7 +35,7 @@ PREFIXES_ADMIN = ("/api/admin/", "/api/cron/")
 NATURES = {"machine", "ecran", "a_couvrir"}
 # Cliquet de la dette (15/12/2026 : 49 routes à couvrir). Le chiffre ne fait que baisser : couvrir une route oblige à le baisser
 # du même nombre, et une route neuve ne s'exempte jamais en « a_couvrir ». Le garde exige l'égalité exacte.
-DETTE_PLAFOND = 34
+DETTE_PLAFOND = 22
 PLANCHER_ROUTES = 150
 PLANCHER_OUTILS = 4
 
@@ -165,7 +166,10 @@ def main():
     routes = routes_nextjs(os.environ.get("API_REF_APP", os.path.join(RACINE, "app")))
     if len(routes) < PLANCHER_ROUTES:
         non_abouti(f"extraction des routes suspecte ({len(routes)}, plancher {PLANCHER_ROUTES})")
+    # Outils du Hub rangés dans lib/mcp/outils-hub/ (un fichier par domaine) : la porte les branche, la CLI les appelle.
     outils = outils_porte(os.path.join(RACINE, "lib", "mcp", "porte.ts"))
+    for fichier in sorted(glob.glob(os.path.join(RACINE, "lib", "mcp", "outils-hub", "*.ts"))):
+        outils += outils_porte(fichier)
     if len(outils) < PLANCHER_OUTILS:
         non_abouti(f"extraction des outils de la porte suspecte ({len(outils)}, plancher {PLANCHER_OUTILS})")
     hub = registre([sys.executable, os.path.join(RACINE, "cli", "hub"), "__couverture"], "du CLI hub")
