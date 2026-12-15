@@ -1,78 +1,15 @@
-/**
- * Jetons d'app d'un MEMBRE (13/12, bug bloquant : « application non ouverte à ce compte dans ses organisations » pour tout le monde sur
- * Notifuse et Prospection, et pour le CRM par son audience `crm`). Robert, 13/12 : « scopé par user avec leur droit comme l'API ».
- *
- * Organisation de test (jamais un client) qui porte Notifuse, Prospection et le CRM ; M y est MEMBRE (ni propriétaire, ni espace à lui).
- * 1. M se connecte par la vraie CLI servie par le Hub (`veridian login`, device flow validé dans le navigateur) ;
- * 2. `veridian jeton notifuse|prospection|crm` rend pour CHACUNE un JWT vérifié sur le JWKS public : sub = M, aud = l'app, sujet = personne ;
- * 3. X, compte prouvé HORS de l'organisation, connecté de même : les trois sont refusées (« non ouverte »).
- * 4. Le vrai `notifuse-admin` (CLI Python, son échange RFC 8693 et son agent HTTP) lit les gabarits de l'espace Notifuse de l'organisation
- *    au nom de M (13/12 : Cloudflare refusait « Python-urllib » avant le Hub) ; au nom de X, refusé. Bastion seulement (CLI et compte
- *    de service de l'opérateur y sont installés).
- * 5. Organisation visée (`X-Veridian-Org`, CONTRAT-CLI §7.3) : `veridian jeton notifuse --org <son organisation>` porte `veridian_org` ;
- *    `--org` sur une organisation réelle dont M n'est pas membre (97bca36b) : refusé par le Hub.
- * Épreuve : `SSO_SABOTAGE=sans-adhesion` ne rattache pas M à l'organisation : ses jetons doivent être refusés, donc le cas échouer.
- * Les comptes et l'organisation sont retirés par le ménage de la batterie.
- */
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
-import { expect, type Browser } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 import { HUB_URL } from './lib/cibles';
 import { cas, NonAbouti } from './lib/etat';
 import { adminOk, lookup, marquerTest } from './lib/hub-admin';
-import { contexteDe } from './lib/monde';
-import { creerCompteProuve, type Compte } from './lib/parcours';
+import { connecter, type Sortie } from './lib/cli-veridian';
+import { creerCompteProuve } from './lib/parcours';
 
 const APPS = ['notifuse', 'prospection', 'crm'] as const;
-type Sortie = { code: number | null; texte: string };
-
-function lancer(cli: string, home: string, args: string[], surLigne?: (l: string) => void): Promise<Sortie> {
-  return new Promise((ok) => {
-    const p = spawn(process.execPath, [cli, '--hub', HUB_URL, ...args], { env: { PATH: process.env.PATH ?? '', HOME: home } });
-    let texte = '';
-    const lire = (d: Buffer) => { const s = d.toString(); texte += s; s.split('\n').forEach((l) => surLigne?.(l)); };
-    p.stdout.on('data', lire);
-    p.stderr.on('data', lire);
-    const borne = setTimeout(() => p.kill('SIGTERM'), 180_000);
-    p.on('exit', (code) => { clearTimeout(borne); ok({ code, texte }); });
-  });
-}
-
-/** `veridian login` de ce compte, validé dans SON navigateur : rend de quoi lancer la CLI connectée. */
-async function connecter(browser: Browser, c: Compte): Promise<{ veridian: (args: string[]) => Promise<Sortie>; jeton: string }> {
-  const home = mkdtempSync(join(tmpdir(), 'veridian-77-'));
-  const r = await fetch(`${HUB_URL}/cli/veridian.mjs`, { signal: AbortSignal.timeout(20_000) });
-  if (!r.ok) throw new NonAbouti(`/cli/veridian.mjs : HTTP ${r.status}`);
-  const cli = join(home, 'veridian.mjs');
-  writeFileSync(cli, await r.text(), { mode: 0o755 });
-  let code: string | null = null;
-  let adresse: string | null = null;
-  const login = lancer(cli, home, ['login'], (l) => {
-    code = code ?? l.match(/Code\s*:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/)?.[1] ?? null;
-    adresse = adresse ?? l.match(/Ou directement\s*:\s*(\S+)/)?.[1] ?? null;
-  });
-  for (let i = 0; i < 60 && !(code && adresse); i++) await new Promise((ok) => setTimeout(ok, 500));
-  if (!code || !adresse) throw new Error('la CLI n\'a affiché ni code ni adresse');
-  const ctx = await contexteDe(browser, c);
-  try {
-    const page = await ctx.newPage();
-    await page.goto(adresse, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText(code)).toBeVisible({ timeout: 30_000 });
-    await page.locator('button[name="decision"][value="autoriser"]').click();
-    await page.waitForLoadState('domcontentloaded');
-  } finally {
-    await ctx.close().catch(() => undefined);
-  }
-  const l = await login;
-  expect(l.code, `veridian login : ${l.texte.slice(-200)}`).toBe(0);
-  const jeton = (JSON.parse(readFileSync(join(home, '.config', 'veridian', 'credentials.json'), 'utf8')) as { access_token: string }).access_token;
-  return { veridian: (args) => lancer(cli, home, args), jeton };
-}
 
 /** Le vrai `notifuse-admin` du bastion, au nom de la personne dont le jeton du Hub est donné (jamais affiché). */
 function notifuseAdmin(jeton: string, args: string[]): Promise<Sortie> {
