@@ -34,7 +34,7 @@ PREFIXES_ADMIN = ("/api/admin/", "/api/cron/")
 NATURES = {"machine", "ecran", "a_couvrir"}
 # Cliquet de la dette (15/12/2026 : 49 routes à couvrir). Le chiffre ne fait que baisser : couvrir une route oblige à le baisser
 # du même nombre, et une route neuve ne s'exempte jamais en « a_couvrir ». Le garde exige l'égalité exacte.
-DETTE_PLAFOND = 49
+DETTE_PLAFOND = 34
 PLANCHER_ROUTES = 150
 PLANCHER_OUTILS = 4
 

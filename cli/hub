@@ -143,6 +143,7 @@ import socket
 import sys
 import urllib.request
 import urllib.error
+import urllib.parse
 from pathlib import Path
 
 ENV_PATH = Path.home() / "credentials" / ".all-creds.env"
@@ -210,8 +211,8 @@ def get_secret(env):
 
 
 # ---------------------------------------------------------------- HTTP
-def call(env, method, route, body=None, query=None, timeout=20):
-    """Tape l'API admin Hub. route = 'list-tenants' ou un path '/api/...' complet."""
+def call(env, method, route, body=None, query=None, timeout=20, raw=None, ctype=None):
+    """Tape l'API admin Hub. route = 'list-tenants' ou un path '/api/...' complet. raw : octets bruts (logo), au lieu du JSON."""
     base = BASES[env]
     if route.startswith("/"):
         url = base + route
@@ -224,10 +225,10 @@ def call(env, method, route, body=None, query=None, timeout=20):
         if qs:
             url += ("&" if "?" in url else "?") + qs
     secret = get_secret(env)
-    data = json.dumps(body).encode() if body is not None else None
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("x-admin-secret", secret)
-    req.add_header("Content-Type", "application/json")
+    req.add_header("Content-Type", ctype or "application/json")
     req.add_header("User-Agent", USER_AGENT)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -455,8 +456,12 @@ def cmd_invite(a):
 
 
 def cmd_comptes(a):
+    if a.quoi == "sans-preuve":
+        # Comptes à l'adresse non prouvée (VER-228) : lecture seule, chaque cas se tranche à la main (données clients).
+        out(*call(a.env, "GET", "comptes-sans-preuve"))
+        return
     if a.quoi != "provisionnes":
-        die("usage : hub comptes provisionnes [--adresses] | --migrer --sauf-stripe [--exclure <id,…>] [--exclure-domaine <domaine,…>] [--appliquer]")
+        die("usage : hub comptes provisionnes [--adresses] | hub comptes sans-preuve | --migrer --sauf-stripe [--exclure <id,…>] [--exclure-domaine <domaine,…>] [--appliquer]")
     if a.migrer:
         if not a.sauf_stripe:
             die("--sauf-stripe requis : un compte avec un abonnement Stripe en cours n'est jamais migré")
@@ -976,6 +981,19 @@ def cmd_org(a):
     if getattr(a, "a_blanc", False) and a.geste not in ORG_ESSAI:
         print(f"--a-blanc ne vaut que pour {' et '.join(ORG_ESSAI)} : « {a.geste} » n'a pas d'essai, rien n'est fait", file=sys.stderr)
         sys.exit(2)
+    if a.geste == "logo":
+        # Logo de l'organisation (VER-252) : réencodé par le Hub, puis émis. Pose : un fichier image ; retrait : --retirer.
+        # Sortie : 0 fait, 1 une app n'a pas suivi, 2 refus. Pas d'essai (--a-blanc refusé plus haut).
+        if a.retirer == bool(a.fichier):
+            print("hub org logo <tenant> <fichier.png|.jpg|.webp>   ou   hub org logo <tenant> --retirer", file=sys.stderr)
+            sys.exit(2)
+        if a.retirer:
+            status, r = call(a.env, "DELETE", f"organisations/{a.tenant}/logo")
+        else:
+            octets = Path(a.fichier).read_bytes()
+            ctype = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(Path(a.fichier).suffix.lower(), "application/octet-stream")
+            status, r = call(a.env, "PUT", f"organisations/{a.tenant}/logo", raw=octets, ctype=ctype, timeout=95)
+        _sortie_statut(status, r, ok=(200,), partiel=(207,))
     if a.geste == "importer":
         # Import de membres (VER-252) : 0 tout joint ou déjà, 1 des lignes non jointes ou une app en retard, 2 erreur.
         if not a.fichier:
@@ -1229,6 +1247,101 @@ def _cli_admin(app):
     return shutil.which(nom) or (voisin if os.access(voisin, os.X_OK) else None)
 
 
+# ----- Routes admin sans commande (15/12/2026 : « le CLI doit intégrer toute l'API obligatoirement ») ---------------------
+def _sortie_statut(status, r, ok=(200,), partiel=()):
+    """0 si ok, 1 si partiel (207 ou « rien à effacer » 404 selon la commande), 2 sinon. Affiche la réponse."""
+    print(json.dumps(r, ensure_ascii=False, indent=2))
+    sys.exit(0 if status in ok else 1 if status in partiel else 2)
+
+
+def cmd_alerte_test(a):
+    # Éprouve le chemin d'alerte du Hub (Grafana, 27/11). « info » ne réveille personne ; « critique » envoie un mail d'urgence
+    # libellé ESSAI à la règle vrd-hub-alerte-critique : exige --confirm.
+    if a.critique and not a.confirm:
+        print("hub alerte-test --critique --confirm : fait envoyer un mail d'urgence libellé ESSAI (règle vrd-hub-alerte-critique)", file=sys.stderr)
+        sys.exit(2)
+    out(*call(a.env, "POST", "alerte-test", {"gravite": "critique"} if a.critique else {}))
+
+
+def cmd_connecteur(a):
+    # Connexions extérieures (docs/CONNECTEURS.md). lister : lecture. sonder : inscrit Veridian chez le service et l'éprouve jusqu'à son
+    # écran de consentement. desinscrire : efface notre inscription chez lui. Les deux écrivent chez un tiers : --confirm.
+    # Sortie : 0 fait, 1 rien à effacer (desinscrire), 2 refus ou erreur.
+    if a.action == "lister":
+        out(*call(a.env, "GET", "connecteurs"))
+        return
+    if not a.cible or (a.action == "desinscrire" and not a.retour):
+        print("hub connecteur lister | sonder <clé> --confirm | desinscrire <clé> <adresse de retour> --confirm", file=sys.stderr)
+        sys.exit(2)
+    if not a.confirm:
+        print(f"hub connecteur {a.action} {a.cible} --confirm : écrit chez le service « {a.cible} » (docs/CONNECTEURS.md)", file=sys.stderr)
+        sys.exit(2)
+    if a.action == "sonder":
+        status, r = call(a.env, "POST", "connecteurs", {"connecteur": a.cible}, timeout=95)
+        _sortie_statut(status, r, ok=(200,))
+    status, r = call(a.env, "DELETE", "connecteurs", {"connecteur": a.cible, "retour": a.retour, "confirm": True})
+    _sortie_statut(status, r, ok=(200,), partiel=(404,))
+
+
+def cmd_ip_vue(a):
+    # L'adresse que le Hub retient pour cet appel (lecture seule).
+    out(*call(a.env, "GET", "ip-vue"))
+
+
+def cmd_programmes(a):
+    # Programmes de la porte MCP (lecture seule). Fenêtre : 24 h, ou depuis une date ISO.
+    out(*call(a.env, "GET", "programmes", query={"depuis": a.depuis} if a.depuis else None))
+
+
+def cmd_liaisons(a):
+    # Liaisons entre apps d'une organisation : qui a réglé, oui ou non. Lecture seule.
+    out(*call(a.env, "GET", f"tenants/{a.tenant}/liaisons"))
+
+
+def cmd_ouvrir(a):
+    # Ouvre l'organisation dans ces apps et relit chacune. Sortie : 0 complet, 1 en partie, 2 refus.
+    apps = [x.strip() for x in (a.apps or "").split(",") if x.strip()]
+    if not apps:
+        print("hub ouvrir <tenant> --apps academy,notifuse", file=sys.stderr)
+        sys.exit(2)
+    status, r = call(a.env, "POST", f"tenants/{a.tenant}/ouvrir", {"apps": apps}, timeout=95)
+    _sortie_statut(status, r, ok=(200,), partiel=(207,))
+
+
+def cmd_sites_propres(a):
+    # Domaines propres d'une organisation (Analytics, parente 30/11). Lecture sans --definir ; --definir remplace la liste
+    # (vide : plus aucune visite relayée) et exige --confirm.
+    if a.definir is None:
+        out(*call(a.env, "GET", f"tenants/{a.tenant}/sites-propres"))
+        return
+    if not a.confirm:
+        print("hub sites-propres <tenant> --definir a.fr,b.fr --confirm : remplace la liste (vide : plus aucune visite relayée)", file=sys.stderr)
+        sys.exit(2)
+    domaines = [d.strip() for d in a.definir.split(",") if d.strip()]
+    out(*call(a.env, "POST", f"tenants/{a.tenant}/sites-propres", {"domaines": domaines}))
+
+
+def cmd_user_fiche(a):
+    # Fiche d'un compte par adresse (GET users/[email]) : lecture seule.
+    out(*call(a.env, "GET", "users/" + urllib.parse.quote(a.email.strip().lower(), safe="")))
+
+
+def cmd_users_identity(a):
+    # Nom ou adresse d'un compte au Hub (CONTRAT-HUB §3.8), poussés aux apps. Écriture : --confirm. L'adresse change pour de bon.
+    if not (a.nouvel_email or a.nom is not None):
+        print("hub users:identity <email> [--nouvel-email X] [--nom Y] --confirm", file=sys.stderr)
+        sys.exit(2)
+    if not a.confirm:
+        print(f"hub users:identity {a.email} --confirm : écrit au Hub et pousse aux apps", file=sys.stderr)
+        sys.exit(2)
+    corps = {"email": a.email.strip().lower()}
+    if a.nouvel_email:
+        corps["new_email"] = a.nouvel_email.strip().lower()
+    if a.nom is not None:
+        corps["name"] = a.nom
+    out(*call(a.env, "POST", "users/identity", corps))
+
+
 def cmd_couverture(a):
     """La doc des apps centralisée au Hub (ordre de Robert, 15/12) : le registre de chaque app (`<app>-admin __couverture`), agrégé.
     Sortie 0 : toutes les apps ont un registre ; 1 : une app n'en a pas encore (nommée) ; 2 : un registre illisible."""
@@ -1348,11 +1461,19 @@ COUVERTURE = {
     "doctor": [("GET", "/api/health"), ("GET", A + "list-tenants")],
     "tenants": [("GET", A + "list-tenants")],
     "tenant": [("POST", A + "users-lookup")],
-    "user": [("POST", A + "users-lookup")],
+    "user": [("GET", A + "users/[email]")],
+    "alerte-test": [("POST", A + "alerte-test")],
+    "connecteur": [("GET", A + "connecteurs"), ("POST", A + "connecteurs"), ("DELETE", A + "connecteurs")],
+    "ip-vue": [("GET", A + "ip-vue")],
+    "programmes": [("GET", A + "programmes")],
+    "liaisons": [("GET", A + "tenants/[id]/liaisons")],
+    "ouvrir": [("POST", A + "tenants/[id]/ouvrir")],
+    "sites-propres": [("GET", A + "tenants/[id]/sites-propres"), ("POST", A + "tenants/[id]/sites-propres")],
+    "users:identity": [("POST", A + "users/identity")],
     "users:orphans": [("GET", A + "users/orphans")],
     "users:create": [("POST", A + "users/create")],
     "compte-service": [("GET", A + "comptes-service"), ("POST", A + "comptes-service"), ("DELETE", A + "comptes-service/[id]"), ("POST", "/api/oauth/token")],
-    "comptes": [("GET", A + "comptes-provisionnes"), ("POST", A + "comptes-provisionnes")],
+    "comptes": [("GET", A + "comptes-provisionnes"), ("POST", A + "comptes-provisionnes"), ("GET", A + "comptes-sans-preuve")],
     "invite": [("POST", A + "onboarding/invite")],
     "plan": [("POST", A + "tenants/[id]/plan")],
     "grant-plan": [("POST", A + "grant-plan")],
@@ -1386,7 +1507,8 @@ COUVERTURE = {
             ("GET", A + "organisations/[id]/idp"), ("PUT", A + "organisations/[id]/idp"), ("DELETE", A + "organisations/[id]/idp"),
             ("GET", A + "organisations/[id]/liens"), ("PUT", A + "organisations/[id]/liens"),
             ("GET", A + "organisations/[id]/connexion"), ("PUT", A + "organisations/[id]/connexion"),
-            ("POST", A + "organisations/[id]/connexion"), ("DELETE", A + "organisations/[id]/connexion")],
+            ("POST", A + "organisations/[id]/connexion"), ("DELETE", A + "organisations/[id]/connexion"),
+            ("PUT", A + "organisations/[id]/logo"), ("DELETE", A + "organisations/[id]/logo")],
     "test-organisation": [("POST", A + "tenants/[id]/test")],
     "couverture": [],
     "appliquer": [("POST", A + "users-lookup"), ("POST", A + "users/create"), ("GET", A + "organisations/[id]"), ("PUT", A + "organisations/[id]"),
@@ -1424,10 +1546,13 @@ def build_parser():
     sp = sub.add_parser("tenants", help="liste tous les tenants + état cross-app")
     sp.set_defaults(func=cmd_tenants)
 
-    for name in ("tenant", "user"):
-        sp = sub.add_parser(name, help="détail d'un user/tenant (lookup par email)")
-        sp.add_argument("email")
-        sp.set_defaults(func=cmd_user)
+    sp = sub.add_parser("tenant", help="détail d'un user/tenant (lookup par email)")
+    sp.add_argument("email")
+    sp.set_defaults(func=cmd_user)
+
+    sp = sub.add_parser("user", help="fiche d'un compte par adresse (lecture seule)")
+    sp.add_argument("email")
+    sp.set_defaults(func=cmd_user_fiche)
 
     sp = sub.add_parser("users:orphans", help="users sans tenant/session")
     sp.add_argument("--min-age-days", type=int, dest="min_age_days")
@@ -1455,7 +1580,7 @@ def build_parser():
     sp.set_defaults(func=cmd_compte_service)
 
     sp = sub.add_parser("comptes", help="comptes provisionnés : liste (lecture seule) et migration vers provisionne_max")
-    sp.add_argument("quoi", choices=["provisionnes"])
+    sp.add_argument("quoi", choices=["provisionnes", "sans-preuve"])
     sp.add_argument("--adresses", action="store_true", help="afficher les adresses (parente seulement)")
     sp.add_argument("--migrer", action="store_true", help="plan de migration vers provisionne_max (simulation sauf --appliquer)")
     sp.add_argument("--sauf-stripe", dest="sauf_stripe", action="store_true", help="obligatoire avec --migrer : saute tout abonné Stripe")
@@ -1660,7 +1785,8 @@ def build_parser():
     sp.set_defaults(func=cmd_suspension)
 
     sp = sub.add_parser("org", help="organisation réglée une fois au Hub, reçue par les apps ; importer des membres depuis un CSV (0/1/2)")
-    sp.add_argument("geste", choices=["regler", "etat", "importer", "preinscrits", "annuler", "idp", "connexion", "liens"])
+    sp.add_argument("geste", choices=["regler", "etat", "importer", "preinscrits", "annuler", "idp", "connexion", "liens", "logo"])
+    sp.add_argument("--retirer", action="store_true", help="avec logo : retire le logo (sans fichier)")
     sp.add_argument("tenant", help="tenant_id du Hub")
     sp.add_argument("fichier", nargs="?", help="avec importer : CSV à colonnes email,role (sans compte : pré-inscrit, sans mail) ; avec annuler : l'adresse")
     sp.add_argument("--a-blanc", dest="a_blanc", action="store_true", help="avec importer ou regler : essai, rien n'est écrit ni émis (regler : dit ce qui changerait) ; ailleurs refusé")
@@ -1693,6 +1819,47 @@ def build_parser():
     sp.add_argument("geste", choices=["poser", "retirer"])
     sp.add_argument("tenant", help="tenant_id du Hub")
     sp.set_defaults(func=cmd_test_organisation)
+
+    sp = sub.add_parser("alerte-test", help="éprouve le chemin d'alerte du Hub (info : ne réveille personne ; --critique --confirm : mail d'urgence libellé ESSAI)")
+    sp.add_argument("--critique", action="store_true", help="gravité critique : fait rougir la règle d'alerte critique")
+    sp.add_argument("--confirm", action="store_true", help="avec --critique : oui, envoyer le mail d'urgence ESSAI")
+    sp.set_defaults(func=cmd_alerte_test)
+
+    sp = sub.add_parser("connecteur", help="connexions extérieures (docs/CONNECTEURS.md) : lister ; sonder ou desinscrire (--confirm, écrit chez le service)")
+    sp.add_argument("action", choices=["lister", "sonder", "desinscrire"])
+    sp.add_argument("cible", nargs="?", help="clé du connecteur (registre ou candidat)")
+    sp.add_argument("retour", nargs="?", help="desinscrire : l'adresse de retour de notre inscription")
+    sp.add_argument("--confirm", action="store_true", help="sonder et desinscrire écrivent chez le service : oui")
+    sp.set_defaults(func=cmd_connecteur)
+
+    sp = sub.add_parser("ip-vue", help="l'adresse IP que le Hub retient pour cet appel (lecture seule)")
+    sp.set_defaults(func=cmd_ip_vue)
+
+    sp = sub.add_parser("programmes", help="programmes de la porte MCP : en cours, perdus, terminés (lecture seule)")
+    sp.add_argument("--depuis", help="date ISO de début (défaut : 24 h)")
+    sp.set_defaults(func=cmd_programmes)
+
+    sp = sub.add_parser("liaisons", help="liaisons entre apps d'une organisation : qui a réglé (lecture seule)")
+    sp.add_argument("tenant", help="tenant_id du Hub")
+    sp.set_defaults(func=cmd_liaisons)
+
+    sp = sub.add_parser("ouvrir", help="ouvre une organisation dans ses apps et relit chacune (0 complet, 1 en partie, 2 refus)")
+    sp.add_argument("tenant", help="tenant_id du Hub")
+    sp.add_argument("--apps", required=True, help="apps séparées par une virgule, ex. academy,notifuse")
+    sp.set_defaults(func=cmd_ouvrir)
+
+    sp = sub.add_parser("sites-propres", help="domaines propres d'une organisation (Analytics) : lire ; --definir remplace la liste (--confirm)")
+    sp.add_argument("tenant", help="tenant_id du Hub")
+    sp.add_argument("--definir", help="liste séparée par une virgule (vide : plus aucune visite relayée)")
+    sp.add_argument("--confirm", action="store_true", help="avec --definir : oui, remplacer")
+    sp.set_defaults(func=cmd_sites_propres)
+
+    sp = sub.add_parser("users:identity", help="change le nom ou l'adresse d'un compte au Hub, poussé aux apps (--confirm)")
+    sp.add_argument("email", help="adresse actuelle du compte")
+    sp.add_argument("--nouvel-email", dest="nouvel_email", help="nouvelle adresse (prouvée par l'admin qui agit)")
+    sp.add_argument("--nom", help="nouveau nom affiché")
+    sp.add_argument("--confirm", action="store_true", help="oui, écrire")
+    sp.set_defaults(func=cmd_users_identity)
 
     # Raw
     sp = sub.add_parser("raw", help="tape n'importe quelle route admin")

@@ -3,7 +3,7 @@
 > Généré par `python3 scripts/ci/api-reference.py --ecrire` depuis le code (routes, registres des deux CLI, outils de la porte MCP,
 > `cli/exemptions.tsv`). Ne pas éditer à la main : le push est refusé si ce fichier diffère de ce que l'on régénère.
 
-**231 routes** : 70 par une commande, 63 écran, 49 machine, **49 à couvrir** (dette du 15/12/2026, ne fait que baisser).
+**231 routes** : 85 par une commande, 63 écran, 49 machine, **34 à couvrir** (dette du 15/12/2026, ne fait que baisser).
 
 ## Deux CLI
 
@@ -23,12 +23,14 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | Commande | Ce qu'elle fait | Routes |
 |---|---|---|
 | `hub admin-partout` | administrateurs de plateforme posés ADMIN dans les espaces Mail d'un client (jamais propriétaire) | `GET /api/admin/list-tenants`<br>`POST /api/admin/users-lookup`<br>`POST /api/admin/tenants/[id]/admins-plateforme` |
+| `hub alerte-test` | éprouve le chemin d'alerte du Hub (info : ne réveille personne ; --critique --confirm : mail d'urgence libellé ESSAI) | `POST /api/admin/alerte-test` |
 | `hub app-access` | active/coupe l'accès UI à une app gated | `POST /api/admin/tenants/app-access` |
 | `hub appliquer` | organisation as code : un fichier YAML ou JSON par client (responsable, organisation, marque, membres, une section par app passée à <app>-admin appliquer) ; rejouable ; 0 fait, 1 en partie ou refusé, 2 erreur | `POST /api/admin/users-lookup`<br>`POST /api/admin/users/create`<br>`GET /api/admin/organisations/[id]`<br>`PUT /api/admin/organisations/[id]`<br>`POST /api/admin/organisations/[id]/membres` |
 | `hub audit` | journal d'audit admin | `GET /api/admin/audit-log` |
 | `hub billing-state` | état billing consolidé d'une app (read-only) | `POST /api/admin/tenant-billing-state` |
 | `hub compte-service` | comptes de service PLATEFORME (VER-283) : creer (secret rangé au coffre, jamais affiché), lister, revoquer, run (jeton passé à une commande, jamais écrit) | `GET /api/admin/comptes-service`<br>`POST /api/admin/comptes-service`<br>`DELETE /api/admin/comptes-service/[id]`<br>`POST /api/oauth/token` |
-| `hub comptes` | comptes provisionnés : liste (lecture seule) et migration vers provisionne_max | `GET /api/admin/comptes-provisionnes`<br>`POST /api/admin/comptes-provisionnes` |
+| `hub comptes` | comptes provisionnés : liste (lecture seule) et migration vers provisionne_max | `GET /api/admin/comptes-provisionnes`<br>`POST /api/admin/comptes-provisionnes`<br>`GET /api/admin/comptes-sans-preuve` |
+| `hub connecteur` | connexions extérieures (docs/CONNECTEURS.md) : lister ; sonder ou desinscrire (--confirm, écrit chez le service) | `GET /api/admin/connecteurs`<br>`POST /api/admin/connecteurs`<br>`DELETE /api/admin/connecteurs` |
 | `hub couverture` | doc des apps centralisée au Hub : le registre de couverture de chaque app (<app>-admin __couverture), agrégé ; 0 toutes, 1 une app sans registre (nommée), 2 illisible | — |
 | `hub crm-retraits` | retraits du CRM retenus par le fusible (VER-203) : liste ou --rejouer <hub_user_id> | `GET /api/admin/crm-retraits`<br>`POST /api/admin/crm-retraits` |
 | `hub delete-tenant` | supprime le tenant Hub (exige --confirm) | `DELETE /api/admin/delete-tenant` |
@@ -38,6 +40,8 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | `hub ia` | Mon IA : ranger une clé d'IA au coffre du Hub (lue dans ~/credentials, jamais en argument) | `GET /api/admin/ia/atelier`<br>`POST /api/admin/ia/atelier`<br>`GET /api/admin/ia/branchement`<br>`POST /api/admin/ia/branchement`<br>`DELETE /api/admin/ia/branchement` |
 | `hub impersonate` | liens autologin cross-app (JSON brut, scripting) | `POST /api/admin/impersonate` |
 | `hub invite` | génère/renouvelle un lien durable de première connexion | `POST /api/admin/onboarding/invite` |
+| `hub ip-vue` | l'adresse IP que le Hub retient pour cet appel (lecture seule) | `GET /api/admin/ip-vue` |
+| `hub liaisons` | liaisons entre apps d'une organisation : qui a réglé (lecture seule) | `GET /api/admin/tenants/[id]/liaisons` |
 | `hub link` | lie un tenant externe au user Hub | `POST /api/admin/tenants/link-app` |
 | `hub mail-stats` | rate-limit mail 24h | `GET /api/admin/mail-rate-limit/stats` |
 | `hub mcp-app` | registre des MCP d'apps de la porte MCP (list/add/remove) | `GET /api/admin/mcp-apps`<br>`POST /api/admin/mcp-apps`<br>`DELETE /api/admin/mcp-apps` |
@@ -50,18 +54,22 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | `hub oauth-events` | événements de connexion OAuth | `GET /api/admin/oauth-events` |
 | `hub oidc-client` | clients du fournisseur OIDC du Hub (list/add/rotate/disable/enable/remove) ; secret montré à add/rotate seulement | `GET /api/admin/oidc-clients`<br>`POST /api/admin/oidc-clients`<br>`DELETE /api/admin/oidc-clients`<br>`PATCH /api/admin/oidc-clients` |
 | `hub open` | entrer chez un client : état des six apps et lien(s) | `POST /api/admin/impersonate` |
-| `hub org` | organisation réglée une fois au Hub, reçue par les apps ; importer des membres depuis un CSV (0/1/2) | `GET /api/admin/organisations/[id]`<br>`PUT /api/admin/organisations/[id]`<br>`GET /api/admin/organisations/[id]/membres`<br>`POST /api/admin/organisations/[id]/membres`<br>`DELETE /api/admin/organisations/[id]/membres`<br>`GET /api/admin/organisations/[id]/idp`<br>`PUT /api/admin/organisations/[id]/idp`<br>`DELETE /api/admin/organisations/[id]/idp`<br>`GET /api/admin/organisations/[id]/liens`<br>`PUT /api/admin/organisations/[id]/liens`<br>`GET /api/admin/organisations/[id]/connexion`<br>`PUT /api/admin/organisations/[id]/connexion`<br>`POST /api/admin/organisations/[id]/connexion`<br>`DELETE /api/admin/organisations/[id]/connexion` |
+| `hub org` | organisation réglée une fois au Hub, reçue par les apps ; importer des membres depuis un CSV (0/1/2) | `GET /api/admin/organisations/[id]`<br>`PUT /api/admin/organisations/[id]`<br>`GET /api/admin/organisations/[id]/membres`<br>`POST /api/admin/organisations/[id]/membres`<br>`DELETE /api/admin/organisations/[id]/membres`<br>`GET /api/admin/organisations/[id]/idp`<br>`PUT /api/admin/organisations/[id]/idp`<br>`DELETE /api/admin/organisations/[id]/idp`<br>`GET /api/admin/organisations/[id]/liens`<br>`PUT /api/admin/organisations/[id]/liens`<br>`GET /api/admin/organisations/[id]/connexion`<br>`PUT /api/admin/organisations/[id]/connexion`<br>`POST /api/admin/organisations/[id]/connexion`<br>`DELETE /api/admin/organisations/[id]/connexion`<br>`PUT /api/admin/organisations/[id]/logo`<br>`DELETE /api/admin/organisations/[id]/logo` |
+| `hub ouvrir` | ouvre une organisation dans ses apps et relit chacune (0 complet, 1 en partie, 2 refus) | `POST /api/admin/tenants/[id]/ouvrir` |
 | `hub plan` | pose le plan d'une app pour un tenant (route moderne ; analytics et crm : free/pro/business/enterprise ; academy : free/entreprise/internal/lifetime_partner/lifetime_site_vitrine) | `POST /api/admin/tenants/[id]/plan` |
+| `hub programmes` | programmes de la porte MCP : en cours, perdus, terminés (lecture seule) | `GET /api/admin/programmes` |
 | `hub raw` | tape n'importe quelle route admin | — |
 | `hub reconcile` | trigger reconcile cross-app (dry-run) ; --ecarts : chaque écart, sa marche à suivre, et ce qui n'est pas câblé | `POST /api/admin/reconcile-trigger`<br>`GET /api/admin/appartenance` |
 | `hub relier` | relie les espaces d'une app à leur tenant Hub (simulation sauf --appliquer) | `POST /api/admin/relier` |
+| `hub sites-propres` | domaines propres d'une organisation (Analytics) : lire ; --definir remplace la liste (--confirm) | `GET /api/admin/tenants/[id]/sites-propres`<br>`POST /api/admin/tenants/[id]/sites-propres` |
 | `hub suspension` | poser ou lever la suspension d'une organisation (0/1/2) | `POST /api/admin/tenants/[id]/suspension` |
 | `hub tenant` | détail d'un user/tenant (lookup par email) | `POST /api/admin/users-lookup` |
 | `hub tenants` | liste tous les tenants + état cross-app | `GET /api/admin/list-tenants` |
 | `hub test-organisation` | marquer (24 h) ou démarquer une organisation de batterie (0/2) | `POST /api/admin/tenants/[id]/test` |
 | `hub unlink` | délie une app d'un user Hub | `DELETE /api/admin/tenants/unlink-app` |
-| `hub user` | détail d'un user/tenant (lookup par email) | `POST /api/admin/users-lookup` |
+| `hub user` | fiche d'un compte par adresse (lecture seule) | `GET /api/admin/users/[email]` |
 | `hub users:create` | crée un user Hub (idempotent sur email) ; --organisation : son organisation Hub aussi | `POST /api/admin/users/create` |
+| `hub users:identity` | change le nom ou l'adresse d'un compte au Hub, poussé aux apps (--confirm) | `POST /api/admin/users/identity` |
 | `hub users:orphans` | users sans tenant/session | `GET /api/admin/users/orphans` |
 
 ## Commandes `veridian`
@@ -101,18 +109,18 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | PATCH | `/api/account/profile` | `app/api/account/profile/route.ts` | **à couvrir** : nom et préférences de mon compte : veridian hub profil |
 | GET | `/api/account/recent-subscription` | `app/api/account/recent-subscription/route.ts` | écran : retour de paiement Stripe affiché après le Checkout |
 | POST | `/api/account/sessions/revoke-all` | `app/api/account/sessions/revoke-all/route.ts` | **à couvrir** : se déconnecter partout : veridian hub deconnecter_partout |
-| POST | `/api/admin/alerte-test` | `app/api/admin/alerte-test/route.ts` | **à couvrir** : alerte d'essai vers le canal d'alertes : hub alerte-test |
+| POST | `/api/admin/alerte-test` | `app/api/admin/alerte-test/route.ts` | `hub alerte-test` |
 | GET | `/api/admin/appartenance` | `app/api/admin/appartenance/route.ts` | `hub reconcile` |
 | GET | `/api/admin/audit-log` | `app/api/admin/audit-log/route.ts` | `hub audit` |
 | GET | `/api/admin/comptes-provisionnes` | `app/api/admin/comptes-provisionnes/route.ts` | `hub comptes` |
 | POST | `/api/admin/comptes-provisionnes` | `app/api/admin/comptes-provisionnes/route.ts` | `hub comptes` |
-| GET | `/api/admin/comptes-sans-preuve` | `app/api/admin/comptes-sans-preuve/route.ts` | **à couvrir** : comptes à l'adresse non prouvée : hub comptes sans-preuve |
+| GET | `/api/admin/comptes-sans-preuve` | `app/api/admin/comptes-sans-preuve/route.ts` | `hub comptes` |
 | GET | `/api/admin/comptes-service` | `app/api/admin/comptes-service/route.ts` | `hub compte-service` |
 | POST | `/api/admin/comptes-service` | `app/api/admin/comptes-service/route.ts` | `hub compte-service` |
 | DELETE | `/api/admin/comptes-service/[id]` | `app/api/admin/comptes-service/[id]/route.ts` | `hub compte-service` |
-| DELETE | `/api/admin/connecteurs` | `app/api/admin/connecteurs/route.ts` | **à couvrir** : connecteurs extérieurs (docs/CONNECTEURS.md) : hub connecteur |
-| GET | `/api/admin/connecteurs` | `app/api/admin/connecteurs/route.ts` | **à couvrir** : connecteurs extérieurs : hub connecteur |
-| POST | `/api/admin/connecteurs` | `app/api/admin/connecteurs/route.ts` | **à couvrir** : connecteurs extérieurs : hub connecteur |
+| DELETE | `/api/admin/connecteurs` | `app/api/admin/connecteurs/route.ts` | `hub connecteur` |
+| GET | `/api/admin/connecteurs` | `app/api/admin/connecteurs/route.ts` | `hub connecteur` |
+| POST | `/api/admin/connecteurs` | `app/api/admin/connecteurs/route.ts` | `hub connecteur` |
 | GET | `/api/admin/crm-retraits` | `app/api/admin/crm-retraits/route.ts` | `hub crm-retraits` |
 | POST | `/api/admin/crm-retraits` | `app/api/admin/crm-retraits/route.ts` | `hub crm-retraits` |
 | POST | `/api/admin/delegation/poignee` | `app/api/admin/delegation/poignee/route.ts` | machine : épreuve de batterie (comptes de test marqués seulement), appelée par e2e/systeme-sso |
@@ -126,7 +134,7 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | POST | `/api/admin/ia/branchement` | `app/api/admin/ia/branchement/route.ts` | `hub ia` |
 | POST | `/api/admin/impersonate` | `app/api/admin/impersonate/route.ts` | `hub impersonate`, `hub open` |
 | POST | `/api/admin/integrations` | `app/api/admin/integrations/route.ts` | écran : banc d'essai provisoire de la page Intégrations (session d'admin, même origine, ses propres comptes) |
-| GET | `/api/admin/ip-vue` | `app/api/admin/ip-vue/route.ts` | **à couvrir** : adresses IP vues par le Hub : hub ip-vue |
+| GET | `/api/admin/ip-vue` | `app/api/admin/ip-vue/route.ts` | `hub ip-vue` |
 | GET | `/api/admin/list-tenants` | `app/api/admin/list-tenants/route.ts` | `hub admin-partout`, `hub doctor`, `hub tenants` |
 | GET | `/api/admin/mail-rate-limit/stats` | `app/api/admin/mail-rate-limit/stats/route.ts` | `hub mail-stats` |
 | DELETE | `/api/admin/mcp-apps` | `app/api/admin/mcp-apps/route.ts` | `hub mcp-app` |
@@ -155,33 +163,33 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | PUT | `/api/admin/organisations/[id]/idp` | `app/api/admin/organisations/[id]/idp/route.ts` | `hub org` |
 | GET | `/api/admin/organisations/[id]/liens` | `app/api/admin/organisations/[id]/liens/route.ts` | `hub org` |
 | PUT | `/api/admin/organisations/[id]/liens` | `app/api/admin/organisations/[id]/liens/route.ts` | `hub org` |
-| DELETE | `/api/admin/organisations/[id]/logo` | `app/api/admin/organisations/[id]/logo/route.ts` | **à couvrir** : logo d'une organisation : hub org logo |
-| PUT | `/api/admin/organisations/[id]/logo` | `app/api/admin/organisations/[id]/logo/route.ts` | **à couvrir** : logo d'une organisation : hub org logo |
+| DELETE | `/api/admin/organisations/[id]/logo` | `app/api/admin/organisations/[id]/logo/route.ts` | `hub org` |
+| PUT | `/api/admin/organisations/[id]/logo` | `app/api/admin/organisations/[id]/logo/route.ts` | `hub org` |
 | DELETE | `/api/admin/organisations/[id]/membres` | `app/api/admin/organisations/[id]/membres/route.ts` | `hub org` |
 | GET | `/api/admin/organisations/[id]/membres` | `app/api/admin/organisations/[id]/membres/route.ts` | `hub org` |
 | POST | `/api/admin/organisations/[id]/membres` | `app/api/admin/organisations/[id]/membres/route.ts` | `hub appliquer`, `hub org` |
-| GET | `/api/admin/programmes` | `app/api/admin/programmes/route.ts` | **à couvrir** : programmes clients exécutés (mode programme) : hub programmes |
+| GET | `/api/admin/programmes` | `app/api/admin/programmes/route.ts` | `hub programmes` |
 | POST | `/api/admin/reconcile-trigger` | `app/api/admin/reconcile-trigger/route.ts` | `hub reconcile` |
 | POST | `/api/admin/relier` | `app/api/admin/relier/route.ts` | `hub relier` |
 | POST | `/api/admin/tenant-billing-state` | `app/api/admin/tenant-billing-state/route.ts` | `hub billing-state` |
 | DELETE | `/api/admin/tenants/[id]` | `app/api/admin/tenants/[id]/route.ts` | `hub espace-vide` |
 | POST | `/api/admin/tenants/[id]/admins-plateforme` | `app/api/admin/tenants/[id]/admins-plateforme/route.ts` | `hub admin-partout` |
-| GET | `/api/admin/tenants/[id]/liaisons` | `app/api/admin/tenants/[id]/liaisons/route.ts` | **à couvrir** : liaisons entre apps d'une organisation : hub liaisons |
+| GET | `/api/admin/tenants/[id]/liaisons` | `app/api/admin/tenants/[id]/liaisons/route.ts` | `hub liaisons` |
 | POST | `/api/admin/tenants/[id]/members` | `app/api/admin/tenants/[id]/members/route.ts` | `hub membre` |
-| POST | `/api/admin/tenants/[id]/ouvrir` | `app/api/admin/tenants/[id]/ouvrir/route.ts` | **à couvrir** : ouvrir une app à une organisation : hub ouvrir |
+| POST | `/api/admin/tenants/[id]/ouvrir` | `app/api/admin/tenants/[id]/ouvrir/route.ts` | `hub ouvrir` |
 | POST | `/api/admin/tenants/[id]/plan` | `app/api/admin/tenants/[id]/plan/route.ts` | `hub plan` |
 | POST | `/api/admin/tenants/[id]/remove-member` | `app/api/admin/tenants/[id]/remove-member/route.ts` | `hub membre` |
-| GET | `/api/admin/tenants/[id]/sites-propres` | `app/api/admin/tenants/[id]/sites-propres/route.ts` | **à couvrir** : sites propres d'une organisation (Analytics) : hub sites-propres |
-| POST | `/api/admin/tenants/[id]/sites-propres` | `app/api/admin/tenants/[id]/sites-propres/route.ts` | **à couvrir** : sites propres d'une organisation (Analytics) : hub sites-propres |
+| GET | `/api/admin/tenants/[id]/sites-propres` | `app/api/admin/tenants/[id]/sites-propres/route.ts` | `hub sites-propres` |
+| POST | `/api/admin/tenants/[id]/sites-propres` | `app/api/admin/tenants/[id]/sites-propres/route.ts` | `hub sites-propres` |
 | POST | `/api/admin/tenants/[id]/suspension` | `app/api/admin/tenants/[id]/suspension/route.ts` | `hub suspension` |
 | POST | `/api/admin/tenants/[id]/test` | `app/api/admin/tenants/[id]/test/route.ts` | `hub test-organisation` |
 | POST | `/api/admin/tenants/app-access` | `app/api/admin/tenants/app-access/route.ts` | `hub app-access` |
 | POST | `/api/admin/tenants/link-app` | `app/api/admin/tenants/link-app/route.ts` | `hub link` |
 | DELETE | `/api/admin/tenants/unlink-app` | `app/api/admin/tenants/unlink-app/route.ts` | `hub unlink` |
-| POST | `/api/admin/users-lookup` | `app/api/admin/users-lookup/route.ts` | `hub admin-partout`, `hub appliquer`, `hub espace-vide`, `hub tenant`, `hub user` |
-| GET | `/api/admin/users/[email]` | `app/api/admin/users/[email]/route.ts` | **à couvrir** : fiche d'un compte par adresse : hub user (à brancher sur cette route) |
+| POST | `/api/admin/users-lookup` | `app/api/admin/users-lookup/route.ts` | `hub admin-partout`, `hub appliquer`, `hub espace-vide`, `hub tenant` |
+| GET | `/api/admin/users/[email]` | `app/api/admin/users/[email]/route.ts` | `hub user` |
 | POST | `/api/admin/users/create` | `app/api/admin/users/create/route.ts` | `hub appliquer`, `hub users:create` |
-| POST | `/api/admin/users/identity` | `app/api/admin/users/identity/route.ts` | **à couvrir** : corriger l'identité d'un compte : hub users:identity |
+| POST | `/api/admin/users/identity` | `app/api/admin/users/identity/route.ts` | `hub users:identity` |
 | GET | `/api/admin/users/orphans` | `app/api/admin/users/orphans/route.ts` | `hub users:orphans` |
 | POST | `/api/apps/porte-locale` | `app/api/apps/porte-locale/route.ts` | machine : appelée par les apps signées (porte locale, CONTRAT-HUB §6bis.8.0.1) |
 | GET | `/api/auth/[...nextauth]` | `app/api/auth/[...nextauth]/route.ts` | écran : moteur Auth.js du navigateur ; équivalent CLI : veridian login |

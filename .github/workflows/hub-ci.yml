@@ -150,7 +150,7 @@ jobs:
       - name: Hub HA env contract
         run: ./scripts/ci/check-hub-ha-env-contract.sh
       - name: API, CLI et doc (chaque route a sa commande ou une exemption motivée, docs/API.md à jour)
-        run: python3 scripts/ci/api-reference.py && python3 scripts/ci/test_api_reference.py && python3 cli/tests/test_a_blanc.py && python3 cli/tests/test_appliquer.py
+        run: python3 scripts/ci/api-reference.py && python3 scripts/ci/test_api_reference.py && python3 cli/tests/test_a_blanc.py && python3 cli/tests/test_appliquer.py && python3 cli/tests/test_couverture_admin.py
       - name: Tests
         run: pnpm test
         env:

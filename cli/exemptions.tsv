@@ -18,25 +18,10 @@ POST	/api/account/password	ecran	mot de passe : saisi par la personne, jamais pa
 PATCH	/api/account/profile	a_couvrir	nom et préférences de mon compte : veridian hub profil
 GET	/api/account/recent-subscription	ecran	retour de paiement Stripe affiché après le Checkout
 POST	/api/account/sessions/revoke-all	a_couvrir	se déconnecter partout : veridian hub deconnecter_partout
-POST	/api/admin/alerte-test	a_couvrir	alerte d'essai vers le canal d'alertes : hub alerte-test
-GET	/api/admin/comptes-sans-preuve	a_couvrir	comptes à l'adresse non prouvée : hub comptes sans-preuve
-DELETE	/api/admin/connecteurs	a_couvrir	connecteurs extérieurs (docs/CONNECTEURS.md) : hub connecteur
-GET	/api/admin/connecteurs	a_couvrir	connecteurs extérieurs : hub connecteur
-POST	/api/admin/connecteurs	a_couvrir	connecteurs extérieurs : hub connecteur
 POST	/api/admin/delegation/poignee	machine	épreuve de batterie (comptes de test marqués seulement), appelée par e2e/systeme-sso
 POST	/api/admin/emprunt	ecran	entrer chez un client depuis l'écran d'administration (session d'admin, jamais la clé) ; équivalent CLI : hub open
 POST	/api/admin/integrations	ecran	banc d'essai provisoire de la page Intégrations (session d'admin, même origine, ses propres comptes)
-GET	/api/admin/ip-vue	a_couvrir	adresses IP vues par le Hub : hub ip-vue
 POST	/api/admin/notifuse/magic-link	ecran	exige une session d'admin du navigateur ; équivalent CLI : hub impersonate
-DELETE	/api/admin/organisations/[id]/logo	a_couvrir	logo d'une organisation : hub org logo
-PUT	/api/admin/organisations/[id]/logo	a_couvrir	logo d'une organisation : hub org logo
-GET	/api/admin/programmes	a_couvrir	programmes clients exécutés (mode programme) : hub programmes
-GET	/api/admin/tenants/[id]/liaisons	a_couvrir	liaisons entre apps d'une organisation : hub liaisons
-POST	/api/admin/tenants/[id]/ouvrir	a_couvrir	ouvrir une app à une organisation : hub ouvrir
-GET	/api/admin/tenants/[id]/sites-propres	a_couvrir	sites propres d'une organisation (Analytics) : hub sites-propres
-POST	/api/admin/tenants/[id]/sites-propres	a_couvrir	sites propres d'une organisation (Analytics) : hub sites-propres
-GET	/api/admin/users/[email]	a_couvrir	fiche d'un compte par adresse : hub user (à brancher sur cette route)
-POST	/api/admin/users/identity	a_couvrir	corriger l'identité d'un compte : hub users:identity
 POST	/api/apps/porte-locale	machine	appelée par les apps signées (porte locale, CONTRAT-HUB §6bis.8.0.1)
 GET	/api/auth/[...nextauth]	ecran	moteur Auth.js du navigateur ; équivalent CLI : veridian login
 POST	/api/auth/[...nextauth]	ecran	moteur Auth.js du navigateur ; équivalent CLI : veridian login
