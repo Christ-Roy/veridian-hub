@@ -16,7 +16,6 @@ import { sendMail } from '@/lib/email/send';
 import { renderPremiereEntreeEmail } from '@/lib/email/templates/premiere-entree';
 import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
 import { isTestAccount } from '@/lib/sync/test-residue';
-import { provisionDefaultWorkspace } from '@/lib/workspace/provision';
 
 import { entrer, fournisseur, relier, type DbIdentite, type RefusFederation } from './identite';
 import type { IdpPret } from './idp';
@@ -93,7 +92,6 @@ export async function confirmerPremiere(db: Db, i: IdpPret, p: Premiere, brut: s
     const hubUserId = randomUUID();
     const u = await db.user.create({ data: { email, emailVerified: now, supabaseUserId: hubUserId }, select: { id: true } });
     await relier(db, i, u.id, p.sub);
-    await provisionDefaultWorkspace({ userId: u.id, email, name: null }, { prisma: db as unknown as PrismaClient, actor: 'system:federation' }).catch((err) => console.error('[federation] workspace', err instanceof Error ? err.message.slice(0, 160) : 'erreur'));
     return entrer(db, i, { userId: u.id, hubUserId, neuf: true }, {});
   }
   if (await db.account.findFirst({ where: { userId: a.userId, provider }, select: { id: true } })) return { refus: 'autre_identite' };

@@ -28,7 +28,6 @@ import { normaliserEmail } from '@/lib/auth/email-normalize';
 import { verifierMotDePasse } from '@/lib/auth/plafond-compte';
 import { verifierCodeConnexion, verifsConnexionParIp } from '@/lib/auth/connexion-code';
 import { ipClient } from '@/lib/auth/ip-client';
-import { provisionDefaultWorkspace } from '@/lib/workspace/provision';
 import { hubSessionId, trackGoal } from '@/lib/analytics/track-event';
 
 /** Refus d'une connexion par code, avec son motif (le formulaire le lit). */
@@ -39,13 +38,8 @@ class CodeRefuse extends CredentialsSignin {
   }
 }
 
-/** Un compte né d'un code : même espace et même mesure que l'inscription par mot de passe (best-effort). */
+/** Un compte né d'un code : même mesure que l'inscription par mot de passe. */
 async function alCreationParCode(u: { id: string; email: string; name: string | null }): Promise<void> {
-  try {
-    await provisionDefaultWorkspace({ userId: u.id, email: u.email, name: u.name }, { prisma, actor: 'system:connexion-code' });
-  } catch (err) {
-    console.error('[connexion-code] espace par défaut', err instanceof Error ? err.message.slice(0, 160) : 'erreur');
-  }
   void trackGoal({ userEmail: u.email, goal: 'signup', sessionId: hubSessionId(u.id), properties: { provider: 'code' } });
 }
 

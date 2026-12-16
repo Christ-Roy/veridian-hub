@@ -4,30 +4,19 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { CheckCircle, XCircle, Clock, LogIn } from 'lucide-react';
 import Logo from '@/components/icons/Logo';
-import { WORKSPACE_ROLE_LABELS } from '@/types/workspace';
-import type { WorkspaceRole } from '@/types/workspace';
 import { getCurrentUser } from '@/lib/auth/get-user';
 import { prisma } from '@/lib/prisma';
 import { getAuthTypes } from '@/utils/auth-helpers/settings';
-import { AcceptInviteButton } from './AcceptInviteButton';
 import { AcceptCrossAppInviteButton } from './AcceptCrossAppInviteButton';
 import { InviteSignInOptions } from './InviteSignInOptions';
 
 type TokenStatus = 'valid' | 'expired' | 'consumed' | 'not_found';
-type InvitationKind = 'workspace' | 'cross_app';
+type InvitationKind = 'cross_app';
 
 interface BaseTokenInfo {
   status: TokenStatus;
   kind?: InvitationKind;
   email?: string;
-}
-
-interface WorkspaceTokenInfo extends BaseTokenInfo {
-  kind: 'workspace';
-  role?: WorkspaceRole;
-  workspaceName?: string;
-  invitationId?: string;
-  workspaceId?: string;
 }
 
 interface CrossAppTokenInfo extends BaseTokenInfo {
@@ -41,7 +30,7 @@ interface CrossAppTokenInfo extends BaseTokenInfo {
   invitationId?: string;
 }
 
-type TokenInfo = WorkspaceTokenInfo | CrossAppTokenInfo | { status: Exclude<TokenStatus, 'valid'> };
+type TokenInfo = CrossAppTokenInfo | { status: Exclude<TokenStatus, 'valid'> };
 
 // Le token cross-app est généré côté Hub en 32 bytes hex (64 chars).
 // Les invitations workspace internes utilisent le même format (randomBytes(32)),
@@ -87,24 +76,7 @@ async function validateToken(token: string): Promise<TokenInfo> {
     };
   }
 
-  const workspace = await prisma.invitation.findUnique({
-    where: { token },
-    include: { workspace: { select: { name: true, id: true } } },
-  });
-
-  if (!workspace) return { status: 'not_found' };
-  if (workspace.acceptedAt) return { status: 'consumed' };
-  if (workspace.expiresAt < new Date()) return { status: 'expired' };
-
-  return {
-    status: 'valid',
-    kind: 'workspace',
-    email: workspace.email,
-    role: workspace.role as WorkspaceRole,
-    workspaceName: workspace.workspace.name,
-    invitationId: workspace.id,
-    workspaceId: workspace.workspace.id,
-  };
+  return { status: 'not_found' };
 }
 
 function LogoHeader() {
@@ -181,7 +153,7 @@ export default async function InvitePage({ params, searchParams }: Props) {
     const subjectLabel =
       tokenInfo.kind === 'cross_app'
         ? APP_LABEL[tokenInfo.targetApp!]
-        : tokenInfo.workspaceName ?? 'votre workspace';
+        : APP_LABEL[(tokenInfo as CrossAppTokenInfo).targetApp!];
     return (
       <div className="min-h-screen flex items-center justify-center p-6 bg-background">
         <div className="w-full max-w-sm">
@@ -246,32 +218,6 @@ export default async function InvitePage({ params, searchParams }: Props) {
     );
   }
 
-  // Acceptation workspace en cours (POST-redirect, ancien flow Invitation)
-  if (_searchParams.accepted === '1' && tokenInfo.kind === 'workspace') {
-    return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-background">
-        <div className="w-full max-w-sm">
-          <LogoHeader />
-          <Card>
-            <CardHeader className="text-center">
-              <CheckCircle className="h-12 w-12 mx-auto text-green-500 mb-2" />
-              <CardTitle>Invitation acceptée</CardTitle>
-              <CardDescription>
-                Vous avez rejoint <strong>{tokenInfo.workspaceName}</strong> en tant que{' '}
-                <strong>{WORKSPACE_ROLE_LABELS[tokenInfo.role!]}</strong>.
-              </CardDescription>
-            </CardHeader>
-            <CardFooter className="flex justify-center">
-              <Button asChild>
-                <Link href="/dashboard/workspace/members">Accéder au workspace</Link>
-              </Button>
-            </CardFooter>
-          </Card>
-        </div>
-      </div>
-    );
-  }
-
   // Cross-app invite : page de confirmation avec gestion 3 cas downstream.
   if (tokenInfo.kind === 'cross_app') {
     const appLabel = APP_LABEL[tokenInfo.targetApp!];
@@ -314,43 +260,6 @@ export default async function InvitePage({ params, searchParams }: Props) {
     );
   }
 
-  // Workspace invite (flow existant — inchangé)
-  return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-background">
-      <div className="w-full max-w-sm">
-        <LogoHeader />
-        <Card>
-          <CardHeader className="text-center">
-            <LogIn className="h-12 w-12 mx-auto text-primary mb-2" />
-            <CardTitle>Rejoindre {tokenInfo.workspaceName}</CardTitle>
-            <CardDescription>
-              Vous avez été invité à rejoindre{' '}
-              <strong>{tokenInfo.workspaceName}</strong> en tant que{' '}
-              <strong>{WORKSPACE_ROLE_LABELS[tokenInfo.role!]}</strong>.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm text-muted-foreground text-center">
-              Connecté en tant que <strong>{user.email}</strong>
-            </p>
-          </CardContent>
-          <CardFooter className="flex flex-col gap-2">
-            <AcceptInviteButton
-              token={token}
-              invitationId={tokenInfo.invitationId!}
-              workspaceId={tokenInfo.workspaceId!}
-              role={tokenInfo.role!}
-              userId={user.id}
-            />
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/dashboard">Refuser</Link>
-            </Button>
-          </CardFooter>
-        </Card>
-      </div>
-    </div>
-  );
+  // Invitation hors cross-app : l'ancien espace n'émet plus ces jetons, on renvoie vers la connexion.
+  return redirect('/login');
 }
-
-// Avoid Next 15 "unused redirect" warning if we ever short-circuit; keep import.
-void redirect;

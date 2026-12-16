@@ -52,7 +52,6 @@ import {
 import { z } from 'zod';
 import type { PrismaClient } from '@prisma/client';
 import { normaliserEmail } from '@/lib/auth/email-normalize';
-import { provisionDefaultWorkspace } from '@/lib/workspace/provision';
 
 /** Issuers acceptés pour un id_token Google OIDC. */
 const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
@@ -110,8 +109,7 @@ export function isGoogleOneTapEnabled(env: NodeJS.ProcessEnv = process.env): boo
 }
 
 export type GoogleOneTapDeps = {
-  /** Prisma client (mockable). `account` + `user` requis ; `PrismaClient`
-   *  complet exigé par `provisionDefaultWorkspace`. */
+  /** Prisma client (mockable). `account` + `user` requis. */
   prisma: PrismaClient;
   /** Logger (mockable) — par défaut console. */
   logger?: { warn: (...args: unknown[]) => void; error: (...args: unknown[]) => void; info?: (...args: unknown[]) => void };
@@ -123,7 +121,6 @@ export type GoogleOneTapDeps = {
    */
   verifyToken?: (credential: string, clientId: string) => Promise<GoogleIdTokenClaims>;
   /** Provision workspace (mockable) — par défaut le module workspace. */
-  provisionWorkspace?: typeof provisionDefaultWorkspace;
 };
 
 /**
@@ -192,7 +189,6 @@ function buildProvider({
   logger = console,
   generateUuid = randomUUID,
   verifyToken,
-  provisionWorkspace = provisionDefaultWorkspace,
 }: GoogleOneTapDeps) {
   return Credentials({
     id: 'google-one-tap',
@@ -312,17 +308,6 @@ function buildProvider({
       // `events.createUser` s'en charge pour les signups OAuth classiques ;
       // ici on le fait nous-mêmes (best-effort, idempotent). Un échec ne
       // doit JAMAIS bloquer la session.
-      if (freshlyCreated) {
-        try {
-          await provisionWorkspace(
-            { userId: user.id, email: user.email, name: user.name ?? null },
-            { prisma, actor: 'system:google-one-tap', logger },
-          );
-        } catch (err) {
-          logger.error('[google-one-tap] échec provisioning workspace', err);
-        }
-      }
-
       logger.info?.(
         JSON.stringify({
           tag: '[google-one-tap]',

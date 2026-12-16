@@ -3,11 +3,11 @@ import type { PrismaClient } from '@prisma/client';
 
 import { sendMail } from '@/lib/email/send';
 import { buildOnboardingInvitationEmail } from '@/lib/email/templates/onboarding-invitation';
-import { provisionDefaultWorkspace } from '@/lib/workspace/provision';
 import { APPS_INVITATION_PROVISIONNE, estProvisionneMax } from '@/lib/plans/provisionne';
 import { provisionNotifuseTenant, provisionProspectionTenant } from '@/utils/tenants/provision';
 import { provisionnerAnalytics } from '@/lib/analytics/provision';
 import { getURL } from '@/utils/helpers';
+import { espaceDuCompte } from '@/lib/tenants/espace-du-compte';
 import {
   generateOnboardingToken,
   hashOnboardingToken,
@@ -188,11 +188,6 @@ export async function createOnboardingInvitation(
   // Compte provisionné (VER-279) : sans liste demandée, l'invitation ouvre toutes les apps, et l'activation les crée.
   const apps = normalizeApps(input.apps?.length ? input.apps : (await estCompteProvisionne(prisma, user.supabaseUserId)) ? [...APPS_INVITATION_PROVISIONNE] : undefined);
 
-  const workspace = await provisionDefaultWorkspace(
-    { userId: user.id, email: user.email, name: user.name },
-    { prisma, actor: input.actor },
-  );
-
   const token = generateOnboardingToken();
   const tokenHash = hashOnboardingToken(token);
   const expiresAt = new Date(Date.now() + (input.validiteMinutes ? input.validiteMinutes * 60_000 : ONBOARDING_TOKEN_TTL_MS));
@@ -206,6 +201,8 @@ export async function createOnboardingInvitation(
   });
   const previousMetadata = metadataObject(existing?.metadata);
 
+  // Le nom affiché à l'invité : l'espace qu'il a déjà, sinon un libellé neutre (l'ancien modèle Workspace n'existe plus).
+  const nomEspace = (await espaceDuCompte(prisma, user.supabaseUserId ?? ''))?.nom ?? 'Votre espace Veridian';
   await prisma.$transaction([
     prisma.verificationToken.deleteMany({ where: { identifier } }),
     prisma.verificationToken.create({
@@ -220,7 +217,7 @@ export async function createOnboardingInvitation(
           ...previousMetadata,
           apps,
           invitedBy,
-          workspaceName: workspace.workspaceName,
+          workspaceName: nomEspace,
           invitationExpiresAt: expiresAt.toISOString(),
           invitationRenewedAt: new Date().toISOString(),
           invitationActor: input.actor,
@@ -232,7 +229,7 @@ export async function createOnboardingInvitation(
           ...previousMetadata,
           apps,
           invitedBy,
-          workspaceName: workspace.workspaceName,
+          workspaceName: nomEspace,
           invitationExpiresAt: expiresAt.toISOString(),
           invitationRenewedAt: new Date().toISOString(),
           invitationActor: input.actor,
@@ -246,7 +243,7 @@ export async function createOnboardingInvitation(
     const emailPayload = buildOnboardingInvitationEmail({
       email: user.email,
       invitedBy,
-      workspaceName: workspace.workspaceName,
+      workspaceName: nomEspace,
       apps,
       inviteUrl,
       expiresAt,
@@ -289,17 +286,12 @@ export async function getOnboardingInviteByToken(
   // Expiré : il n'ouvre plus rien, mais il reste en base pour que la personne demande le suivant (renouvelerLienActivation).
   if (record.expires < new Date()) return { ok: false, code: 'expired' };
 
-  const workspaceMember = await prisma.workspaceMember.findFirst({
-    where: { userId, workspace: { deletedAt: null } },
-    include: { workspace: { select: { name: true } } },
-  });
-
   const metadata = metadataObject(user.onboarding?.metadata);
   const apps = getMetadataApps(metadata);
   const workspaceName =
     typeof metadata.workspaceName === 'string'
       ? metadata.workspaceName
-      : workspaceMember?.workspace.name ?? `${user.email.split('@')[0]} workspace`;
+      : `${user.email.split('@')[0]} espace`;
   const invitedBy =
     typeof metadata.invitedBy === 'string' ? metadata.invitedBy : 'Veridian';
 
@@ -458,15 +450,6 @@ export async function activateOnboarding(
 
     return { user: activatedUser, apps, metadata };
   });
-
-  await provisionDefaultWorkspace(
-    {
-      userId: activation.user.id,
-      email: activation.user.email,
-      name: activation.user.name,
-    },
-    { prisma, actor: 'system:onboarding-activation' },
-  );
 
   const provisioning: Record<string, { success: boolean; error?: string }> = {};
   if (activation.user.supabaseUserId) {
