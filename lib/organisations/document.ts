@@ -14,7 +14,8 @@ import { RESERVEES } from './acces';
 export const TYPES = ['individuel', 'organisation'] as const;
 /** Apps qui savent recevoir le document. Rien ne part vers une app tant que l'organisation ne l'a pas cochée (Mail : cocher RENOMME l'espace). */
 // Analytics : POST|GET /api/hub/organisations/sync servis depuis 5ff5e08d8 (27/11, 21/21 mesuré par Analytics en prod).
-export const MODULES = ['academy', 'notifuse', 'prospection', 'crm', 'analytics'] as const;
+// builder (16/12) : cochable comme les autres ; son espace s'ouvre aussi par l'espace noté (OUVERTES_PAR_ESPACE).
+export const MODULES = ['academy', 'notifuse', 'prospection', 'crm', 'analytics', 'builder'] as const;
 export type Module = (typeof MODULES)[number];
 export const COULEUR = /^#[0-9a-fA-F]{6}$/;
 
