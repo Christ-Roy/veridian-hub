@@ -98,7 +98,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       {!bounceApp && !porte?.auto && <GoogleOneTap callbackUrl="/dashboard" />}
 
       {/* Left side - Form */}
-      <div className="flex-1 flex items-center justify-center p-6 lg:p-12">
+      {/* Mobile : la carte reste en haut, le logo ne saute pas quand le code la raccourcit (16/12). */}
+      <div className="flex-1 flex items-start justify-center p-6 pt-10 lg:items-center lg:p-12">
         <div className="w-full max-w-sm">
           {/* Logo en haut sur mobile, caché sur desktop */}
           <div className="flex justify-center lg:hidden mb-6">
