@@ -29,7 +29,7 @@ export default async function WorkspaceMembersPage() {
   }
 
   // Tenant_members est l'unique source : le propriétaire, puis les membres vivants, par date d'arrivée.
-  const tenant = await prisma.tenant.findUnique({ where: { id: espace.tenantId }, select: { userId: true } });
+  const tenant = await prisma.tenant.findUnique({ where: { id: espace.tenantId }, select: { userId: true, createdAt: true } });
   const lignes = await prisma.tenantMember.findMany({
     where: { tenantId: espace.tenantId, deletedAt: null },
     orderBy: { joinedAt: 'asc' },
@@ -40,7 +40,8 @@ export default async function WorkspaceMembersPage() {
   const email = (id: string) => comptes.find((c) => c.supabaseUserId === id)?.email ?? 'compte inconnu';
 
   const membres: MembreListe[] = [
-    ...(tenant ? [{ email: email(tenant.userId), role: 'owner' as const, origine: null, depuis: new Date(0).toISOString() }] : []),
+    // Le propriétaire est là depuis la création de l'organisation (16/12 : une date fictive affichait « depuis le 01/01/1970 »).
+    ...(tenant ? [{ email: email(tenant.userId), role: 'owner' as const, origine: null, depuis: tenant.createdAt.toISOString() }] : []),
     ...lignes
       .filter((l) => l.userId !== tenant?.userId)
       .map((l) => ({ email: email(l.userId), role: (l.role === 'admin' ? 'admin' : 'member') as 'admin' | 'member', origine: l.origine, depuis: l.joinedAt.toISOString() })),

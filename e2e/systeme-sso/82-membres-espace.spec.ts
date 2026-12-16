@@ -34,6 +34,8 @@ cas(null, 'écran Membres : une personne invitée depuis l\'écran apparaît dan
   await expect(liste.getByText(invite.email), 'la personne invitée est sur l\'écran Membres').toBeVisible({ timeout: 30_000 });
 
   mkdirSync(join(RUN_DIR, 'captures'), { recursive: true });
+  // 16/12 : le propriétaire affichait « depuis le 01/01/1970 » (date fictive) ; sa date est celle de l'organisation.
+  await expect(liste.getByText('01/01/1970'), 'aucune date fictive sur l\'écran Membres').toHaveCount(0);
   await page.screenshot({ path: join(RUN_DIR, 'captures', 'membres-espace.png'), fullPage: true });
   return `le propriétaire voit ${invite.email} dans la liste de son espace (capture captures/membres-espace.png)`;
 });
