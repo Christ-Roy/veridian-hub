@@ -69,6 +69,7 @@ export async function demarrerPg() {
       return await finirPg(moteur, dir, port);
     } catch (err) {
       dernier = err;
+      process.stderr.write(`[banc] PostgreSQL, essai ${essai + 1} sur 3 : ${err instanceof Error ? err.message : String(err)}\n`);
       await moteur.stop().catch(() => {});
       rmSync(dir, { recursive: true, force: true });
     }
@@ -79,8 +80,18 @@ export async function demarrerPg() {
 async function finirPg(moteur, dir, port) {
   await moteur.createDatabase('hub');
   const pool = new pg.Pool({ host: '127.0.0.1', port, user: 'hub', password: 'hub', database: 'hub', max: 5 });
-  await pool.query('CREATE SCHEMA IF NOT EXISTS hub_app');
-  await pool.query(migrationOidc());
+  // 16/12, cause du rouge sans message de « Tests hub-oidc » (lue en CI une fois exit-hook retiré) : « Test hook "before" generated
+  // asynchronous activity after the test ended […] terminating connection due to administrator command ». Un essai raté laissait son
+  // pool ouvert ; l'arrêt de SON PostgreSQL envoyait 57P01 à une connexion que personne n'écoutait : exception non rattrapée, fichier
+  // en code 1, sous-tests verts. Le pool écoute ses erreurs, et un essai raté le ferme avant de réessayer.
+  pool.on('error', (e) => { if (e.code !== '57P01') process.stderr.write(`[banc][pg] ${e.message}\n`); });
+  try {
+    await pool.query('CREATE SCHEMA IF NOT EXISTS hub_app');
+    await pool.query(migrationOidc());
+  } catch (err) {
+    await pool.end().catch(() => {});
+    throw err;
+  }
   return {
     pool,
     async arreter() {

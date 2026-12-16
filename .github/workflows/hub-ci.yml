@@ -158,9 +158,10 @@ jobs:
       # La tâche hub-oidc (fournisseur OIDC, fin de session) a ses propres dépendances et ses tests node:test : ils ne tournaient
       # nulle part (12/12). Même lockfile que son image (oidc/package-lock.json).
       - name: Tests hub-oidc
-        # 16/12 : exit-hook (posé par embedded-postgres) forçait le code de sortie (9 rouges sortaient en 0 en direct) ; retiré
-        # dans oidc/test/aide.mjs. Sous le runner GitHub, le premier passage rougit ENCORE parfois sans message (vert 5/5 sur rise) :
-        # cause restante ouverte. Un seul rejeu, signalé en avertissement : un défaut réel échoue deux fois.
+        # Cause trouvée le 16/12 (oidc/test/aide.mjs) : un premier essai de PostgreSQL raté laissait son pool ouvert ; l'arrêt de ce
+        # PostgreSQL envoyait 57P01 à une connexion sans écouteur, exception non rattrapée, fichier en code 1 (reproduit 3/3, corrigé
+        # 3/3). Pourquoi ce premier essai rate sur le runner reste à lire : le banc l'écrit désormais (« [banc] PostgreSQL, essai … »).
+        # Un seul rejeu, signalé en avertissement : un défaut réel échoue deux fois.
         run: |
           npm ci --prefix oidc --no-audit --no-fund
           npm test --prefix oidc || { echo "::warning title=hub-oidc instable::premier passage en échec, rejeu unique (cause ouverte, docs/OIDC-FOURNISSEUR.md)"; npm test --prefix oidc || {
