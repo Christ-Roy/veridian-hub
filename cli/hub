@@ -1457,6 +1457,15 @@ def cmd_appliquer(a):
         # Le contrat de `<app>-admin appliquer` : 0 tout fait, 1 en partie (une étape attend), 2 erreur.
         etat = ("a_faire" if a.a_blanc else "fait") if p.returncode == 0 else "en_attente" if p.returncode == 1 else "echec"
         etape(f"app {app}", etat, rendu.get("plan", rendu) if isinstance(rendu, dict) else rendu)
+    # 16/12 : une app qui pose son espace dans sa section (Builder) reçoit le document APRÈS le réglage : l'état final se relit.
+    reglee = next((e for e in plan if e["etape"] == "organisation réglée" and e["etat"] == "en_attente"), None)
+    if reglee and T and not a.a_blanc:
+        st, r = call(a.env, "GET", f"organisations/{T}")
+        restent = [[x.get("app"), x.get("etat")] for x in (r.get("emissions") or [])] if st == 200 and isinstance(r, dict) else None
+        if restent is not None:
+            pas_a_jour = [x for x in (r.get("emissions") or []) if not x.get("a_jour")]
+            reglee["etat"] = "fait" if not pas_a_jour else "en_attente"
+            reglee["detail"] = {"relu_apres_les_apps": restent}
     echecs = [e for e in plan if e["etat"] == "echec"]
     attente = [e["etape"] for e in plan if e["etat"] == "en_attente"]
     print(json.dumps({"organisation": T, "a_blanc": a.a_blanc, "plan": plan,

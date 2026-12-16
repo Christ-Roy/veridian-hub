@@ -116,6 +116,9 @@ def call_207(env, method, route, body=None, query=None, timeout=20):
     if route.endswith("/membres") and method == "POST":
         appels.append((method, route, body))
         return 207, {"lignes": [{"email": m["email"], "etat": "preinscrit"} for m in body["membres"]]}
+    if method == "GET" and route.startswith("organisations/"):
+        return 200, {"document": {"nom": "École X"}, "emissions": [{"app": "academy", "etat": "applique", "a_jour": True},
+                                                                  {"app": "notifuse", "etat": "echec", "a_jour": False}]}
     return _vrai_call(env, method, route, body, query, timeout)
 
 
@@ -124,8 +127,25 @@ code, r = lancer(ecrire({**BON, "apps": {"notifuse": None, "academy": None}}), F
 etats = {e["etape"]: e for e in r["plan"]} if isinstance(r, dict) else {}
 if code != 0 or etats.get("organisation réglée", {}).get("etat") != "en_attente" or etats.get("membres", {}).get("etat") != "en_attente":
     echecs.append(f"207 : en_attente et sortie 0 attendus ({code}, {[(k, v['etat']) for k, v in etats.items()]})")
-if ["notifuse", "espace_non_relie"] not in (etats.get("organisation réglée", {}).get("detail") or []):
+if "notifuse" not in json.dumps(etats.get("organisation réglée", {}).get("detail")):
     echecs.append(f"207 : l'app qui attend doit être nommée ({etats.get('organisation réglée')})")
+hub.call = _vrai_call
+
+# 16/12 : réglage d'abord en attente (app pas encore reliée), puis l'app pose son espace : l'état final relu dit « fait ».
+def call_relu(env, method, route, body=None, query=None, timeout=20):
+    if method == "PUT" and route.startswith("organisations/"):
+        appels.append((method, route, body))
+        return 207, {"emissions": [{"app": "academy", "etat": "echec", "detail": "tenant_not_linked"}], "retraits": []}
+    if method == "GET" and route.startswith("organisations/"):
+        return 200, {"document": {"nom": "École X"}, "emissions": [{"app": "academy", "etat": "applique", "a_jour": True}]}
+    return _vrai_call(env, method, route, body, query, timeout)
+
+
+hub.call = call_relu
+code, r = lancer(ecrire({**BON, "membres": [], "apps": {"academy": {"reglages": {"heures_prevues": 14}}}}), False)
+etats = {e["etape"]: e for e in r["plan"]} if isinstance(r, dict) else {}
+if code != 0 or etats.get("organisation réglée", {}).get("etat") != "fait":
+    echecs.append(f"relu après les apps : « fait » attendu ({code}, {etats.get('organisation réglée')})")
 hub.call = _vrai_call
 
 print("\n".join(echecs) if echecs else "hub appliquer : fichier faux refusé avant tout appel, à blanc sans écriture, identité au Hub d'abord, chaque app reçoit sa section")
