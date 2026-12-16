@@ -19,6 +19,7 @@ import { fermees, preuveDeSession } from '@/lib/federation/obligation';
 import { PAGE_ORGANISATION } from '@/lib/federation/session';
 import { espacesDe } from '@/lib/mcp/catalogue';
 import { prisma } from '@/lib/prisma';
+import { espaceDuCompte } from '@/lib/tenants/espace-du-compte';
 import { consommerPreinscriptions } from '@/lib/tenants/preinscription';
 import { resolveTrialBannerState } from '@/lib/trial/banner-state';
 
@@ -79,21 +80,13 @@ export default async function DashboardLayout({
   // relation Prisma — mais ces 2 reads tournent en parallèle des 3 autres.
   // CONTRAT IDs : subscriptions.user_id et tenants.user_id sont en UUID →
   // userUuid(user). Legacy sans workspace → null sans crasher.
-  const [dbUser, workspace, subscription, trialRows] = await Promise.all([
+  const [dbUser, espace, subscription, trialRows] = await Promise.all([
     prisma.user.findUnique({
       where: { id: user.id },
       select: { name: true, image: true },
     }),
-    prisma.workspace
-      .findFirst({
-        where: {
-          members: { some: { userId: user.id } },
-          deletedAt: null,
-        },
-        select: { name: true },
-      })
-      .catch((err) => {
-        console.error('[Dashboard Layout] Failed to fetch workspace name:', err);
+    espaceDuCompte(prisma, userUuid(user)).catch((err) => {
+        console.error('[Dashboard Layout] Failed to fetch espace:', err);
         return null;
       }),
     prisma.subscription
@@ -111,7 +104,7 @@ export default async function DashboardLayout({
     fetchTrialRows(userUuid(user)),
   ]);
 
-  const currentWorkspaceName = workspace?.name ?? null;
+  const currentWorkspaceName = espace?.nom ?? null;
   const hasActiveSubscription = !!subscription;
 
   // Phase trial à afficher dans le bandeau. `null` = aucun bandeau (phases

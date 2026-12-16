@@ -130,10 +130,7 @@ GET	/api/vivant	machine	sonde de vie (Traefik, Nomad)
 POST	/api/webhooks	machine	webhook Stripe, signé
 POST	/api/webhooks/notifuse	machine	webhook de Mail, signé
 POST	/api/webhooks/prospection	machine	webhook de Prospection, signé
-PATCH	/api/workspace/[id]/rename	ecran	Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber
-POST	/api/workspace/invite	ecran	Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber
-POST	/api/workspace/invite/accept	ecran	la personne invitée accepte, avec sa session
-DELETE	/api/workspace/members/[id]	ecran	Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber
-PATCH	/api/workspace/members/[id]	ecran	Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber
 POST	/auth/reset_password	ecran	réinitialisation du mot de passe par la personne
 GET	/connexion/[slug]	ecran	porte de connexion d'une organisation (/connexion/<alias>)
+POST	/api/organisations/membres	ecran	invitation depuis l'écran Membres (propriétaire ou admin) ; même passage que `hub org importer`
+PATCH	/api/organisations/nom	ecran	renommage de l'espace depuis Paramètres (propriétaire) ; pas de commande CLI pour le nom d'espace

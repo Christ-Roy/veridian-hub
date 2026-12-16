@@ -14,6 +14,7 @@ import { LayoutDashboard } from 'lucide-react';
 import { fermeesIci, PAGE_ORGANISATION } from '@/lib/federation/session';
 import { getCurrentUser, userUuid } from '@/lib/auth/get-user';
 import { prisma } from '@/lib/prisma';
+import { espaceDuCompte } from '@/lib/tenants/espace-du-compte';
 import { APPS } from '@/lib/pricing/plans';
 import { getEnabledGatedApps } from '@/lib/tenant-apps';
 import { lienApp } from '@/lib/apps/lien-app';
@@ -101,19 +102,11 @@ export default async function DashboardPage({
   // titre dynamique de la page et au repère d'onboarding. `_count.members`
   // permet de savoir si le user a déjà invité quelqu'un. Tout échec DB →
   // fallback silencieux (le dashboard reste affichable).
-  const workspace = await prisma.workspace
-    .findFirst({
-      where: {
-        members: { some: { userId: user.id } },
-        deletedAt: null,
-      },
-      select: { name: true, _count: { select: { members: true } } },
-    })
-    .catch((err) => {
-      console.error('[Dashboard] Failed to fetch workspace:', err);
-      return null;
-    });
-  const workspaceName = workspace?.name ?? 'Mon espace de travail';
+  const espace = await espaceDuCompte(prisma, userUuid(user)).catch((err) => {
+    console.error('[Dashboard] Failed to fetch espace:', err);
+    return null;
+  });
+  const workspaceName = espace?.nom ?? 'Mon espace de travail';
 
   // Heuristique d'onboarding (pas de colonne `onboardingCompleted`, donc pas
   // de migration DB) : l'onboarding est en cours tant qu'aucune app n'a été
@@ -121,7 +114,7 @@ export default async function DashboardPage({
   // disparaît pas au premier trial — il disparaît à la première app démarrée.
   const hasStartedApp =
     !!tenant?.prospectionProvisionedAt || !!tenant?.notifuseWorkspaceSlug;
-  const hasInvitedMember = (workspace?._count.members ?? 1) > 1;
+  const hasInvitedMember = (espace?.nbMembres ?? 0) > 0;
 
   // Fallback "mode service" (link-app) : metadata.cms / metadata.analytics. Lecture unique, partagée avec le sélecteur d'apps de l'en-tête.
   const notes = notesTenant(tenant);

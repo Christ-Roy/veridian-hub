@@ -3,7 +3,7 @@
 > Généré par `python3 scripts/ci/api-reference.py --ecrire` depuis le code (routes, registres des deux CLI, outils de la porte MCP,
 > `cli/exemptions.tsv`). Ne pas éditer à la main : le push est refusé si ce fichier diffère de ce que l'on régénère.
 
-**231 routes** : 97 par une commande, 81 écran, 53 machine, **0 à couvrir** (dette du 15/12/2026, ne fait que baisser).
+**228 routes** : 97 par une commande, 78 écran, 53 machine, **0 à couvrir** (dette du 15/12/2026, ne fait que baisser).
 
 ## Deux CLI
 
@@ -317,6 +317,8 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | POST | `/api/organisations/connexion` | `app/api/organisations/connexion/route.ts` | écran : connexion obligatoire de mon organisation : preuve récente de 24 h de la session web (lib/auth/recent-auth.ts), qu'un jeton CLI ne porte pas ; propriétaire seul (écran /dashboard/organisation) |
 | POST | `/api/organisations/fournisseur` | `app/api/organisations/fournisseur/route.ts` | écran : fournisseur d'identité de mon organisation : essai de connexion par la personne avant l'enregistrement (admin : hub org idp) |
 | POST | `/api/organisations/lire` | `app/api/organisations/lire/route.ts` | machine : document d'organisation relu par une app signée (rattrapage) |
+| POST | `/api/organisations/membres` | `app/api/organisations/membres/route.ts` | écran : invitation depuis l'écran Membres (propriétaire ou admin) ; même passage que `hub org importer` |
+| PATCH | `/api/organisations/nom` | `app/api/organisations/nom/route.ts` | écran : renommage de l'espace depuis Paramètres (propriétaire) ; pas de commande CLI pour le nom d'espace |
 | POST | `/api/organisations/regler` | `app/api/organisations/regler/route.ts` | `veridian hub organisation_regler` |
 | GET | `/api/pricing/plans` | `app/api/pricing/plans/route.ts` | machine : grille publique lue par les pages de prix |
 | GET | `/api/public/org/[id]/logo` | `app/api/public/org/[id]/logo/route.ts` | machine : logo public d'une organisation, lu par les apps et les mails |
@@ -331,11 +333,6 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | POST | `/api/webhooks` | `app/api/webhooks/route.ts` | machine : webhook Stripe, signé |
 | POST | `/api/webhooks/notifuse` | `app/api/webhooks/notifuse/route.ts` | machine : webhook de Mail, signé |
 | POST | `/api/webhooks/prospection` | `app/api/webhooks/prospection/route.ts` | machine : webhook de Prospection, signé |
-| PATCH | `/api/workspace/[id]/rename` | `app/api/workspace/[id]/rename/route.ts` | écran : Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber |
-| POST | `/api/workspace/invite` | `app/api/workspace/invite/route.ts` | écran : Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber |
-| POST | `/api/workspace/invite/accept` | `app/api/workspace/invite/accept/route.ts` | écran : la personne invitée accepte, avec sa session |
-| DELETE | `/api/workspace/members/[id]` | `app/api/workspace/members/[id]/route.ts` | écran : Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber |
-| PATCH | `/api/workspace/members/[id]` | `app/api/workspace/members/[id]/route.ts` | écran : Workspace hérité, encore servi par /dashboard/settings et /invite ; double modèle d'appartenance à résorber |
 | POST | `/auth/reset_password` | `app/(auth)/auth/reset_password/route.ts` | écran : réinitialisation du mot de passe par la personne |
 | GET | `/connexion/[slug]` | `app/connexion/[slug]/route.ts` | écran : porte de connexion d'une organisation (/connexion/<alias>) |
 

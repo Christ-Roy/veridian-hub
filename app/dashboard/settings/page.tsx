@@ -16,7 +16,8 @@ import {
 } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { DashboardPageHeader } from '@/components/dashboard/PageHeader';
-import { WorkspaceRenameForm } from "./WorkspaceRenameForm";
+import { NomOrganisationForm } from "./NomOrganisationForm";
+import { espaceDuCompte } from "@/lib/tenants/espace-du-compte";
 import { Settings } from 'lucide-react';
 import { getCurrentUser, userUuid } from '@/lib/auth/get-user';
 import { prisma } from '@/lib/prisma';
@@ -43,15 +44,8 @@ export default async function SettingsPage() {
     },
   });
 
-  // Workspace (Hub-internal) du user — soit owner direct, soit member.
-  // On expose le rename form uniquement si user.id === workspace.ownerId.
-  const workspace = await prisma.workspace.findFirst({
-    where: {
-      deletedAt: null,
-      members: { some: { userId: user.id } },
-    },
-    select: { id: true, name: true, ownerId: true },
-  });
+  // Espace où ce compte agit : propriétaire ou membre (tenant_members). Le renommage est réservé au propriétaire.
+  const espace = await espaceDuCompte(prisma, userUuid(user));
 
   return (
     <div className="flex flex-col gap-8 p-6 md:p-10 max-w-3xl mx-auto w-full">
@@ -104,7 +98,7 @@ export default async function SettingsPage() {
         </Card>
 
         {/* Nom de l'espace */}
-        {workspace && (
+        {espace && (
           <Card>
             <CardHeader>
               <CardTitle>Votre espace</CardTitle>
@@ -113,10 +107,10 @@ export default async function SettingsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <WorkspaceRenameForm
-                workspaceId={workspace.id}
-                currentName={workspace.name}
-                canRename={workspace.ownerId === user.id}
+              <NomOrganisationForm
+                tenantId={espace.tenantId}
+                currentName={espace.nom}
+                canRename={espace.role === 'owner'}
               />
             </CardContent>
           </Card>
