@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Captures de la page de connexion du Hub, desktop et mobile, pour juger un changement d'écran avant et après (16/12).
-// Usage : lourd --navigateur node scripts/captures-connexion.mjs [base] [etiquette] > sortie.txt
+// Usage : lourd --navigateur node scripts/captures-connexion.mjs [base] [etiquette] [adresse] > sortie.txt
+// Avec une adresse (boîte de contrôle uniquement, jamais un client), la 3e capture demande un vrai code : l'écran de saisie.
 // Rien n'est rapatrié par lourd : chaque image sort en base64 sur stdout (« @@IMG nom données »),
 // décodée au bastion par : node scripts/captures-connexion.mjs --decoder sortie.txt <dossier>.
 // Sortie 0 = toutes les captures faites, 1 = un état attendu introuvable, 2 = page injoignable.
@@ -23,6 +24,7 @@ if (process.argv[2] === '--decoder') {
 const { chromium } = await import('@playwright/test');
 const BASE = process.argv[2] ?? 'https://app.veridian.site';
 const TAG = process.argv[3] ?? 'capture';
+const ADRESSE = process.argv[4] ?? '';
 const VUES = {
   desktop: { viewport: { width: 1440, height: 900 } },
   mobile: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
@@ -49,6 +51,12 @@ try {
     await lien.click();
     await p.waitForTimeout(800);
     await cliche('2-code');
+    if (ADRESSE && nom === 'mobile') {
+      await p.locator('input[type="email"]:visible').last().fill(ADRESSE);
+      await p.getByRole('button', { name: /recevoir mon code/i }).click();
+      const saisie = await p.getByLabel(/code à 6 chiffres/i).waitFor({ timeout: 20000 }).then(() => true, () => false);
+      if (!saisie) { console.log(`@@ECHEC ${nom} écran de saisie du code absent`); code = 1; } else await cliche('3-saisie');
+    }
     await ctx.close();
   }
 } finally {
