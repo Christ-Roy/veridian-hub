@@ -88,7 +88,7 @@ export function CodeConnexion({ bounceApp = null, emailInitial = '', onRetour }:
       <p className="text-muted-foreground text-sm text-balance">
         {etape === 'email'
           ? 'Recevez un code à 6 chiffres, valable 10 minutes.'
-          : <>Si <strong className="font-medium text-foreground break-all">{email.trim()}</strong> est connue, un code vient d’y arriver. Saisissez-le, ou ouvrez le lien du mail.</>}
+          : <>Si cette adresse est connue, un code vient d’y arriver :<strong className="block font-medium text-foreground [overflow-wrap:anywhere]">{email.trim()}</strong>Saisissez-le, ou ouvrez le lien du mail.</>}
       </p>
     </div>
   );
