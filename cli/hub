@@ -56,7 +56,7 @@ USAGE
         Tout compte avec un abonnement Stripe en cours, ou un autre plan offert (internal, lifetime_*), est sauté.
 
   ── Plans / billing ────────────────────────────────────────────────────────
-  hub plan <tenant_id> --app notifuse|prospection|analytics|crm|academy --plan X [--trial-ends ISO|null] [--reason X]
+  hub plan <tenant_id> --app notifuse|prospection|analytics|crm|academy|builder --plan X [--trial-ends ISO|null] [--reason X]
         --plan none (analytics, crm, academy) : le Hub oublie le plan choisi, l'app garde le sien.
         Pose le plan d'une app pour un tenant (route moderne, gère trial).
   hub grant-plan <email> --plan freemium|pro|enterprise
@@ -488,7 +488,7 @@ def cmd_comptes(a):
 # ----- Plans / billing -------------------------------------------------------
 def cmd_plan(a):
     # `--plan none` (analytics, crm, academy) : le Hub oublie le plan choisi, rien n'est poussé à l'app.
-    plan = None if a.plan.lower() == "none" and a.app in ("analytics", "crm", "academy") else a.plan
+    plan = None if a.plan.lower() == "none" and a.app in ("analytics", "crm", "academy", "builder") else a.plan
     body = {"app": a.app, "plan": plan}
     if a.trial_ends is not None:
         # 'null' littéral → JSON null (pas d'expiration) ; sinon ISO string.
@@ -1612,9 +1612,9 @@ def build_parser():
     sp.set_defaults(func=cmd_invite)
 
     # Plans / billing
-    sp = sub.add_parser("plan", help="pose le plan d'une app pour un tenant (route moderne ; analytics et crm : free|pro|business|enterprise ; academy : free|entreprise|internal|lifetime_partner|lifetime_site_vitrine)")
+    sp = sub.add_parser("plan", help="pose le plan d'une app pour un tenant (route moderne ; analytics, crm et builder : free|pro|business|enterprise ; academy : free|entreprise|internal|lifetime_partner|lifetime_site_vitrine)")
     sp.add_argument("tenant_id")
-    sp.add_argument("--app", required=True, choices=["notifuse", "prospection", "analytics", "crm", "academy"])
+    sp.add_argument("--app", required=True, choices=["notifuse", "prospection", "analytics", "crm", "academy", "builder"])
     sp.add_argument("--plan", required=True)
     sp.add_argument("--trial-ends", dest="trial_ends",
                     help="ISO 8601, ou 'null' pour pas d'expiration (absent = inchangé)")

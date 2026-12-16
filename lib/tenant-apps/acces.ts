@@ -82,7 +82,7 @@ export async function appAccessible(db: Db, hubUserId: string, cle: string, usag
 }
 
 /** Clé du registre → module d'organisation qui l'ouvre (`MODULES`, lib/organisations/document.ts). Academy n'y est pas : sa réserve (22/11). */
-export const MODULE_DE: Record<string, string> = { twenty: 'crm', notifuse: 'notifuse', prospection: 'prospection', analytics: 'analytics' };
+export const MODULE_DE: Record<string, string> = { twenty: 'crm', notifuse: 'notifuse', prospection: 'prospection', analytics: 'analytics', builder: 'builder' };
 
 type TenantLu = { id: string; metadata: unknown; notifuseWorkspaceSlug?: string | null; prospectionProvisionedAt?: Date | null };
 
@@ -98,21 +98,34 @@ export function espaceNote(t: TenantLu, k: string): boolean {
  * s'il est donné) ouvre : par son module ou par son espace noté. Une lecture ratée remonte (l'appelant n'ouvre rien).
  */
 async function parOrganisations(db: Db, hubUserId: string, cles: readonly string[], o: OptionsAcces): Promise<Set<string>> {
+  const res = new Set<string>();
+  (await ouvertesParOrganisation(db, hubUserId, cles, o)).forEach((apps) => apps.forEach((k) => res.add(k)));
+  return res;
+}
+
+/**
+ * Les organisations VIVANTES de ce compte qui ouvrent `cle` (même règle que `appAccessible`, organisation par organisation). Sert à
+ * l'échange de jeton (16/12, Builder) : une personne dont UNE seule organisation ouvre l'app reçoit cette organisation signée, sans --org.
+ */
+export async function organisationsOuvrant(db: Db, hubUserId: string, cle: string, o: OptionsAcces = {}): Promise<string[]> {
+  return Array.from((await ouvertesParOrganisation(db, hubUserId, [cle], o)).entries()).filter(([, apps]) => apps.has(cle)).map(([id]) => id);
+}
+
+async function ouvertesParOrganisation(db: Db, hubUserId: string, cles: readonly string[], o: OptionsAcces): Promise<Map<string, Set<string>>> {
   const membre = await db.tenantMember.findMany({ where: { userId: hubUserId, deletedAt: null, ...(o.tenantId ? { tenantId: o.tenantId } : {}) }, select: { tenantId: true } });
   const sauf = new Set(o.sauf ?? []);
   const vivants = ((await db.tenant.findMany({
     where: { deletedAt: null, status: { notIn: ['suspended', 'deleted'] }, OR: [{ userId: hubUserId }, { id: { in: membre.map((m) => m.tenantId) } }], ...(o.tenantId ? { id: o.tenantId } : {}) },
     select: { id: true, metadata: true, notifuseWorkspaceSlug: true, prospectionProvisionedAt: true },
   })) as TenantLu[]).filter((t) => !sauf.has(t.id));
-  if (vivants.length === 0) return new Set();
+  const res = new Map<string, Set<string>>();
+  if (vivants.length === 0) return res;
   const avecModule = cles.some((k) => MODULE_DE[k]);
   const orgs = avecModule ? await db.organisation.findMany({ where: { tenantId: { in: vivants.map((t) => t.id) } }, select: { tenantId: true, modules: true } }) : [];
   const modules = new Map(orgs.map((g) => [g.tenantId, g.modules] as const));
-  const res = new Set<string>();
   for (const t of vivants) {
-    for (const k of cles) {
-      if (espaceNote(t, k) || (MODULE_DE[k] && (modules.get(t.id) ?? []).includes(MODULE_DE[k]))) res.add(k);
-    }
+    const apps = new Set(cles.filter((k) => espaceNote(t, k) || (MODULE_DE[k] && (modules.get(t.id) ?? []).includes(MODULE_DE[k]))));
+    if (apps.size) res.set(t.id, apps);
   }
   return res;
 }

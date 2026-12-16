@@ -94,9 +94,24 @@ describe('échange d\'une personne : organisation visée', () => {
     await expect(echangerPourApp(db(monde), { ...demande('notifuse'), veridian_org: AUTRE })).rejects.toThrow(/organisation/);
   });
 
-  it('identifiant illisible : refusé ; sans organisation visée, aucun veridian_org', async () => {
+  it('identifiant illisible : refusé', async () => {
     await expect(echangerPourApp(db(monde), { ...demande('notifuse'), veridian_org: 'plomberie' })).rejects.toThrow(/veridian_org/);
-    expect(decodeJwt((await echangerPourApp(db(monde), demande('notifuse'))).access_token).veridian_org).toBeUndefined();
+  });
+
+  // 16/12 (Builder) : « une personne membre d'une seule organisation devrait être servie sans --org ».
+  it('sans organisation visée, UNE seule organisation ouvre l\'app : elle est signée d\'office', async () => {
+    expect(decodeJwt((await echangerPourApp(db(monde), demande('notifuse'))).access_token).veridian_org).toBe(ORG);
+  });
+
+  it('sans organisation visée, DEUX organisations ouvrent l\'app : aucune n\'est choisie à sa place', async () => {
+    const deux: Monde = { ...monde, membres: [{ userId: ROBERT, tenantId: ORG }, { userId: ROBERT, tenantId: AUTRE }] };
+    expect(decodeJwt((await echangerPourApp(db(deux), demande('notifuse'))).access_token).veridian_org).toBeUndefined();
+  });
+
+  it('Builder coché dans l\'organisation : jeton builder, organisation signée', async () => {
+    const b: Monde = { tenants: [{ id: ORG, userId: 'hub-guilhem', metadata: {} }], membres: [{ userId: ROBERT, tenantId: ORG }], orgs: [{ tenantId: ORG, modules: ['builder'] }] };
+    const c = decodeJwt((await echangerPourApp(db(b), demande('builder'))).access_token);
+    expect([c.aud, c.veridian_org]).toEqual(['builder', ORG]);
   });
 });
 

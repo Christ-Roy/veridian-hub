@@ -7,7 +7,7 @@ import type { PrismaClient } from '@prisma/client';
 import { isPlatformAdminId } from '@/lib/admin/liste-admins';
 import { roleAuHub } from '@/lib/delegation/interrupteur';
 import { fermees } from '@/lib/federation/obligation';
-import { appAccessible } from '@/lib/tenant-apps/acces';
+import { appAccessible, organisationsOuvrant } from '@/lib/tenant-apps/acces';
 
 import { appDePortee, verifierJetonService } from './comptes-service';
 import { CLE_REGISTRE, ECHANGE_TTL_S, hubIssuer } from './config';
@@ -67,8 +67,14 @@ export async function echangerPourApp(db: Db, p: Record<string, string | undefin
     // Organisation visée (`veridian_org`, 13/12) : facultative ; donnée, CETTE organisation doit être vivante, compter la personne et
     // ouvrir l'app (même règle, bornée par tenantId). Elle est signée dans le jeton ; côté app, l'en-tête standard `X-Veridian-Org`
     // la désigne, et l'app revérifie l'appartenance (docs/CONTRAT-CLI.md §7.4).
-    const org = p.veridian_org;
+    let org = p.veridian_org;
     if (org !== undefined && !UUID.test(org)) throw new OauthErreur('invalid_target', 'veridian_org : l\'identifiant d\'une organisation du Hub');
+    // 16/12 (Builder) : sans --org, une personne dont UNE seule organisation ouvre l'app la reçoit signée ; plusieurs : rien n'est
+    // choisi à sa place (l'app demande --org).
+    if (org === undefined) {
+      const seules = await organisationsOuvrant(db as never, qui.hubUserId, reg.appKey, { sauf: closes });
+      if (seules.length === 1) org = seules[0];
+    }
     const ouverte = await appAccessible(db as never, qui.hubUserId, reg.appKey, 'action', { sauf: closes, ...(org ? { tenantId: org } : {}) });
     if (!ouverte) {
       throw new OauthErreur('invalid_target', org ? 'organisation non ouverte à ce compte pour cette application (non membre, coupée, suspendue ou supprimée)' : 'application non ouverte à ce compte dans ses organisations');
