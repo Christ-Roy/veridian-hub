@@ -63,7 +63,7 @@ cas(null, 'entrer chez un client par le lien : chaque app dit vrai, aucun geste 
     const ordinaire = await browser.newContext({ storageState: C.etat as never });
     const po = await ordinaire.newPage();
     await po.goto(`${HUB_URL}/dashboard`, { waitUntil: 'domcontentloaded' });
-    const gestes = ['/api/account/password', '/api/auth/mfa/toggle', '/api/workspace/invite', '/api/billing/checkout', '/api/oauth/authorize', '/api/tenants/start', '/dashboard/ia'];
+    const gestes = ['/api/account/password', '/api/auth/mfa/toggle', '/api/organisations/membres', '/api/billing/checkout', '/api/oauth/authorize', '/api/tenants/start', '/dashboard/ia'];
     const codes = await Promise.all(gestes.map((g) => poster(sabotage === 'emprunt-geste' ? po : p, g)));
     expect(codes, 'tout geste au nom du client').toEqual(gestes.map(() => ({ statut: 403, code: 'impersonation_interdite' })));
     // Témoin : la même demande, de sa propre session, n'est pas arrêtée par ce garde-là.

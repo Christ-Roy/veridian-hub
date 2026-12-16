@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 /**
  * Tests unitaires de `lib/auth/create-user-event.ts`.
  *
@@ -21,8 +23,6 @@ function makeDeps(opts: {
   findUniqueThrows?: boolean;
   updateThrows?: boolean;
   fixedUuid?: string;
-  provisionThrows?: boolean;
-  provisionResult?: { workspaceId: string; created: boolean; workspaceName: string };
   accountProvider?: string | null;
   accountFindThrows?: boolean;
 } = {}) {
@@ -48,20 +48,14 @@ function makeDeps(opts: {
   });
   const generateUuid = vi.fn(() => opts.fixedUuid ?? '11111111-1111-4111-8111-111111111111');
   const logger = { error: vi.fn(), info: vi.fn() };
-  const provisionWorkspace = vi.fn(async () => {
-    if (opts.provisionThrows) throw new Error('workspace provision failed');
-    return opts.provisionResult ?? { workspaceId: 'ws-1', created: true, workspaceName: 'default workspace' };
-  });
   const trackGoalFn = vi.fn(async () => undefined);
   return {
     prisma: { user: { findUnique, update }, account: { findFirst: accountFindFirst } } as never,
     generateUuid,
     logger,
-    provisionWorkspace: provisionWorkspace as never,
     trackGoalFn: trackGoalFn as never,
     _findUnique: findUnique,
     _update: update,
-    _provisionWorkspace: provisionWorkspace,
     _accountFindFirst: accountFindFirst,
     _trackGoalFn: trackGoalFn,
   };
@@ -150,62 +144,10 @@ describe('createCreateUserEvent — patch supabaseUserId post PrismaAdapter', ()
   });
 });
 
-describe('createCreateUserEvent — provisioning workspace par défaut', () => {
-  it('OAuth user fresh → provisionWorkspace appelé avec userId + email + name', async () => {
-    const deps = makeDeps();
-    const event = createCreateUserEvent(deps);
-
-    await event({ user: { id: 'cm-ws', email: 'ws@gmail.com', name: 'WS User' } });
-
-    expect(deps._provisionWorkspace).toHaveBeenCalledWith(
-      { userId: 'cm-ws', email: 'ws@gmail.com', name: 'WS User' },
-      expect.objectContaining({
-        actor: 'system:oauth-signup',
-      })
-    );
-  });
-
-  it('provisioning idempotent (created=false) → ne log pas le created message', async () => {
-    const deps = makeDeps({
-      provisionResult: { workspaceId: 'ws-existing', created: false, workspaceName: 'Existing' },
-    });
-    const event = createCreateUserEvent(deps);
-
-    await event({ user: { id: 'cm-idem', email: 'idem@gmail.com' } });
-
-    // Le info log "provisioned default workspace" ne doit PAS apparaître si created=false.
-    // (le info log de supabaseUserId est tracé séparément — donc 1 seul info attendu pour le supabaseUserId)
-    const provisionMsgs = deps.logger.info.mock.calls.filter((args) =>
-      args.some((a) => typeof a === 'string' && a.includes('provisioned default workspace'))
-    );
-    expect(provisionMsgs).toHaveLength(0);
-  });
-
-  it('provisioning throw → log error, le supabaseUserId est quand même patché', async () => {
-    const deps = makeDeps({ provisionThrows: true });
-    const event = createCreateUserEvent(deps);
-
-    await expect(
-      event({ user: { id: 'cm-ws-err', email: 'wse@gmail.com' } })
-    ).resolves.toBeUndefined();
-
-    expect(deps._update).toHaveBeenCalled(); // étape 1 a bien tourné
-    expect(deps.logger.error).toHaveBeenCalledWith(
-      '[auth-event:createUser] failed to provision default workspace',
-      expect.any(Error),
-    );
-  });
-
-  it('user.email manquant → skip workspace provision, log error', async () => {
-    const deps = makeDeps();
-    const event = createCreateUserEvent(deps);
-
-    await event({ user: { id: 'cm-no-email', email: null } });
-
-    expect(deps._provisionWorkspace).not.toHaveBeenCalled();
-    expect(deps.logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('user.email missing'),
-    );
+describe('createCreateUserEvent — aucun Workspace à l\'inscription (modèle retiré, 16/12)', () => {
+  it('le source de l\'event ne lit ni n\'écrit plus de Workspace', () => {
+    const src = readFileSync(join(process.cwd(), 'lib/auth/create-user-event.ts'), 'utf8');
+    expect(src).not.toMatch(/[Ww]orkspace/);
   });
 });
 

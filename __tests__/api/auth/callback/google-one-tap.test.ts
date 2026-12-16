@@ -30,7 +30,6 @@ const {
   accountFindUniqueMock,
   userEmailFindFirstMock,
   accountCreateMock,
-  provisionWorkspaceMock,
   verifyGoogleIdTokenMock,
 } = vi.hoisted(() => ({
   userFindUniqueMock: vi.fn(),
@@ -39,7 +38,6 @@ const {
   accountFindUniqueMock: vi.fn(),
   userEmailFindFirstMock: vi.fn(async (): Promise<unknown> => null),
   accountCreateMock: vi.fn(),
-  provisionWorkspaceMock: vi.fn(),
   verifyGoogleIdTokenMock: vi.fn(),
 }));
 
@@ -67,10 +65,6 @@ vi.mock('@/lib/auth/google-one-tap-provider', async () => {
     verifyGoogleIdToken: (...args: unknown[]) => verifyGoogleIdTokenMock(...args),
   };
 });
-
-vi.mock('@/lib/workspace/provision', () => ({
-  provisionDefaultWorkspace: (...args: unknown[]) => provisionWorkspaceMock(...args),
-}));
 
 // next-auth/jwt encode mock — retourne un JWT déterministe pour tests.
 vi.mock('next-auth/jwt', () => ({
@@ -197,7 +191,6 @@ describe('POST /api/auth/callback/google-one-tap — happy path', () => {
     });
     accountFindUniqueMock.mockResolvedValue(null);
     accountCreateMock.mockResolvedValue({});
-    provisionWorkspaceMock.mockResolvedValue({ workspaceId: 'ws1', created: true });
 
     const res = await POST(makeReq({ credential: 'valid-jwt' }));
     expect(res.status).toBe(200);
@@ -230,7 +223,6 @@ describe('POST /api/auth/callback/google-one-tap — happy path', () => {
     });
 
     // Provisioning workspace déclenché
-    expect(provisionWorkspaceMock).toHaveBeenCalledTimes(1);
 
     // Cookie session posé SANS Domain (pivot 2026-05-27 : scope host courant
     // = app.veridian.site comme tous les autres cookies session Auth.js).
@@ -264,7 +256,6 @@ describe('POST /api/auth/callback/google-one-tap — happy path', () => {
     expect(body.freshlyCreated).toBe(false);
     expect(userCreateMock).not.toHaveBeenCalled();
     expect(accountCreateMock).not.toHaveBeenCalled();
-    expect(provisionWorkspaceMock).not.toHaveBeenCalled();
   });
 
   it('adresse principale changée depuis : la même personne, et l\'adresse Google ne prouve pas la principale', async () => {
@@ -428,7 +419,6 @@ describe('POST /api/auth/callback/google-one-tap — D7 session forgée', () => 
       mfaEnabled: false,
     });
     accountFindUniqueMock.mockResolvedValue({ userId: 'u7' });
-    provisionWorkspaceMock.mockResolvedValue({ workspaceId: 'ws7', created: false });
     vi.mocked(encode).mockClear();
 
     const res = await POST(makeReq({ credential: 'valid-jwt' }));

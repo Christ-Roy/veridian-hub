@@ -7,7 +7,6 @@
  *  - `authorize()` : validation du id_token, retrouve/crée le user, patch
  *    `supabaseUserId` (Auth.js NE déclenche PAS `createUser` pour les
  *    providers Credentials — même piège que mock-oauth-provider), création
- *    de la row Account, provisioning workspace au premier login.
  *  - Les rejets : token invalide, email non vérifié, env non autorisé.
  *
  * Le vérificateur de token est injecté (`verifyToken`) pour éviter tout
@@ -62,13 +61,11 @@ function makeDeps(opts: {
   existingAccount?: { id: string } | null;
   verifyThrows?: string;
   verifyClaims?: Record<string, unknown>;
-  provisionThrows?: boolean;
   fixedUuid?: string;
 } = {}): GoogleOneTapDeps & {
   _userCreate: ReturnType<typeof vi.fn>;
   _userUpdate: ReturnType<typeof vi.fn>;
   _accountCreate: ReturnType<typeof vi.fn>;
-  _provision: ReturnType<typeof vi.fn>;
   logger: { warn: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn> };
 } {
   const userFindUnique = vi.fn(async () =>
@@ -86,10 +83,6 @@ function makeDeps(opts: {
     opts.existingAccount === undefined ? null : opts.existingAccount,
   );
   const accountCreate = vi.fn(async () => ({ id: 'acc-1' }));
-  const provision = vi.fn(async () => {
-    if (opts.provisionThrows) throw new Error('workspace provision failed');
-    return { workspaceId: 'ws-1', created: true, workspaceName: 'default' };
-  });
   const verifyToken = vi.fn(async () => {
     if (opts.verifyThrows) throw new Error(opts.verifyThrows);
     return { ...validClaims(opts.verifyClaims) } as never;
@@ -104,11 +97,9 @@ function makeDeps(opts: {
     logger,
     generateUuid: vi.fn(() => opts.fixedUuid ?? 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
     verifyToken: verifyToken as never,
-    provisionWorkspace: provision as never,
     _userCreate: userCreate,
     _userUpdate: userUpdate,
     _accountCreate: accountCreate,
-    _provision: provision,
   };
 }
 
@@ -189,8 +180,6 @@ describe('google-one-tap authorize()', () => {
         data: expect.objectContaining({ provider: 'google', providerAccountId: 'google-sub-001' }),
       }),
     );
-    // Workspace provisionné au premier login.
-    expect(deps._provision).toHaveBeenCalledTimes(1);
     expect(result).toEqual(expect.objectContaining({ id: 'new-user-1', email: 'visitor@gmail.com' }));
   });
 
@@ -205,7 +194,6 @@ describe('google-one-tap authorize()', () => {
 
     expect(deps._userCreate).not.toHaveBeenCalled();
     expect(deps._userUpdate).not.toHaveBeenCalled();
-    expect(deps._provision).not.toHaveBeenCalled();
     expect(result).toEqual(expect.objectContaining({ id: 'u9' }));
   });
 
@@ -258,16 +246,6 @@ describe('google-one-tap authorize()', () => {
     expect(await authorize({ credential: '' })).toBeNull();
   });
 
-  it('échec provisioning workspace : ne bloque pas le signup', async () => {
-    const deps = makeDeps({ existingUser: null, existingAccount: null, provisionThrows: true });
-    const authorize = authorizeOf(buildGoogleOneTapProvider(deps));
-
-    const result = await authorize({ credential: 'fake.jwt.token' });
-
-    // Signup réussit malgré l'échec workspace ; l'erreur est loggée.
-    expect(result).toEqual(expect.objectContaining({ id: 'new-user-1' }));
-    expect(deps.logger.error).toHaveBeenCalled();
-  });
 
   it('Account déjà existant : pas de double création', async () => {
     const deps = makeDeps({

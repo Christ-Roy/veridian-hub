@@ -39,15 +39,10 @@ describe('Dashboard layout — workspaceName prop sur AppSidebar', () => {
     expect(src).toMatch(/from\s*['"]@\/lib\/prisma['"]/);
   });
 
-  it('résout le workspace courant via workspace.findFirst', () => {
-    // Regex tolère le wrapping multi-ligne introduit par le fix N+1
-    // dashboard 2026-05-21 (Promise.all + chainage .findFirst({...}).catch).
-    expect(src).toMatch(/prisma\.workspace\s*\.?\s*\n?\s*\.?findFirst/);
+  it('résout l\'espace courant via espaceDuCompte (tenant_members)', () => {
+    expect(src).toMatch(/espaceDuCompte\(prisma/);
   });
 
-  it('filtre les workspaces dont le user est membre', () => {
-    expect(src).toMatch(/members:\s*\{\s*some:\s*\{\s*userId/);
-  });
 
   it('ignore les workspaces soft-deleted', () => {
     expect(src).toMatch(/deletedAt:\s*null/);

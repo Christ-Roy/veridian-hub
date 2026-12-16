@@ -7,8 +7,8 @@
  * 2. P lit les comptes de service de son organisation (`veridian hub organisation_comptes_service`) ;
  * 3. M, membre, est REFUSÉ sur le même geste : le nom ne change pas, et la liste des comptes de service lui est refusée ;
  * 4. X, hors de l'organisation, ne voit même pas son espace : le réglage ne passe pas.
- * Non couvert ici, dit tel quel : l'invitation d'un membre par le Workspace (`/api/workspace/invite`) reste à l'écran, car elle envoie un mail
- * à une adresse libre et la boîte d'épreuve n'existe pas (e2e/systeme-sso/lib/boite.ts) : NON ABOUTI pour ce geste.
+ * Non couvert ici, dit tel quel : l'invitation d'un membre depuis l'écran Membres (`/api/organisations/membres`) est mesurée par le cas 82 ;
+ * l'invitation par mail d'une adresse libre reste sans boîte d'épreuve (e2e/systeme-sso/lib/boite.ts) : NON ABOUTI pour ce geste.
  *
  * Épreuve : `SSO_SABOTAGE=membre-admin` fait de M un administrateur : son réglage passe, le cas doit donc échouer.
  * Les comptes et l'organisation sont retirés par le ménage de la batterie.
