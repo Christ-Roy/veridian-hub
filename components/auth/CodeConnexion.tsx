@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { signIn } from 'next-auth/react';
 import { useState } from 'react';
 
+import { LoginForm } from '@/components/auth/LoginForm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { safeCallback } from '@/lib/auth/safe-callback';
@@ -32,12 +33,15 @@ export function allerA(router: ReturnType<typeof useRouter>, destination: string
   router.refresh();
 }
 
-export function CodeConnexion({ bounceApp = null }: { bounceApp?: string | null }) {
+/**
+ * La connexion par code REMPLACE le formulaire de mot de passe dans la carte (16/12, Robert : « C'est horrible »,
+ * deux formulaires empilés, deux boutons principaux). Une étape à la fois, un seul bouton principal, un retour au mot de passe.
+ */
+export function CodeConnexion({ bounceApp = null, emailInitial = '', onRetour }: { bounceApp?: string | null; emailInitial?: string; onRetour?: () => void }) {
   const router = useRouter();
   const { destination, complete } = useDestination(bounceApp);
-  const [ouvert, setOuvert] = useState(false);
   const [etape, setEtape] = useState<'email' | 'code'>('email');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(emailInitial);
   const [code, setCode] = useState('');
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -78,40 +82,64 @@ export function CodeConnexion({ bounceApp = null }: { bounceApp?: string | null 
     }
   };
 
-  if (!ouvert) {
-    return (
-      <div className="mt-4 text-center">
-        <button type="button" className="inline-flex min-h-11 items-center justify-center text-sm underline underline-offset-4" onClick={() => setOuvert(true)}>
-          Recevoir un code par mail
-        </button>
-      </div>
-    );
-  }
+  const entete = (
+    <div className="flex flex-col items-center gap-1 text-center">
+      <h1 className="text-2xl font-bold">Connexion par code</h1>
+      <p className="text-muted-foreground text-sm text-balance">
+        {etape === 'email'
+          ? 'Recevez un code à 6 chiffres, valable 10 minutes.'
+          : <>Si <strong className="font-medium text-foreground break-all">{email.trim()}</strong> est connue, un code vient d’y arriver. Saisissez-le, ou ouvrez le lien du mail.</>}
+      </p>
+    </div>
+  );
+  const retour = onRetour ? (
+    <button type="button" className="inline-flex min-h-11 items-center justify-center text-sm underline underline-offset-4" onClick={onRetour}>
+      Revenir au mot de passe
+    </button>
+  ) : null;
 
   if (etape === 'email') {
     return (
-      <form className="mt-4 flex flex-col gap-3" onSubmit={demander}>
-        <label htmlFor="code-email" className="text-sm font-medium">Votre adresse</label>
-        <Input id="code-email" type="email" autoComplete="email" autoCapitalize="none" placeholder="vous@exemple.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <p className="text-xs text-muted-foreground">Vous recevrez un code à 6 chiffres, valable 10 minutes.</p>
+      <form className="flex flex-col gap-6" onSubmit={demander}>
+        {entete}
+        <div className="flex flex-col gap-3">
+          <label htmlFor="code-email" className="text-sm font-medium">Email</label>
+          <Input id="code-email" type="email" autoComplete="email" autoCapitalize="none" autoFocus placeholder="vous@exemple.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        </div>
         {erreur && <p className="text-sm text-destructive text-center">{erreur}</p>}
-        <Button type="submit" disabled={envoi}>{envoi ? 'Envoi…' : 'Recevoir mon code'}</Button>
+        <div className="flex flex-col gap-1">
+          <Button type="submit" disabled={envoi}>{envoi ? 'Envoi…' : 'Recevoir mon code'}</Button>
+          {retour}
+        </div>
       </form>
     );
   }
 
   return (
-    <form className="mt-4 flex flex-col gap-3" onSubmit={confirmer}>
-      <p className="text-sm text-center">Si cette adresse est connue, un code vient d’arriver dans sa boîte. Saisissez-le ici, ou ouvrez le lien du mail.</p>
-      <label htmlFor="code-chiffres" className="text-sm font-medium">Code à 6 chiffres</label>
-      <Input id="code-chiffres" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required />
+    <form className="flex flex-col gap-6" onSubmit={confirmer}>
+      {entete}
+      <div className="flex flex-col gap-3">
+        <label htmlFor="code-chiffres" className="text-sm font-medium">Code à 6 chiffres</label>
+        <Input id="code-chiffres" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} pattern="[0-9]{6}" className="text-center text-lg tracking-[0.5em]" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required />
+      </div>
       {erreur && <p className="text-sm text-destructive text-center">{erreur}</p>}
-      <Button type="submit" disabled={envoi || code.length !== 6}>{envoi ? 'Connexion…' : 'Me connecter'}</Button>
-      <button type="button" className="inline-flex min-h-11 items-center justify-center text-sm underline" onClick={() => { setEtape('email'); setCode(''); setErreur(null); }}>
-        Changer d’adresse ou renvoyer un code
-      </button>
+      <div className="flex flex-col gap-1">
+        <Button type="submit" disabled={envoi || code.length !== 6}>{envoi ? 'Connexion…' : 'Me connecter'}</Button>
+        <button type="button" className="inline-flex min-h-11 items-center justify-center text-sm underline underline-offset-4" onClick={() => { setEtape('email'); setCode(''); setErreur(null); }}>
+          Changer d’adresse ou renvoyer un code
+        </button>
+        {retour}
+      </div>
     </form>
   );
+}
+
+/** La carte de connexion : le mot de passe (et ses alternatives) OU le code par mail, jamais les deux. `?methode=code` ouvre le code d'emblée (lien d'une procédure). */
+export function CarteConnexion({ allowEmail, allowOauth, bounceApp = null }: { allowEmail: boolean; allowOauth: boolean; bounceApp?: string | null }) {
+  const params = useSearchParams();
+  const [code, setCode] = useState<{ email: string } | null>(allowEmail && params.get('methode') === 'code' ? { email: '' } : null);
+  if (code && allowEmail) return <CodeConnexion bounceApp={bounceApp} emailInitial={code.email} onRetour={() => setCode(null)} />;
+  return <LoginForm allowEmail={allowEmail} allowOauth={allowOauth} bounceApp={bounceApp} onCode={allowEmail ? (email) => setCode({ email }) : undefined} />;
 }
 
 /** Le lien du mail : le code est dans l'adresse, il ne se consomme qu'au clic (un scanner de mail qui suit le lien ne connecte personne). */

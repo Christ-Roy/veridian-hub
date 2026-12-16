@@ -6,6 +6,7 @@ import {
   Field,
   FieldGroup,
   FieldLabel,
+  FieldDescription,
   FieldSeparator,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import { signIn } from "next-auth/react";
 import { LoginErrorBanner } from "@/components/auth/LoginErrorBanner";
 import { OAuthButtons, SignupLink } from "@/components/auth/OAuthButtons";
 import { safeCallback } from "@/lib/auth/safe-callback";
+import { Mail } from "lucide-react";
 
 export interface LoginFormProps extends React.ComponentProps<"form"> {
   allowEmail?: boolean;
@@ -28,6 +30,11 @@ export interface LoginFormProps extends React.ComponentProps<"form"> {
    * fabriquer le magic link app cible.
    */
   bounceApp?: string | null;
+  /**
+   * Bascule vers la connexion par code (16/12, Robert : une seule action principale à la fois).
+   * Reçoit l'adresse déjà saisie, pour ne pas la faire retaper.
+   */
+  onCode?: (email: string) => void;
 }
 
 export function LoginForm({
@@ -35,8 +42,10 @@ export function LoginForm({
   allowEmail = true,
   allowOauth = true,
   bounceApp = null,
+  onCode,
   ...props
 }: LoginFormProps) {
+  const emailRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedCallbackUrl = searchParams.get('callbackUrl');
@@ -169,6 +178,7 @@ export function LoginForm({
             <Field>
               <FieldLabel htmlFor="email">Email</FieldLabel>
               <Input
+                ref={emailRef}
                 id="email"
                 name="email"
                 type="email"
@@ -218,11 +228,16 @@ export function LoginForm({
           </>
         )}
 
-        {allowOauth && (
-          <>
-            <FieldSeparator>Ou continuer avec</FieldSeparator>
-            <OAuthButtons callbackUrl={callbackUrl} footer={<SignupLink />} />
-          </>
+        {(allowOauth || onCode) && <FieldSeparator>Ou continuer avec</FieldSeparator>}
+        {allowOauth && <OAuthButtons callbackUrl={callbackUrl} footer={onCode ? undefined : <SignupLink />} />}
+        {onCode && (
+          <Field>
+            <Button variant="outline" type="button" className="w-full" onClick={() => onCode(emailRef.current?.value.trim() ?? '')}>
+              <Mail aria-hidden="true" />
+              Recevoir un code par mail
+            </Button>
+            {allowOauth && <FieldDescription className="text-center"><SignupLink /></FieldDescription>}
+          </Field>
         )}
       </FieldGroup>
     </form>
