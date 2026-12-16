@@ -32,7 +32,7 @@ cas(null, 'jetons d\'app d\'un membre : Notifuse, Prospection et CRM de son orga
   const T = (await lookup(P.email)).json?.tenants?.[0] as { id: string; notifuseWorkspaceSlug?: string | null } | undefined;
   if (!T) throw new NonAbouti('compte de test sans organisation');
   await marquerTest(T.id);
-  await adminOk('PUT', `organisations/${T.id}`, { type: 'organisation', nom_affiche: 'TEST JETONS APPS', modules: ['notifuse', 'prospection', 'crm'] });
+  await adminOk('PUT', `organisations/${T.id}`, { type: 'organisation', nom_affiche: 'TEST JETONS APPS', modules: ['notifuse', 'prospection', 'crm', 'builder'] });
   if (process.env.SSO_SABOTAGE !== 'sans-adhesion') await adminOk('POST', `tenants/${T.id}/members`, { hub_user_id: M.hubUserId });
 
   const jwks = createRemoteJWKSet(new URL(`${HUB_URL}/.well-known/jwks.json`));
@@ -46,6 +46,15 @@ cas(null, 'jetons d\'app d\'un membre : Notifuse, Prospection et CRM de son orga
     expect([payload.sub, payload.veridian_sujet, payload.email], `jeton ${app} au nom du membre`).toEqual([M.hubUserId, 'personne', M.email]);
     vus.push(`${app} ✓`);
   }
+
+  // 16/12 (Builder) : M n'a qu'UNE organisation qui ouvre l'app : sans --org, elle est signée d'office ; Builder, coché, aussi.
+  for (const app of ['notifuse', 'builder']) {
+    const j = await cliM(['jeton', app]);
+    const jwt = j.texte.split('\n').find((l) => /^ey[\w-]+\.[\w-]+\.[\w-]+$/.test(l.trim()))?.trim() ?? '';
+    expect(j.code, `jeton ${app} sans --org : ${j.texte.slice(0, 200)}`).toBe(0);
+    expect((await jwtVerify(jwt, jwks, { issuer: HUB_URL, audience: app })).payload.veridian_org, `${app} : organisation unique signée sans --org`).toBe(T.id);
+  }
+  vus.push('sans --org : organisation unique signée (notifuse, builder)');
 
   // 5. Organisation visée.
   const vise = await cliM(['jeton', 'notifuse', '--org', T.id]);
