@@ -29,6 +29,11 @@ describe('SelecteurApps', () => {
     expect(noms.join('|')).toMatch(/CRM/);
     expect(noms.join('|')).not.toMatch(/Analytics|CMS|Academy/);
   });
+  it('aucun nom en double : « Veridian Builder », jamais « Veridian Veridian »', () => {
+    render(<SelecteurApps apps={[{ cle: 'builder', nom: appsOuvertes({ tenant, activees: new Set(['builder']), env: { ...ENV, BUILDER_API_URL: 'https://b.test', BUILDER_HUB_API_SECRET: 'x' } as never }).find((a) => a.cle === 'builder')?.nom ?? 'absent', href: '/b' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: /Changer d'application/ }));
+    expect(screen.getByRole('link', { name: /Veridian Builder/ }).textContent).not.toMatch(/Veridian Veridian/);
+  });
   it('chaque app s\'ouvre par le rebond signé, jamais un jeton', () => {
     ouvrir();
     const crm = screen.getByRole('link', { name: /Veridian CRM/ });
