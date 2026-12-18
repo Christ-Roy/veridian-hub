@@ -120,7 +120,7 @@ export default async function DashboardLayout({
   // Le sélecteur d'apps de l'en-tête : les apps ouvertes, le même calcul que la page (`appsOuvertes`).
   const apps = await appsOuvertesDe(user);
   // Les outils hors Veridian de ses organisations, à la suite : une lecture ratée ne casse jamais l'en-tête.
-  const outils = (await outilsVisibles(prisma, userUuid(user)).catch(() => [])).flatMap((o) => o.liens.map((l) => ({ id: l.id, nom: l.nom, href: l.url, icone: l.icone })));
+  const outils = (await outilsVisibles(prisma, userUuid(user)).catch(() => [])).flatMap((o) => o.liens.map((l) => ({ id: l.id, nom: l.nom, href: l.url, icone: l.icone, imageUrl: l.imageUrl })));
 
   return (
     <SidebarProvider>

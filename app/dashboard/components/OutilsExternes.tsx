@@ -1,17 +1,8 @@
 // Les outils d'une organisation hors Veridian (ERP, Stripe, webmail…), posés par l'opérateur (lib/organisations/liens.ts). Rien ne s'y active ici.
-import type { IconeLien, OutilsDUneOrganisation } from '@/lib/organisations/liens';
+// L'icône vient d'IconeOutil, la même que dans le sélecteur d'apps.
+import type { OutilsDUneOrganisation } from '@/lib/organisations/liens';
 
-import { ServiceCard, type ServiceCardIcon } from './ServiceCard';
-
-export const ICONE_CARTE: Record<IconeLien, ServiceCardIcon> = {
-  stripe: 'CreditCard',
-  erp: 'Database',
-  mail: 'Mail',
-  drive: 'FolderOpen',
-  agenda: 'CalendarDays',
-  site: 'Globe',
-  autre: 'ExternalLink',
-};
+import { ServiceCard } from './ServiceCard';
 
 export function OutilsExternes({ organisations }: { organisations: OutilsDUneOrganisation[] }) {
   if (organisations.length === 0) return null;
@@ -25,7 +16,7 @@ export function OutilsExternes({ organisations }: { organisations: OutilsDUneOrg
           </div>
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
             {o.liens.map((l) => (
-              <ServiceCard key={l.id} name={l.nom} description={l.description ?? new URL(l.url).hostname} url={l.url} icon={ICONE_CARTE[l.icone]} />
+              <ServiceCard key={l.id} name={l.nom} description={l.description ?? new URL(l.url).hostname} url={l.url} icon="ExternalLink" outil={{ icone: l.icone, imageUrl: l.imageUrl }} />
             ))}
           </div>
         </section>

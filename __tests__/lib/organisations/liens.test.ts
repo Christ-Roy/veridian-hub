@@ -14,7 +14,7 @@ const ADMIN = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const SALARIE = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const ETRANGER = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
-type Ligne = { id: string; tenantId: string; nom: string; url: string; description: string | null; icone: string; acces: string; ordre: number; poseLe: Date; posePar: string };
+type Ligne = { id: string; tenantId: string; nom: string; url: string; description: string | null; icone: string; acces: string; imageUrl: string | null; ordre: number; poseLe: Date; posePar: string };
 
 function base() {
   const tenants = [
@@ -77,6 +77,9 @@ describe('Lien : une adresse sûre, rien d\'autre', () => {
   });
 });
 
+// Aucun appel réseau en test : l'icône du site est fournie par ce double.
+const icone = vi.fn(async (url: string) => `https://${new URL(url).hostname}/icon.png`);
+
 describe('reglerLiens', () => {
   let db: ReturnType<typeof base>;
   beforeEach(() => {
@@ -84,12 +87,19 @@ describe('reglerLiens', () => {
     vi.clearAllMocks();
   });
   it('remplace la liste dans l\'ordre donné, relue, tracée ; un tenant absent ou supprimé est refusé', async () => {
-    const r = await reglerLiens(db as never, { tenantId: ASD, liens: LISTE, acteur: 'token:ADMIN_SECRET' });
+    const r = await reglerLiens(db as never, { tenantId: ASD, liens: LISTE, acteur: 'token:ADMIN_SECRET' }, icone);
     expect('liens' in r && r.liens.map((l) => l.nom)).toEqual(['ERP', 'Stripe', 'Webmail']);
     expect(writeAuditLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'organisation.liens_regles', targetId: ASD }));
-    const r2 = await reglerLiens(db as never, { tenantId: ASD, liens: LISTE.slice(0, 1), acteur: 'x' });
+    const r2 = await reglerLiens(db as never, { tenantId: ASD, liens: LISTE.slice(0, 1), acteur: 'x' }, icone);
     expect('liens' in r2 && r2.liens.map((l) => l.nom)).toEqual(['ERP']);
-    expect(await reglerLiens(db as never, { tenantId: SUPPRIME, liens: LISTE, acteur: 'x' })).toEqual({ refus: 'tenant_introuvable' });
+    expect(await reglerLiens(db as never, { tenantId: SUPPRIME, liens: LISTE, acteur: 'x' }, icone)).toEqual({ refus: 'tenant_introuvable' });
+  });
+  it('l\'icône du site est lue pour un outil sans marque reconnue, jamais pour Stripe ou Infomaniak ; un échec laisse null', async () => {
+    const r = await reglerLiens(db as never, { tenantId: ASD, liens: LISTE, acteur: 'x' }, icone);
+    expect(icone.mock.calls.map(([u]) => u)).toEqual(['https://erp.exemple.fr/']);
+    expect('liens' in r && r.liens.map((l) => l.imageUrl)).toEqual(['https://erp.exemple.fr/icon.png', null, null]);
+    const r2 = await reglerLiens(db as never, { tenantId: ASD, liens: LISTE, acteur: 'x' }, async () => { throw new Error('injoignable'); });
+    expect('liens' in r2 && r2.liens[0].imageUrl).toBeNull();
   });
 });
 
@@ -97,7 +107,7 @@ describe('outilsVisibles', () => {
   let db: ReturnType<typeof base>;
   beforeEach(async () => {
     db = base();
-    await reglerLiens(db as never, { tenantId: ASD, liens: LISTE, acteur: 'x' });
+    await reglerLiens(db as never, { tenantId: ASD, liens: LISTE, acteur: 'x' }, icone);
   });
   it('propriétaire et administrateur voient tout ; un salarié ne voit pas les outils réservés aux admins', async () => {
     const noms = async (u: string) => (await outilsVisibles(db as never, u)).flatMap((o) => o.liens.map((l) => l.nom));

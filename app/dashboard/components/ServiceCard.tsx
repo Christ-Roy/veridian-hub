@@ -27,6 +27,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { AppIdentity, type AppKey } from './AppIdentity';
+import { IconeOutil } from './IconeOutil';
 
 // Map noms d'icônes → composants. Passer un composant React en prop depuis
 // un Server Component vers un Client Component crashe en Next.js 15 (RSC ne
@@ -58,6 +59,8 @@ export interface ServiceCardProps {
   features?: string[];
   /** Si fourni, affiche le logo de marque de l'app au lieu de l'icône générique. */
   appKey?: AppKey;
+  /** Outil de l'organisation hors Veridian : son icône (marque, site ou type), la même que dans le sélecteur d'apps. */
+  outil?: { icone: string; imageUrl: string | null };
 }
 
 const BADGE_VARIANTS: Record<
@@ -83,6 +86,7 @@ export function ServiceCard({
   badge,
   features,
   appKey,
+  outil,
 }: ServiceCardProps) {
   const Icon = ICON_MAP[icon] ?? BarChart3;
   const isComingSoon = badge === 'COMING_SOON';
@@ -94,6 +98,8 @@ export function ServiceCard({
           <div className="flex items-center gap-3">
             {appKey ? (
               <AppIdentity app={appKey} />
+            ) : outil ? (
+              <IconeOutil url={url} icone={outil.icone} imageUrl={outil.imageUrl} />
             ) : (
               <div className="rounded-md bg-primary/10 p-2">
                 <Icon className="h-6 w-6 text-primary" />

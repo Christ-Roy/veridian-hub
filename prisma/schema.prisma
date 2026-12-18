@@ -884,6 +884,8 @@ model OrganisationLien {
   icone       String   @default("autre")
   /// tous | admins
   acces       String   @default("tous")
+  /// Icône que se donne le site visé (lib/organisations/favicon.ts), lue à la pose ; null : icône de la marque ou du type
+  imageUrl    String?  @map("image_url")
   ordre       Int      @default(0)
   posePar     String   @map("pose_par")
   poseLe      DateTime @default(now()) @map("pose_le") @db.Timestamptz(6)
