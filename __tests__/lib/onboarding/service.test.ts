@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import bcrypt from 'bcryptjs';
 import type { PrismaClient } from '@prisma/client';
+
+import { comparerMotDePasse } from '@/lib/auth/mot-de-passe-hash';
 
 import {
   activateOnboarding,
@@ -178,7 +179,9 @@ describe('onboarding service', () => {
     expect(stored.identifier).toBe(onboardingIdentifier('u_1'));
     expect(stored.token).toBe(hashOnboardingToken(rawToken));
     expect(stored.token).not.toBe(rawToken);
-    expect(stored.expires.getTime()).toBeGreaterThan(Date.now() + 13 * 24 * 60 * 60 * 1000);
+    // CASA 1.1.2 : 48 h au plus, pas 14 jours.
+    expect(stored.expires.getTime()).toBeGreaterThan(Date.now() + 47 * 60 * 60 * 1000);
+    expect(stored.expires.getTime()).toBeLessThanOrEqual(Date.now() + 48 * 60 * 60 * 1000);
     expect(sendMailMock).toHaveBeenCalledTimes(1);
     expect(prisma.__onboarding.get('u_1').metadata.apps).toEqual(['notifuse', 'prospection']);
   });
@@ -203,7 +206,7 @@ describe('onboarding service', () => {
     const created = prisma.__accountCreates[0];
     expect(created.provider).toBe('credentials');
     expect(created.access_token).not.toBe('Motdepasse10');
-    await expect(bcrypt.compare('Motdepasse10', created.access_token)).resolves.toBe(true);
+    await expect(comparerMotDePasse('Motdepasse10', created.access_token)).resolves.toMatchObject({ valide: true });
     expect(prisma.__onboarding.get('u_1').activatedAt).toBeInstanceOf(Date);
     expect(provisionNotifuseMock).toHaveBeenCalledTimes(1);
     expect(provisionProspectionMock).toHaveBeenCalledTimes(1);
@@ -326,6 +329,13 @@ describe('onboarding service', () => {
       const r = await createOnboardingInvitation(prisma, { email: 'client@example.com', actor: 'admin:t', sendEmail: false, validiteMinutes: 1 });
       expect(r.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(60_000);
     });
+    it('un lien dure 48 h au plus, même sans durée choisie ni avec une durée plus longue demandée (CASA 1.1.2)', async () => {
+      const deuxJours = 48 * 60 * 60 * 1000;
+      const defaut = await createOnboardingInvitation(prisma, { email: 'client@example.com', actor: 'admin:t', sendEmail: false });
+      expect(defaut.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(deuxJours);
+      const long = await createOnboardingInvitation(prisma, { email: 'client@example.com', actor: 'admin:t', sendEmail: false, validiteMinutes: 20_160 });
+      expect(long.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(deuxJours);
+    });
   });
 
   it('renvoie activated si le user a un mot de passe sur une adresse prouvée', async () => {
@@ -385,7 +395,7 @@ describe('onboarding service', () => {
     expect(prisma.__accountUpdates).toHaveLength(1);
     expect(prisma.__accountUpdates[0].where).toEqual({ id: 'acc_existing' });
     await expect(
-      bcrypt.compare('NouveauMotdepasse10', prisma.__accountUpdates[0].data.access_token),
+      comparerMotDePasse('NouveauMotdepasse10', prisma.__accountUpdates[0].data.access_token).then((r) => r.valide),
     ).resolves.toBe(true);
   });
 

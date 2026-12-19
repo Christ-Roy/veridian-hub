@@ -15,8 +15,8 @@ const bodySchema = z.object({
   apps: z.array(z.enum(ONBOARDING_APP_KEYS)).optional(),
   invitedBy: z.string().min(1).max(120).optional(),
   sendEmail: z.boolean().default(true),
-  /** Lien plus court que les 14 jours : une minute au moins. */
-  validiteMinutes: z.number().int().min(1).max(14 * 24 * 60).optional(),
+  /** Lien plus court que les 48 h (CASA 1.1.2) : une minute au moins. */
+  validiteMinutes: z.number().int().min(1).max(48 * 60).optional(),
 });
 
 export async function POST(request: NextRequest) {

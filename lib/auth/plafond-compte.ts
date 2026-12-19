@@ -12,9 +12,8 @@
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-import bcrypt from 'bcryptjs';
-
 import { normaliserEmail } from '@/lib/auth/email-normalize';
+import { comparerMotDePasse, hacherMotDePasse } from '@/lib/auth/mot-de-passe-hash';
 import { secureCookiesEnabled } from '@/lib/auth/impersonation';
 import { shouldBypassRateLimit } from '@/lib/auth/rate-limit';
 
@@ -111,7 +110,7 @@ export type VerdictMotDePasse = { etat: 'ok' } | { etat: 'refuse' } | { etat: 'r
 
 /** Vérifie un mot de passe sous le plafond du compte. `hash` null : compte absent ou sans mot de passe (refusé, compté). */
 export async function verifierMotDePasse(
-  p: { email: string; password: string; headers: Headers; lireHash: () => Promise<string | null> },
+  p: { email: string; password: string; headers: Headers; lireHash: () => Promise<string | null>; reecrire?: (hash: string) => Promise<void> },
   plafond: PlafondEchecs = plafondCompte,
 ): Promise<VerdictMotDePasse> {
   const secret = process.env.AUTH_SECRET ?? '';
@@ -125,7 +124,16 @@ export async function verifierMotDePasse(
     return { etat: 'ralenti', retryAfterSeconds: place.retryAfterSeconds };
   }
   const hash = await p.lireHash();
-  if (!hash || !(await bcrypt.compare(p.password, hash))) return { etat: 'refuse' };
+  const verif = hash ? await comparerMotDePasse(p.password, hash) : { valide: false, aRefaire: false };
+  if (!verif.valide) return { etat: 'refuse' };
+  // Ancien hachage (bcrypt, ou PBKDF2 sous le plancher) : réécrit au format courant, à la connexion réussie seulement.
+  if (verif.aRefaire && p.reecrire) {
+    try {
+      await p.reecrire(await hacherMotDePasse(p.password));
+    } catch {
+      // Le rehachage est un rattrapage : son échec ne refuse pas une connexion juste.
+    }
+  }
   place.rendre();
   return { etat: 'ok' };
 }

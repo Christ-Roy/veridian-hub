@@ -59,7 +59,7 @@ describe('POST /api/admin/onboarding/invite', () => {
   it('une durée plus courte passe au service ; hors bornes, refusée', async () => {
     await POST(makeReq({ email: 'client@example.com', validiteMinutes: 1 }));
     expect(createOnboardingInvitationMock.mock.calls[0][1]).toMatchObject({ validiteMinutes: 1 });
-    for (const v of [0, 20_161, 1.5]) expect((await POST(makeReq({ email: 'client@example.com', validiteMinutes: v }))).status).toBe(400);
+    for (const v of [0, 2_881, 1.5]) expect((await POST(makeReq({ email: 'client@example.com', validiteMinutes: v }))).status).toBe(400);
     expect(createOnboardingInvitationMock).toHaveBeenCalledTimes(1);
   });
 

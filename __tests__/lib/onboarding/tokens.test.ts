@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ONBOARDING_TOKEN_IDENTIFIER_PREFIX,
-  ONBOARDING_TOKEN_TTL_DAYS,
+  ONBOARDING_TOKEN_TTL_HOURS,
+  ONBOARDING_TOKEN_TTL_MAX_MINUTES,
   ONBOARDING_TOKEN_TTL_MS,
   generateOnboardingToken,
   hashOnboardingToken,
@@ -31,9 +32,10 @@ describe('onboarding tokens', () => {
     expect(onboardingIdentifier('u_1').startsWith(ONBOARDING_TOKEN_IDENTIFIER_PREFIX)).toBe(true);
   });
 
-  it('fixe une durée de vie de 14 jours cohérente en millisecondes', () => {
-    expect(ONBOARDING_TOKEN_TTL_DAYS).toBe(14);
-    expect(ONBOARDING_TOKEN_TTL_MS).toBe(14 * 24 * 60 * 60 * 1000);
+  it('borne le lien d\'activation à 48 h (CASA 1.1.2 : 24 h recommandé, 48 h au maximum)', () => {
+    expect(ONBOARDING_TOKEN_TTL_HOURS).toBe(48);
+    expect(ONBOARDING_TOKEN_TTL_MS).toBe(48 * 60 * 60 * 1000);
+    expect(ONBOARDING_TOKEN_TTL_MAX_MINUTES).toBe(48 * 60);
   });
 
   it('refuse un identifier onboard sans userId', () => {

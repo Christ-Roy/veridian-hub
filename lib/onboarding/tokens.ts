@@ -1,8 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 export const ONBOARDING_TOKEN_IDENTIFIER_PREFIX = 'onboard:';
-export const ONBOARDING_TOKEN_TTL_DAYS = 14;
-export const ONBOARDING_TOKEN_TTL_MS = ONBOARDING_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000;
+/** CASA 1.1.2 : lien d'activation à courte durée de vie (24 h recommandé, 48 h au maximum). */
+export const ONBOARDING_TOKEN_TTL_HOURS = 48;
+export const ONBOARDING_TOKEN_TTL_MS = ONBOARDING_TOKEN_TTL_HOURS * 60 * 60 * 1000;
+/** Durée demandée à l'invitation (en minutes) : jamais au-delà du plafond. */
+export const ONBOARDING_TOKEN_TTL_MAX_MINUTES = ONBOARDING_TOKEN_TTL_HOURS * 60;
 
 export function onboardingIdentifier(userId: string): string {
   return `${ONBOARDING_TOKEN_IDENTIFIER_PREFIX}${userId}`;

@@ -16,7 +16,8 @@ import { redirectIfReauthRequired } from '@/lib/auth/reauth-redirect';
  * POST vers /api/account/password (route protégée par requireUser()).
  * Le hash est stocké dans `Account.access_token` pour le provider 'credentials'.
  */
-export default function PasswordForm() {
+export default function PasswordForm({ aUnMotDePasse = true }: { aUnMotDePasse?: boolean }) {
+  const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -44,7 +45,7 @@ export default function PasswordForm() {
       const res = await fetch('/api/account/password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ newPassword }),
+        body: JSON.stringify(aUnMotDePasse ? { oldPassword, newPassword } : { newPassword }),
       });
 
       if (!res.ok) {
@@ -79,6 +80,21 @@ export default function PasswordForm() {
         </div>
       )}
 
+      {aUnMotDePasse && (
+        <div className="space-y-2">
+          <Label htmlFor="old-password">Mot de passe actuel</Label>
+          <Input
+            id="old-password"
+            type="password"
+            autoComplete="current-password"
+            value={oldPassword}
+            onChange={(e) => setOldPassword(e.target.value)}
+            required
+            disabled={isSubmitting}
+          />
+        </div>
+      )}
+
       <div className="space-y-2">
         <Label htmlFor="new-password">Nouveau mot de passe</Label>
         <Input
@@ -110,7 +126,7 @@ export default function PasswordForm() {
 
       <Button
         type="submit"
-        disabled={isSubmitting || !newPassword || !confirmPassword}
+        disabled={isSubmitting || !newPassword || !confirmPassword || (aUnMotDePasse && !oldPassword)}
         className="w-full"
       >
         {isSubmitting ? 'Mise à jour...' : 'Mettre à jour le mot de passe'}

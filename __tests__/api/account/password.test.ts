@@ -3,6 +3,8 @@
  * 72 octets), et changement via les réglages : les jetons de reset encore en attente tombent.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import bcrypt from 'bcryptjs';
+import { prisma } from '@/lib/prisma';
 
 const { deleteManyMock, revokeMock } = vi.hoisted(() => ({
   deleteManyMock: vi.fn(async () => ({ count: 0 })),
@@ -59,5 +61,44 @@ describe('POST /api/account/password (D11)', () => {
     expect(res.status).toBe(200);
     expect(deleteManyMock).toHaveBeenCalledWith({ where: { identifier: 'moi@x.fr' } });
     expect(revokeMock).toHaveBeenCalled();
+  });
+
+  describe('ancien mot de passe exigé quand il en existe un (CASA 2.4.1)', () => {
+    const ANCIEN = bcrypt.hashSync('ancien-mdp-1', 4);
+    const avecCompte = () =>
+      vi.mocked(prisma.account.findFirst).mockResolvedValueOnce({ id: 'acc1', access_token: ANCIEN } as never);
+
+    beforeEach(() => {
+      vi.mocked(prisma.account.update).mockClear();
+    });
+
+    it('sans ancien mot de passe : refusé, rien n\'est changé ni révoqué', async () => {
+      avecCompte();
+      const res = await POST(req({ newPassword: 'nouveaupass1' }));
+      expect(res.status).toBe(403);
+      expect(prisma.account.update).not.toHaveBeenCalled();
+      expect(revokeMock).not.toHaveBeenCalled();
+    });
+
+    it('avec un mauvais ancien mot de passe : refusé', async () => {
+      avecCompte();
+      const res = await POST(req({ newPassword: 'nouveaupass1', oldPassword: 'pas-le-bon' }));
+      expect(res.status).toBe(403);
+      expect(prisma.account.update).not.toHaveBeenCalled();
+      expect(revokeMock).not.toHaveBeenCalled();
+    });
+
+    it('avec le bon ancien mot de passe : changé', async () => {
+      avecCompte();
+      const res = await POST(req({ newPassword: 'nouveaupass1', oldPassword: 'ancien-mdp-1' }));
+      expect(res.status).toBe(200);
+      expect(prisma.account.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('compte sans mot de passe (login Google) : le premier se pose sans ancien', async () => {
+      vi.mocked(prisma.account.findFirst).mockResolvedValueOnce(null);
+      const res = await POST(req({ newPassword: 'nouveaupass1' }));
+      expect(res.status).toBe(200);
+    });
   });
 });

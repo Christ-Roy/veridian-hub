@@ -22,7 +22,7 @@ import { revokeAllSessions } from '@/lib/auth/session-revocation';
 import { retirerLiensNonProuves } from '@/lib/auth/email-proof-provider';
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash, randomBytes } from 'crypto';
-import bcrypt from 'bcryptjs';
+import { hacherMotDePasse } from '@/lib/auth/mot-de-passe-hash';
 import { z } from 'zod';
 
 import { prisma } from '@/lib/prisma';
@@ -218,7 +218,7 @@ async function handleConsume(data: { token: string; password: string }): Promise
     return NextResponse.json({ error: 'Invalid or expired token' }, { status: 400 });
   }
 
-  const passwordHash = await bcrypt.hash(data.password, 10);
+  const passwordHash = await hacherMotDePasse(data.password);
 
   // Trouver (ou créer) le compte credentials et update le hash.
   type AccountLike = typeof user.accounts[number];

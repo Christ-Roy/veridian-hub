@@ -34,6 +34,11 @@ export default async function SettingsPage() {
     where: { id: user.id },
     select: { createdAt: true, emailVerified: true, name: true },
   });
+  // CASA 2.4.1 : le formulaire demande l'ancien mot de passe seulement si le compte en a un (sinon : login Google seul).
+  const motDePasseCompte = await prisma.account.findFirst({
+    where: { userId: user.id, provider: 'credentials' },
+    select: { access_token: true },
+  });
 
   // Récupérer le tenant principal
   const tenant = await prisma.tenant.findFirst({
@@ -73,7 +78,7 @@ export default async function SettingsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <PasswordForm />
+            <PasswordForm aUnMotDePasse={Boolean(motDePasseCompte?.access_token)} />
             <Separator />
             <p className="text-sm text-muted-foreground">
               Validation par email à la connexion, déconnexion de tous vos appareils :{' '}
