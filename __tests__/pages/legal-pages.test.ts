@@ -29,81 +29,15 @@ const LEGAL_PATH = resolve(
   '../../app/(marketing)/legal/page.tsx',
 );
 
+// VER-296 (19/12) : UNE seule politique de confidentialité, sur le domaine de la page d'accueil déposée chez Google (veridian.site).
+// /privacy du Hub y renvoie pour de bon (308) ; son contenu vit dans le dépôt de la vitrine (app/(marketing)/confidentialite).
 describe('/privacy page', () => {
-  it('existe', () => {
-    expect(existsSync(PRIVACY_PATH)).toBe(true);
+  const src = existsSync(PRIVACY_PATH) ? readFileSync(PRIVACY_PATH, 'utf-8') : '';
+  it('renvoie pour de bon vers la politique unique de veridian.site', () => {
+    expect(src).toMatch(/permanentRedirect\(\s*['"]https:\/\/veridian\.site\/confidentialite['"]/);
   });
-
-  describe('contenu obligatoire RGPD', () => {
-    const src = existsSync(PRIVACY_PATH) ? readFileSync(PRIVACY_PATH, 'utf-8') : '';
-
-    it('mentionne RGPD', () => {
-      expect(src).toMatch(/RGPD/);
-    });
-
-    it("mentionne l'identité de l'éditeur Veridian (SIREN)", () => {
-      expect(src).toContain('980 837 660');
-    });
-
-    it('expose les scopes OAuth Google utilisés (openid email profile)', () => {
-      expect(src).toMatch(/openid/i);
-      expect(src).toMatch(/\bemail\b/);
-      expect(src).toMatch(/\bprofile\b/);
-    });
-
-    // VER-291 (19/12) : l'ancienne page affirmait « n'accède PAS à votre Gmail », faux depuis les services reliés et motif de refus
-    // de la vérification Google. Elle doit dire ce qui est lu et envoyé, et reprendre la clause Limited Use mot pour mot.
-    it('dit ce que Veridian fait des données Gmail et Outlook, et ne prétend plus le contraire', () => {
-      expect(src).not.toMatch(/n['’]accède PAS/i);
-      expect(src).toMatch(/gmail\.send/);
-      expect(src).toMatch(/Mail\.Send/);
-    });
-
-    it('reprend la clause Limited Use de Google mot pour mot, avec le lien vers la règle', () => {
-      expect(src.replace(/\s+/g, ' ')).toMatch(/use and transfer to any other app of information received from Google APIs will adhere to the\{' '\} <a/);
-      expect(src).toMatch(/Limited Use requirements/);
-      expect(src).toContain('https://developers.google.com/terms/api-services-user-data-policy');
-    });
-
-    it('explique comment supprimer ses données et révoquer l\'accès', () => {
-      expect(src).toContain('id="supprimer"');
-      expect(src).toContain('/dashboard/settings#supprimer');
-    });
-
-    it('mentionne les droits utilisateurs (accès, rectification, effacement, portabilité)', () => {
-      expect(src).toMatch(/accès/);
-      expect(src).toMatch(/rectification/);
-      expect(src).toMatch(/effacement/);
-      expect(src).toMatch(/portabilité/);
-    });
-
-    it('cite les sous-traitants actuels (Stripe, Google, Microsoft, Cloudflare, OVH)', () => {
-      expect(src).toMatch(/Stripe/);
-      expect(src).toMatch(/Google/);
-      expect(src).toMatch(/Microsoft/);
-      expect(src).toMatch(/Cloudflare/);
-      expect(src).toMatch(/OVH/);
-    });
-
-    it("affirme l'absence de revente / partage publicitaire", () => {
-      expect(src).toMatch(/JAMAIS revendues/);
-      expect(src).toMatch(/publicitaire/i);
-    });
-
-    it("mentionne le droit de réclamation CNIL", () => {
-      expect(src).toMatch(/CNIL/);
-    });
-
-    it("contient un email de contact valide (pas brunon5robert@gmail.com)", () => {
-      // L'email officiel doit être @veridian.site (pas le gmail perso de Robert
-      // qui traînait dans l'ancienne page combinée).
-      expect(src).toMatch(/r\.brunon@veridian\.site/);
-      expect(src).not.toMatch(/brunon5robert@gmail\.com/);
-    });
-
-    it('a une URL canonique /privacy', () => {
-      expect(src).toContain('app.veridian.site/privacy');
-    });
+  it('ne porte plus de seconde politique', () => {
+    expect(src).not.toMatch(/<section/);
   });
 });
 
