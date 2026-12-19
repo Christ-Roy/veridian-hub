@@ -51,12 +51,23 @@ describe('/privacy page', () => {
       expect(src).toMatch(/\bprofile\b/);
     });
 
-    it('précise que les scopes Google sont limités (PAS Gmail/Drive/Calendar)', () => {
-      expect(src).toMatch(/n['']accède PAS.*Gmail/i);
+    // VER-291 (19/12) : l'ancienne page affirmait « n'accède PAS à votre Gmail », faux depuis les services reliés et motif de refus
+    // de la vérification Google. Elle doit dire ce qui est lu et envoyé, et reprendre la clause Limited Use mot pour mot.
+    it('dit ce que Veridian fait des données Gmail et Outlook, et ne prétend plus le contraire', () => {
+      expect(src).not.toMatch(/n['’]accède PAS/i);
+      expect(src).toMatch(/gmail\.send/);
+      expect(src).toMatch(/Mail\.Send/);
     });
 
-    it('précise que les scopes Microsoft sont limités (PAS Outlook/OneDrive/Teams)', () => {
-      expect(src).toMatch(/n['']accède PAS.*Outlook/i);
+    it('reprend la clause Limited Use de Google mot pour mot, avec le lien vers la règle', () => {
+      expect(src.replace(/\s+/g, ' ')).toMatch(/use and transfer to any other app of information received from Google APIs will adhere to the\{' '\} <a/);
+      expect(src).toMatch(/Limited Use requirements/);
+      expect(src).toContain('https://developers.google.com/terms/api-services-user-data-policy');
+    });
+
+    it('explique comment supprimer ses données et révoquer l\'accès', () => {
+      expect(src).toContain('id="supprimer"');
+      expect(src).toContain('/dashboard/settings#supprimer');
     });
 
     it('mentionne les droits utilisateurs (accès, rectification, effacement, portabilité)', () => {
@@ -86,7 +97,7 @@ describe('/privacy page', () => {
     it("contient un email de contact valide (pas brunon5robert@gmail.com)", () => {
       // L'email officiel doit être @veridian.site (pas le gmail perso de Robert
       // qui traînait dans l'ancienne page combinée).
-      expect(src).toMatch(/robert\.brunon@veridian\.site/);
+      expect(src).toMatch(/r\.brunon@veridian\.site/);
       expect(src).not.toMatch(/brunon5robert@gmail\.com/);
     });
 
@@ -125,7 +136,7 @@ describe('/terms page', () => {
     });
 
     it("contient un email de contact valide (pas brunon5robert@gmail.com)", () => {
-      expect(src).toMatch(/robert\.brunon@veridian\.site/);
+      expect(src).toMatch(/r\.brunon@veridian\.site/);
       expect(src).not.toMatch(/brunon5robert@gmail\.com/);
     });
 
@@ -171,7 +182,7 @@ describe('/legal page', () => {
     });
 
     it("contient un email de contact valide (pas brunon5robert@gmail.com)", () => {
-      expect(src).toMatch(/robert\.brunon@veridian\.site/);
+      expect(src).toMatch(/r\.brunon@veridian\.site/);
       expect(src).not.toMatch(/brunon5robert@gmail\.com/);
     });
 

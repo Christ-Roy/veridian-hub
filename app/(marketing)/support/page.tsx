@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://app.veridian.site/support' },
 };
 
-const CONTACT = 'robert.brunon@veridian.site';
+const CONTACT = 'r.brunon@veridian.site';
 
 export default function SupportPage() {
   return (

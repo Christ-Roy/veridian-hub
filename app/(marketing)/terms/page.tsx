@@ -245,10 +245,10 @@ export default function TermsPage() {
                   Pour exercer ce droit, l'Utilisateur notifie sa décision par
                   email à{' '}
                   <a
-                    href="mailto:robert.brunon@veridian.site"
+                    href="mailto:r.brunon@veridian.site"
                     className="text-primary underline"
                   >
-                    robert.brunon@veridian.site
+                    r.brunon@veridian.site
                   </a>{' '}
                   en indiquant son intention de se rétracter.
                 </p>

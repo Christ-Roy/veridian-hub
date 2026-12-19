@@ -72,10 +72,10 @@ export default function LegalPage() {
                   <li>
                     Email :{' '}
                     <a
-                      href="mailto:robert.brunon@veridian.site"
+                      href="mailto:r.brunon@veridian.site"
                       className="text-primary underline"
                     >
-                      robert.brunon@veridian.site
+                      r.brunon@veridian.site
                     </a>
                   </li>
                 </ul>
@@ -197,10 +197,10 @@ export default function LegalPage() {
                   contenu illicite hébergé sur la plateforme peut être adressé
                   à :{' '}
                   <a
-                    href="mailto:robert.brunon@veridian.site"
+                    href="mailto:r.brunon@veridian.site"
                     className="text-primary underline"
                   >
-                    robert.brunon@veridian.site
+                    r.brunon@veridian.site
                   </a>
                   .
                 </p>

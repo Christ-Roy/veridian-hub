@@ -68,10 +68,10 @@ export default function PrivacyPage() {
                   <li>
                     Contact :{' '}
                     <a
-                      href="mailto:robert.brunon@veridian.site"
+                      href="mailto:r.brunon@veridian.site"
                       className="text-primary underline"
                     >
-                      robert.brunon@veridian.site
+                      r.brunon@veridian.site
                     </a>
                   </li>
                 </ul>
@@ -475,10 +475,10 @@ export default function PrivacyPage() {
                 <p className="mt-3">
                   Pour exercer ces droits, contactez-nous à :{' '}
                   <a
-                    href="mailto:robert.brunon@veridian.site"
+                    href="mailto:r.brunon@veridian.site"
                     className="text-primary underline"
                   >
-                    robert.brunon@veridian.site
+                    r.brunon@veridian.site
                   </a>
                   . Réponse sous 30 jours maximum.
                 </p>
