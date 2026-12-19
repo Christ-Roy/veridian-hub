@@ -120,7 +120,7 @@ export function MonIa(props: { branchements: Branchement[]; espaces: Espace[]; a
 
       <details>
         <summary className="cursor-pointer text-sm text-muted-foreground">Utiliser une clé de fournisseur</summary>
-        <form onSubmit={brancher} className="space-y-3 pt-3" autoComplete="off">
+        <form method="post" onSubmit={brancher} className="space-y-3 pt-3" autoComplete="off">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="ia-fournisseur">Fournisseur</Label>

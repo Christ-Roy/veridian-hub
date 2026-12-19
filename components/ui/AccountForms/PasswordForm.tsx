@@ -65,7 +65,7 @@ export default function PasswordForm({ aUnMotDePasse = true }: { aUnMotDePasse?:
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+    <form method="post" onSubmit={handleSubmit} className="space-y-4" noValidate>
       {error && (
         <div role="alert" className="p-4 rounded-md bg-destructive/10 border border-destructive/20">
           <p className="text-sm text-destructive font-medium">{error}</p>

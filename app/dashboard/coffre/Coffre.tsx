@@ -125,7 +125,7 @@ export function Coffre({ tenantId, role, secrets }: { tenantId: string; role: st
                 </p>
                 {peutEcrire ? (
                   tourne === s.id ? (
-                    <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => faireTourner(e, s.id)}>
+                    <form method="post" className="flex flex-wrap items-end gap-2" onSubmit={(e) => faireTourner(e, s.id)}>
                       <div className="grow">
                         <Label htmlFor={`nouvelle-${s.id}`}>Nouvelle valeur</Label>
                         <Input id={`nouvelle-${s.id}`} type="password" autoComplete="off" value={nouvelle} onChange={(e) => setNouvelle(e.target.value)} />
@@ -154,7 +154,7 @@ export function Coffre({ tenantId, role, secrets }: { tenantId: string; role: st
 
       {peutEcrire ? (
         <Card className="p-6">
-          <form className="space-y-4" onSubmit={ajouter}>
+          <form method="post" className="space-y-4" onSubmit={ajouter}>
             <h2 className="font-medium">Ajouter un secret</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1">

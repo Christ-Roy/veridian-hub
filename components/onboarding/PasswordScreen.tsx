@@ -50,7 +50,7 @@ export function PasswordScreen({
   const canSubmit = allRulesOk && sameConfirmation && !submitting;
 
   return (
-    <form
+    <form method="post"
       className="flex flex-col gap-6"
       onSubmit={(event) => {
         event.preventDefault();

@@ -48,7 +48,18 @@ Verdicts : **Vrai, corrigé** (correction et test rouge puis vert) · **Faux pos
 ## DAST
 
 - **Prod, passif (`zap-baseline.py`)** : premier essai interrompu (rc=137 : tué au démarrage, sans rapport). Relancé avec `JAVA_OPTS=-Xmx2g` : rc=0, rapport `.run/casa/zap-prod/prod.json`. 7 types d'alertes de risque moyen (CSP, CORS sur `/api/mcp`, SRI, anti-clickjacking sur `/`) et 7 de risque faible (dont « Permissions Policy », corrigée). Le détail est dans le tableau. Aucune attaque active.
-- **Staging, actif (`zap-full-scan.py -T 45`)** : rc=137 aux deux essais (avant et après borne de tas), console vide, aucun rapport. Le conteneur est tué par un agent externe au scan, cause non identifiée. **Non abouti.** À reprendre sur une machine dédiée, avec le fichier `console.txt` comme preuve.
+- **Staging, actif : abouti le 19/12 (VER-298).** Cause des rc=137 : `control-plane-audit --enforce` arrête tout conteneur non déclaré au
+  bout de 5 min. Le scan passe désormais par le job batch Nomad `zap-dast` (lanceur `zap-dast <cible> full`, cibles `*.staging` seules).
+  Run `dispatch-1797707942-58604dfa` sur rise : 8 min, rc_zap=0, **136 règles passées, 0 FAIL, 7 avertissements**, sans session
+  authentifiée. Rapports sur le nœud (14 jours), hors dépôt.
+
+| Alerte ZAP (id) | Verdict | Exigence |
+|---|---|---|
+| Sensitive Information in URL (10024) : `/signup?…password=…` | **Vrai, corrigé** : `method="post"` sur tout formulaire à secret (inscription, réinitialisation, changement, onboarding, coffre, Mon IA), garde de classe `__tests__/contrat/formulaires-secret-post.test.ts` vue rouge | 2.1.1 |
+| Absence of Anti-CSRF Tokens (10202, 20012) sur `/login` | Faux positif : la soumission passe par `signIn()` d'Auth.js, protégée par son jeton CSRF en double cookie ; le `<form>` n'est jamais posté sans JS vers une action | 3.1.5 |
+| CORS Misconfiguration (40040) sur `/`, `/privacy` | Non reproduit : aucune `Access-Control-Allow-Origin` renvoyée (curl `Origin: null` et `evil.example`) ; ces routes redirigent vers la vitrine statique | 14.5 |
+| CSP (10055 : unsafe-inline, wildcard, directive sans repli) | Staging en `CSP_MODE=rapport` ; prod en mode bloquant avec nonce. `style-src 'unsafe-inline'` : risque accepté (voir plus haut) | 14.4 |
+| Proxy Disclosure (40025), Big Redirect (10044), COEP/COOP/CORP (90004) | Informatif ou faible : Traefik et Cloudflare se nomment ; corps des 307 sans donnée ; en-têtes d'isolation non requis | 14.4 |
 
 ## Ce qui n'est pas mesuré
 
