@@ -57,15 +57,15 @@ export default function LegalPage() {
                     <strong>Veridian</strong> — entrepreneur individuel
                   </li>
                   <li>SIREN : 980 837 660</li>
-                  <li>SIRET : 980 837 660 00011</li>
+                  <li>SIRET : 980 837 660 00029</li>
                   <li>Numéro de TVA : FR47980837660</li>
                   <li>Date de création : 1<sup>er</sup> novembre 2023</li>
                   <li>
                     Adresse :
                     <br />
-                    29 Rue Lanterne
+                    20 route de Brindas
                     <br />
-                    69001 Lyon
+                    69630 Chaponost
                     <br />
                     France
                   </li>

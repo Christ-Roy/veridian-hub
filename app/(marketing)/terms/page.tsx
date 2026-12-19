@@ -55,8 +55,8 @@ export default function TermsPage() {
                   Les présentes Conditions Générales d'Utilisation et de Vente
                   (ci-après « CGU/CGV ») régissent les relations contractuelles
                   entre Veridian, entreprise individuelle immatriculée au RCS
-                  sous le SIREN 980 837 660, située au 29 Rue Lanterne, 69001
-                  Lyon, France (ci-après « Veridian »), et toute personne
+                  sous le SIREN 980 837 660, située au 20 route de Brindas, 69630
+                  Chaponost, France (ci-après « Veridian »), et toute personne
                   physique ou morale utilisant la plateforme SaaS accessible à
                   l'adresse{' '}
                   <a
