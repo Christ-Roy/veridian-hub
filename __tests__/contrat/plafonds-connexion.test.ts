@@ -11,8 +11,12 @@ const fichiers = [...parcourir('app'), ...parcourir('lib'), 'auth.ts', 'auth.con
 const contenant = (motif: RegExp) => fichiers.filter((f) => motif.test(code(f))).sort();
 
 describe('connexion', () => {
-  it('bcrypt.compare : le plafond par compte, les codes MFA (5 par 10 min), « même mot de passe » d\'un compte connecté', () => {
-    expect(contenant(/bcrypt\s*\.\s*compare\s*\(/)).toEqual(['app/api/account/password/route.ts', 'lib/auth/plafond-compte.ts', 'lib/mfa/index.ts']);
+  it('bcrypt.compare : le module de hachage (anciens mots de passe, CASA 1.1.3) et les codes MFA (5 par 10 min), rien d\'autre', () => {
+    expect(contenant(/bcrypt\s*\.\s*compare\s*\(/)).toEqual(['lib/auth/mot-de-passe-hash.ts', 'lib/mfa/index.ts']);
+  });
+
+  it('un mot de passe ne se compare que sous le plafond par compte, ou pour « même mot de passe » d\'un compte connecté', () => {
+    expect(contenant(/comparerMotDePasse\(/)).toEqual(['app/api/account/password/route.ts', 'lib/auth/mot-de-passe-hash.ts', 'lib/auth/plafond-compte.ts']);
   });
 
   it('les deux portes du mot de passe passent par verifierMotDePasse', () => {

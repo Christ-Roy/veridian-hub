@@ -16,6 +16,7 @@ import { code, sourcesApplicatives } from './source';
 /** Fichiers autorisés à fabriquer un JWT de session avec `encode()`. */
 const FABRIQUES_CONNUES = [
   'app/api/auth/callback/google-one-tap/route.ts',
+  'app/api/auth/mfa/prouver/valider/route.ts',
   'app/api/auth/mfa/verify/route.ts',
   'lib/auth/impersonation.ts',
 ];

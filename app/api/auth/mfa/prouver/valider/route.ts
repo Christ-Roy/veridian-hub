@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { authConfig } from '@/auth.config';
 import { auth } from '@/auth';
 import { verifyMfaCode } from '@/lib/mfa';
-import { refusPreuveMfa, tokenAvecPreuve } from '@/lib/auth/mfa-preuve';
+import { refusPreuveMfa } from '@/lib/auth/mfa-preuve';
 import { secureCookiesEnabled, sessionCookieName } from '@/lib/auth/impersonation';
 
 export const dynamic = 'force-dynamic';
@@ -50,7 +50,8 @@ export async function POST(request: Request) {
   if (refusJeton) return refusJeton;
 
   const nowS = Math.floor(Date.now() / 1000);
-  const neuf = await encode({ salt, secret, maxAge: authConfig.session.maxAge, token: tokenAvecPreuve(token, nowS) });
+  const neuf = await encode({ salt, secret, maxAge: authConfig.session.maxAge, token: { ...token, authAt: nowS, mfaAt: nowS } });
+  // Même session (même `sid`) : la preuve date la connexion et la MFA à maintenant (contrat authat-creation-session).
   const res = NextResponse.json({ ok: true });
   res.cookies.set(nom, neuf, {
     httpOnly: true,

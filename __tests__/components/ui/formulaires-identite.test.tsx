@@ -26,6 +26,7 @@ beforeEach(() => {
 describe('PasswordForm', () => {
   it('coupure réseau : message français, bouton réactivé', async () => {
     render(<PasswordForm />);
+    fireEvent.change(screen.getByLabelText('Mot de passe actuel'), { target: { value: 'ancien-mdp1' } });
     fireEvent.change(screen.getByLabelText('Nouveau mot de passe'), { target: { value: 'motdepasse1' } });
     fireEvent.change(screen.getByLabelText('Confirmer le nouveau mot de passe'), { target: { value: 'motdepasse1' } });
     const bouton = screen.getByRole('button', { name: /Mettre à jour/ });
@@ -37,6 +38,7 @@ describe('PasswordForm', () => {
 
   it('7 caractères : le message dit la règle 8 à 72', async () => {
     render(<PasswordForm />);
+    fireEvent.change(screen.getByLabelText('Mot de passe actuel'), { target: { value: 'ancien-mdp1' } });
     fireEvent.change(screen.getByLabelText('Nouveau mot de passe'), { target: { value: 'abcdefg' } });
     fireEvent.change(screen.getByLabelText('Confirmer le nouveau mot de passe'), { target: { value: 'abcdefg' } });
     fireEvent.click(screen.getByRole('button', { name: /Mettre à jour/ }));
@@ -65,6 +67,7 @@ describe('session ouverte par une organisation', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Connectez-vous avec votre propre connexion.'));
     cleanup();
     render(<PasswordForm />);
+    fireEvent.change(screen.getByLabelText('Mot de passe actuel'), { target: { value: 'ancien-mdp1' } });
     fireEvent.change(screen.getByLabelText('Nouveau mot de passe'), { target: { value: 'motdepasse1' } });
     fireEvent.change(screen.getByLabelText('Confirmer le nouveau mot de passe'), { target: { value: 'motdepasse1' } });
     fireEvent.click(screen.getByRole('button', { name: /Mettre à jour le mot de passe/ }));

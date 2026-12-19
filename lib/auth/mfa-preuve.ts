@@ -18,8 +18,3 @@ export function refusPreuveMfa(session: { user?: { impersonated?: boolean; feder
   }
   return null;
 }
-
-/** Le jeton après une preuve : même session (même `sid`), date de connexion et date de preuve à maintenant. */
-export function tokenAvecPreuve<T extends { authAt?: number; mfaAt?: number }>(token: T, nowS: number): T {
-  return { ...token, authAt: nowS, mfaAt: nowS };
-}
