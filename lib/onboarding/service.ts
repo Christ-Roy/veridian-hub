@@ -1,4 +1,4 @@
-import bcrypt from 'bcryptjs';
+import { hacherMotDePasse } from '@/lib/auth/mot-de-passe-hash';
 import type { PrismaClient } from '@prisma/client';
 
 import { sendMail } from '@/lib/email/send';
@@ -165,7 +165,7 @@ export async function createOnboardingInvitation(
     actor: string;
     invitedBy?: string;
     sendEmail?: boolean;
-    /** Durée du lien, en minutes (défaut : 14 jours). */
+    /** Durée du lien, en minutes (défaut : 48 h, plafond : 48 h). */
     validiteMinutes?: number;
   }
 ): Promise<{
@@ -190,7 +190,8 @@ export async function createOnboardingInvitation(
 
   const token = generateOnboardingToken();
   const tokenHash = hashOnboardingToken(token);
-  const expiresAt = new Date(Date.now() + (input.validiteMinutes ? input.validiteMinutes * 60_000 : ONBOARDING_TOKEN_TTL_MS));
+  const dureeMs = input.validiteMinutes ? Math.min(input.validiteMinutes * 60_000, ONBOARDING_TOKEN_TTL_MS) : ONBOARDING_TOKEN_TTL_MS;
+  const expiresAt = new Date(Date.now() + dureeMs);
   const identifier = onboardingIdentifier(user.id);
   const inviteUrl = `${getURL()}/onboard/${encodeURIComponent(token)}`;
   const invitedBy = input.invitedBy ?? input.actor.replace(/^admin:/, '');
@@ -358,7 +359,7 @@ export async function activateOnboarding(
     throw Object.assign(new Error('expired'), { code: 'expired' });
   }
 
-  const passwordHash = await bcrypt.hash(input.password, 10);
+  const passwordHash = await hacherMotDePasse(input.password);
   const now = new Date();
 
   const activation = await prisma.$transaction(async (tx) => {

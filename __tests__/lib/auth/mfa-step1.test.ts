@@ -30,6 +30,13 @@ describe('cookie d\'étape 1 MFA (D3)', () => {
     expect(verifierEtapeUn(`${forge}.${exp}.${sig}`, SECRET, NOW)).toBeNull();
   });
 
+  it('CASA 2.3.4 : une signature d\'un seul caractère altérée ne vérifie pas', () => {
+    const v = signerEtapeUn('user-42', NOW, SECRET);
+    const i = v.length - 2;
+    const altere = v.slice(0, i) + (v[i] === 'A' ? 'B' : 'A') + v.slice(i + 1);
+    expect(verifierEtapeUn(altere, SECRET, NOW)).toBeNull();
+  });
+
   it('un autre secret ne vérifie pas', () => {
     const v = signerEtapeUn('user-42', NOW, SECRET);
     expect(verifierEtapeUn(v, 'autre-secret-au-moins-32-octets-yyyyyyyy', NOW)).toBeNull();

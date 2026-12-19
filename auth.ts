@@ -194,6 +194,14 @@ export const { auth, handlers, signIn, signOut, unstable_update } = NextAuth({
           password,
           headers: request.headers,
           lireHash: async () => credsAccount?.access_token ?? null,
+          // CASA 1.1.3 : un ancien hachage (bcrypt) est réécrit au format courant à la connexion réussie.
+          reecrire: async (nouveau) => {
+            if (!user) return;
+            await prisma.account.updateMany({
+              where: { userId: user.id, provider: 'credentials' },
+              data: { access_token: nouveau },
+            });
+          },
         });
         if (verdict.etat === 'ralenti') throw new CompteRalenti();
         if (!user || verdict.etat !== 'ok') {

@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ECHECS_MAX, FENETRE_MS, lireAppareil, nomCookieAppareil, PlafondEchecs, signerAppareil, verifierMotDePasse } from '@/lib/auth/plafond-compte';
+import { comparerMotDePasse } from '@/lib/auth/mot-de-passe-hash';
 
 const SECRET = 'secret-de-test-au-moins-32-octets-xxxxxxxx';
 const HASH = bcrypt.hashSync('bon-mot-de-passe', 4);
@@ -42,6 +43,28 @@ describe('plafond par compte', () => {
     const p = new PlafondEchecs();
     const r = await Promise.all(Array.from({ length: 40 }, () => essai(p, 'faux')));
     expect(r.filter((x) => x.etat === 'refuse')).toHaveLength(ECHECS_MAX);
+  });
+
+  it('connexion réussie sur un ancien hachage bcrypt : le compte est re-haché (CASA 1.1.3)', async () => {
+    const p = new PlafondEchecs();
+    const reecrits: string[] = [];
+    const r = await verifierMotDePasse(
+      { email: VICTIME, password: 'bon-mot-de-passe', headers: new Headers({ 'x-forwarded-for': '198.51.100.201' }), lireHash: async () => HASH, reecrire: async (h) => { reecrits.push(h); } },
+      p,
+    );
+    expect(r.etat).toBe('ok');
+    expect(reecrits).toHaveLength(1);
+    expect(await comparerMotDePasse('bon-mot-de-passe', reecrits[0])).toEqual({ valide: true, aRefaire: false });
+  });
+
+  it("échec : le hachage n'est pas réécrit", async () => {
+    const p = new PlafondEchecs();
+    const reecrits: string[] = [];
+    await verifierMotDePasse(
+      { email: VICTIME, password: 'faux', headers: new Headers({ 'x-forwarded-for': '198.51.100.202' }), lireHash: async () => HASH, reecrire: async (h) => { reecrits.push(h); } },
+      p,
+    );
+    expect(reecrits).toHaveLength(0);
   });
 
   it('les réussites ne comptent pas', async () => {

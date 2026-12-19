@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { contexteGenre, masquer, ouvrirAvec, scellerAvec, CoffreIndisponible } from '@/lib/coffre/chiffre';
+import { contexteGenre, masquer, MESSAGE_DECHIFFREMENT, ouvrirAvec, scellerAvec, CoffreIndisponible } from '@/lib/coffre/chiffre';
 import { chiffrer, dechiffrer } from '@/lib/ia/coffre';
 
 const cle = 'k'.repeat(43);
@@ -27,7 +27,7 @@ describe('coffre d\'organisation : chiffrement par genre', () => {
     const p = s.split('.');
     p[3] = Buffer.from('altere').toString('base64url');
     expect(() => ouvrirAvec(cle, p.join('.'), contexteGenre('autre'), 'v2')).toThrow();
-    expect(() => ouvrirAvec(cle, s, contexteGenre('autre'), 'v1')).toThrow('format inconnu');
+    expect(() => ouvrirAvec(cle, s, contexteGenre('autre'), 'v1')).toThrow(MESSAGE_DECHIFFREMENT);
   });
 
   it('CoffreIndisponible ne nomme plus VAULT_ENC_KEY', () => {

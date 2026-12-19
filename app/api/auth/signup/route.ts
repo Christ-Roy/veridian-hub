@@ -17,7 +17,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
-import bcrypt from 'bcryptjs';
+import { hacherMotDePasse } from '@/lib/auth/mot-de-passe-hash';
 import { z } from 'zod';
 
 import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/auth/password-policy';
@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const passwordHash = await bcrypt.hash(password, 10);
+  const passwordHash = await hacherMotDePasse(password);
   // UUID stringifié — sert de pont vers tenants.user_id (UUID) /
   // subscriptions.user_id (UUID). Pour les users migrés c'est l'ID Supabase
   // originel ; pour les nouveaux c'est un UUID v4 frais.
