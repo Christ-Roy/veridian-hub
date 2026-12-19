@@ -112,10 +112,10 @@ export interface AppMetadata {
 export const APPS: Record<VeridianApp, AppMetadata> = {
   notifuse: {
     key: 'notifuse',
-    display_name: 'Notifuse',
+    display_name: 'Veridian Mail',
     self_serve: true,
     client_only: false,
-    tagline: 'Emails transactionnels',
+    tagline: 'Emails, campagnes et séquences depuis votre adresse',
     icon: '📧',
   },
   prospection: {
@@ -123,7 +123,7 @@ export const APPS: Record<VeridianApp, AppMetadata> = {
     display_name: 'Prospection',
     self_serve: true,
     client_only: false,
-    tagline: 'Qualification de leads .fr',
+    tagline: 'Trouvez et qualifiez vos prospects en France',
     icon: '🎯',
   },
   analytics: {
@@ -158,11 +158,23 @@ export const APPS: Record<VeridianApp, AppMetadata> = {
  * - stripePriceIdLive → stripePriceId, stripePriceIdTest → stripePriceIdTest
  * - construit AppQuotas (toujours 'unlimited' depuis le pivot 2026-05-21)
  */
+/**
+ * Libellé public d'un nom ou d'une accroche du catalogue partagé (19/12, Robert : « du vieux legacy qui traîne ») : le catalogue garde ses
+ * noms internes (Notifuse) et ses termes techniques, le Hub affiche les noms publics, vouvoie, et ne parle jamais de « paywall ».
+ */
+export function libellePublic(texte: string): string {
+  return texte
+    .replace(/\bNotifuse\b/g, 'Veridian Mail')
+    .replace(/15 jours pour tester, puis paywall lecture seule/i, '15 jours pour tout essayer, puis votre espace passe en lecture seule')
+    .replace(/\bpaywall\b/gi, 'lecture seule')
+    .replace(/économisez/g, 'économisez');
+}
+
 function adaptCanonicalToHub(canonical: CanonicalPlan, key: PlanKey): Plan {
   return {
     key,
-    name: canonical.name,
-    tagline: canonical.tagline,
+    name: libellePublic(canonical.name),
+    tagline: libellePublic(canonical.tagline),
     price_eur: canonical.price_eur,
     price_eur_yearly_per_month: canonical.price_eur_yearly_per_month,
     stripePriceId: {
@@ -214,7 +226,7 @@ function buildHubFeatures(plan: CanonicalPlan): PlanFeature[] {
 
   // Volume metadata
   if (plan.apps_unlocked.includes('notifuse')) {
-    features.push({ label: 'Emails illimités (BYO sending)', included: true });
+    features.push({ label: 'Envois illimités depuis vos propres adresses', included: true });
   }
   if (plan.apps_unlocked.includes('prospection') && plan.welcome_leads > 0) {
     features.push({
@@ -235,17 +247,17 @@ function buildHubFeatures(plan: CanonicalPlan): PlanFeature[] {
   // Features canoniques mappées en labels FR
   const featureLabels: Partial<Record<FeatureKey, string>> = {
     notifuse_ab_testing: 'A/B testing',
-    notifuse_white_label: 'White-label custom',
+    notifuse_white_label: 'Marque blanche',
     notifuse_priority_support: 'Support prioritaire',
     prospection_search_advanced: 'Recherche INPI avancée',
     prospection_icp_scoring: 'Scoring ICP personnalisé',
     prospection_pipeline_advanced: 'Pipeline Kanban avancé',
-    prospection_notifuse_sequences: 'Séquences email Notifuse',
+    prospection_notifuse_sequences: 'Séquences email (Veridian Mail)',
     prospection_csv_export: 'Export CSV',
     prospection_api_access: 'Accès API publique',
-    prospection_verified_emails: 'Emails vérifiés MX',
+    prospection_verified_emails: 'Emails vérifiés',
     prospection_growth_signals: 'Signaux de croissance',
-    bundle_cross_app_seats: 'Seats partagés cross-app',
+    bundle_cross_app_seats: 'Membres partagés entre les apps',
   };
 
   for (const [fk, label] of Object.entries(featureLabels)) {
@@ -256,7 +268,7 @@ function buildHubFeatures(plan: CanonicalPlan): PlanFeature[] {
 
   // Annual perks
   if (plan.annual_perks) {
-    features.push({ label: 'Onboarding visio 60min (annuel)', included: true });
+    features.push({ label: 'Prise en main en visio (1 h, offre annuelle)', included: true });
   }
 
   return features;

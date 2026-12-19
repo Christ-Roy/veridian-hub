@@ -132,8 +132,8 @@ describe('PricingGrid (rendu)', () => {
 describe('PricingGrid (features CRM injectées dans les bundles)', () => {
   // Décisions gravées (ticket review 2026-05-27) §Q1 option B :
   // - PAS de SKU CRM standalone dans la grille
-  // - Pro 29€ bundle : CRM "lecture seule" + 1.5M tokens IA / mois
-  // - Business 99€ bundle : CRM "complet" write + AI + white-label + 10M tokens IA
+  // - Pro bundle : CRM inclus + 1,5 million de jetons IA / mois
+  // - Business bundle : CRM inclus, marque blanche + 10 millions de jetons IA
   // - Bas de page : mention "Pack +5M tokens = 30€" pour les extras IA
   //
   // Ces assertions verrouillent le wording exact (argument commercial
@@ -171,18 +171,23 @@ describe('PricingGrid (features CRM injectées dans les bundles)', () => {
     );
   }
 
-  it('Veridian Pro mentionne CRM lecture seule + 1.5M tokens IA', () => {
+  // 19/12 : plus de CRM « lecture seule » ni de jargon (règle du 29/11 : tout est ouvert ; vouvoiement, noms publics).
+  it('Veridian Pro : CRM inclus et jetons IA, sans « lecture seule »', () => {
     renderBundlesOnly();
-    expect(screen.getByText(/Veridian CRM \(lecture seule\)/i)).toBeTruthy();
-    expect(screen.getByText(/1\.5M tokens IA inclus/i)).toBeTruthy();
+    expect(screen.getByText(/Veridian CRM inclus : contacts, pipeline, assistant IA$/i)).toBeTruthy();
+    expect(screen.getByText(/1,5 million de jetons IA inclus par mois/i)).toBeTruthy();
+    expect(screen.queryByText(/lecture seule/i)).toBeNull();
   });
 
-  it('Veridian Business mentionne CRM complet + write + white-label + 10M tokens IA', () => {
+  it('Veridian Business : CRM inclus avec marque blanche et jetons IA', () => {
     renderBundlesOnly();
-    expect(
-      screen.getByText(/Veridian CRM complet.*write.*white-label/i),
-    ).toBeTruthy();
-    expect(screen.getByText(/10M tokens IA inclus/i)).toBeTruthy();
+    expect(screen.getByText(/Veridian CRM inclus : .*marque blanche/i)).toBeTruthy();
+    expect(screen.getByText(/10 millions de jetons IA inclus par mois/i)).toBeTruthy();
+  });
+
+  it('vouvoie et n\'affiche jamais le nom interne Notifuse', () => {
+    const { container } = renderBundlesOnly() ?? { container: document.body };
+    expect(container.textContent).not.toMatch(/Notifuse|\bChoisis\b|\bpaie\b|ton dashboard/);
   });
 
   it('affiche le pack one-shot +5M tokens à 30€ en bas de page', () => {

@@ -17,12 +17,13 @@ import type { Plan, PlanKey, Interval } from '@/lib/pricing/plans';
 // les plans Pro/Business existants.
 const CRM_FEATURES_BY_PLAN: Partial<Record<PlanKey, string[]>> = {
   'veridian-pro': [
-    'Veridian CRM (lecture seule) — import contacts + pipeline read-only',
-    '1.5M tokens IA inclus / mois',
+    // 19/12 : plus de CRM « lecture seule » (règle du 29/11 : tout est ouvert, rien n'est limité dans les apps).
+    'Veridian CRM inclus : contacts, pipeline, assistant IA',
+    '1,5 million de jetons IA inclus par mois',
   ],
   'veridian-business': [
-    'Veridian CRM complet — write + AI assistant + white-label',
-    '10M tokens IA inclus / mois',
+    'Veridian CRM inclus : contacts, pipeline, assistant IA, marque blanche',
+    '10 millions de jetons IA inclus par mois',
   ],
 };
 
@@ -110,7 +111,7 @@ export function PricingGrid({
           Tarifs Veridian
         </h1>
         <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-          Choisis un bundle tout-en-un ou paie à la carte par app. Essai gratuit
+          Choisissez une offre groupée ou payez à la carte, app par app. Essai gratuit
           15 jours sur chaque plan, sans carte bancaire.
         </p>
 
@@ -140,10 +141,10 @@ export function PricingGrid({
         <section className="mb-16">
           <div className="mb-6">
             <h2 className="text-2xl font-semibold tracking-tight">
-              Bundles Veridian
+              Offres groupées Veridian
             </h2>
             <p className="text-sm text-muted-foreground">
-              Toutes les apps incluses avec un prix dégressif.
+              Toutes les apps incluses, à prix dégressif.
             </p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -165,17 +166,17 @@ export function PricingGrid({
       <section>
         <div className="mb-6">
           <h2 className="text-2xl font-semibold tracking-tight">
-            Ou paie à la carte
+            Ou payez à la carte
           </h2>
           <p className="text-sm text-muted-foreground">
-            Active uniquement les apps dont tu as besoin.
+            N'activez que les apps dont vous avez besoin.
           </p>
         </div>
 
         {notifuse.length > 0 && (
           <div className="mb-10">
             <h3 className="text-lg font-medium mb-3 text-muted-foreground">
-              📧 Notifuse — Emails transactionnels
+              📧 Veridian Mail : emails, campagnes et séquences
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {notifuse.map((plan) => (
@@ -216,7 +217,7 @@ export function PricingGrid({
       </section>
 
       <p className="text-center text-xs text-muted-foreground mt-12">
-        Paiement sécurisé par Stripe. Annulation à tout moment depuis ton dashboard.
+        Paiement sécurisé par Stripe. Résiliation à tout moment depuis votre tableau de bord.
       </p>
       <p className="text-center text-xs text-muted-foreground mt-2">
         Besoin de plus de tokens IA ? Pack +5M tokens = 30€ disponible dans Settings.
@@ -249,7 +250,7 @@ function PlanCard({ plan, interval, isCurrentPlan, loading, onSelect, compact = 
     ? 'Plan actuel'
     : isFree
       ? 'Démarrer gratuitement'
-      : `Choisir ${plan.name.replace(/^(Notifuse|Prospection|Veridian) /, '')}`;
+      : `Choisir ${plan.name.replace(/^(Veridian Mail|Prospection|Veridian) /, '')}`;
 
   return (
     <Card

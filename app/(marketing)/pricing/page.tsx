@@ -50,7 +50,7 @@ function generateJsonLd() {
     applicationCategory: 'BusinessApplication',
     operatingSystem: 'Web',
     description:
-      'Plateforme SaaS tout-en-un : emails transactionnels (Notifuse) + qualification de leads .fr (Prospection).',
+      'Plateforme commerciale tout-en-un : CRM, emails et campagnes (Veridian Mail), recherche de prospects (Prospection), mesure d\'audience.',
     offers: {
       '@type': 'AggregateOffer',
       priceCurrency: 'EUR',

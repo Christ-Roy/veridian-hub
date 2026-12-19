@@ -1,6 +1,6 @@
 # PRICING-VERIDIAN.md — Source de vérité pricing & trial cross-app
 
-> **Statut** : v1.2 (2026-11-29), figé par Robert (v1.0 du 2026-05-21 ; plans offerts et freemium ouvert du 29/11)
+> **Statut** : v1.3 (2026-12-19 : boîtes Gmail d'envoi, 5 en freemium, VER-297, Robert : « faire comme lemlist […] ils limitent à 5 en plan gratuit »), figé par Robert (v1.0 du 2026-05-21 ; plans offerts et freemium ouvert du 29/11)
 > **Scope** : pricing + flow trial + responsabilités cross-app pour TOUTES
 > les apps Veridian (Notifuse, Prospection, Analytics, CMS, futures).
 > **Audience** : agents Claude (Hub + apps), reviewers humains, Robert.
@@ -61,7 +61,7 @@ etc.) jugée trop agressive.
 | **Durée d'usage** | **15 jours** visibles puis paywall | illimité | illimité | illimité |
 | Emails / mois | illimité (BYO) | illimité | illimité | illimité |
 | Contacts en base | illimité | illimité | illimité | illimité |
-| Comptes OAuth (BYO) | illimité | illimité | illimité | illimité |
+| Boîtes Gmail reliées pour l'envoi (par organisation) | 5 | illimité | illimité | illimité (et `provisionne_max`) |
 | Automation sequences | illimité | illimité | illimité | illimité |
 | Historique data | illimité | illimité | illimité | illimité |
 | Seats invités | illimité | illimité | illimité | illimité |

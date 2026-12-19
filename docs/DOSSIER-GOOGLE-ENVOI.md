@@ -27,7 +27,8 @@ quatre scopes (`lib/mail/gmail-oauth.ts`, `GMAIL_SEND_SCOPES`).
 ## Justification du scope (texte à coller chez Google, donc en anglais)
 
 Robert, 19/12 : on présente le CRM (correspondance commerciale, le cas que Google accepte), et l'on traitera le passage à l'échelle le
-jour venu. Aucune prospection à froid en masse ne passe par Gmail.
+jour venu. Veridian est un outil d'envoi neutre, comme Lemlist : les CGU (`/terms#envoi-emails`) engagent l'utilisateur à n'écrire qu'à
+des destinataires consentants (RGPD), sans liste achetée, avec désinscription, et nous permettent de suspendre un profil en cas d'abus.
 
 > Veridian (https://veridian.site) is a CRM and sales platform for small businesses, used at https://app.veridian.site. In the Veridian
 > CRM, a user writes emails to their own contacts and customers (a reply, a follow-up, a quote) and can schedule follow-ups in Veridian
@@ -40,7 +41,10 @@ jour venu. Aucune prospection à froid en masse ne passe par Gmail.
 > never the message body. OAuth tokens are encrypted at rest (AES-256-GCM, key outside the database), never logged, never sent to the
 > browser or to another service, and are revoked at Google when the user disconnects Gmail or deletes their account. Google user data is
 > never sold, never used for advertising, analytics audiences or AI model training, and Veridian complies with the Google API Services
-> User Data Policy, including the Limited Use requirements (https://veridian.site/confidentialite#limited-use).
+> User Data Policy, including the Limited Use requirements (https://veridian.site/confidentialite#limited-use). Veridian is a neutral
+> sending tool: our Terms of Service (https://app.veridian.site/terms#envoi-emails) require users to email only recipients who agreed to
+> receive their messages (GDPR), forbid purchased or rented lists, require a one-click unsubscribe in every campaign, and let us suspend
+> any sending profile on complaints or abnormal spam reports.
 
 ## Vidéo de démonstration (scénario, une seule prise, navigateur en anglais)
 

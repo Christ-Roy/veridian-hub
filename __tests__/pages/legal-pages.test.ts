@@ -84,6 +84,17 @@ describe('/terms page', () => {
   });
 });
 
+describe('/terms : clause d\'envoi d\'emails (VER-296, outil neutre, condition Google)', () => {
+  const src = existsSync(TERMS_PATH) ? readFileSync(TERMS_PATH, 'utf-8') : '';
+  it('engage l\'utilisateur au consentement des destinataires, sans liste achetée, avec désinscription, sous peine de suspension', () => {
+    expect(src).toContain('id="envoi-emails"');
+    expect(src).toMatch(/accepté de recevoir ses messages/);
+    expect(src).toMatch(/liste achetée/);
+    expect(src).toMatch(/se désinscrire/);
+    expect(src).toMatch(/suspendre/);
+  });
+});
+
 describe('/legal page', () => {
   it('existe', () => {
     expect(existsSync(LEGAL_PATH)).toBe(true);
