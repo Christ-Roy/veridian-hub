@@ -9,10 +9,13 @@ import { expect } from '@playwright/test';
 import { HUB_URL } from './lib/cibles';
 import { cas } from './lib/etat';
 import { lookup, supprimerTenantHub } from './lib/hub-admin';
-import { creerCompteProuve, oublierCompte } from './lib/parcours';
+import { creerCompteProuve, noterWorkspace } from './lib/parcours';
 
 cas(null, 'suppression du compte par la personne : depuis Paramètres, compte et organisation partis, session coupée', async ({ browser }) => {
   const c = await creerCompteProuve(browser, 'supprime');
+  // Notifuse ne fait qu'une suppression douce : le ménage efface l'espace de test pour de bon, à condition de le connaître avant que le
+  // compte disparaisse du Hub (19/12 : deux espaces e2esso restés, le second né de ce cas).
+  for (const t of ((await lookup(c.email)).json?.tenants ?? []) as { notifuseWorkspaceSlug?: string }[]) if (t.notifuseWorkspaceSlug) noterWorkspace(c.email, t.notifuseWorkspaceSlug);
   const ctx = await browser.newContext({ storageState: c.etat });
   try {
     const page = await ctx.newPage();
@@ -29,7 +32,6 @@ cas(null, 'suppression du compte par la personne : depuis Paramètres, compte et
     expect(apres.status, 'le compte a disparu du Hub (404, pas une erreur)').toBe(404);
     const session = (await (await ctx.request.get(`${HUB_URL}/api/auth/session`)).json().catch(() => null)) as { user?: unknown } | null;
     expect(session?.user ?? null, 'plus aucune session').toBeNull();
-    oublierCompte(c.email);
     return `compte supprimé depuis l'écran (organisation ${c.tenantId ? 'partie avec lui' : 'absente'}), session coupée`;
   } finally {
     await ctx.close();
