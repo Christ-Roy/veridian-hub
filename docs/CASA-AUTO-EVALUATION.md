@@ -48,7 +48,7 @@ Verdicts : **Vrai, corrigé** (correction et test rouge puis vert) · **Faux pos
 ## DAST
 
 - **Prod, passif (`zap-baseline.py`)** : premier essai interrompu (rc=137 : tué au démarrage, sans rapport). Relancé avec `JAVA_OPTS=-Xmx2g` : rc=0, rapport `.run/casa/zap-prod/prod.json`. 7 types d'alertes de risque moyen (CSP, CORS sur `/api/mcp`, SRI, anti-clickjacking sur `/`) et 7 de risque faible (dont « Permissions Policy », corrigée). Le détail est dans le tableau. Aucune attaque active.
-- **Staging, actif (`zap-full-scan.py -T 45`)** : rc=137 au premier essai, relancé avec la même limite de tas, non terminé à la rédaction. **Non abouti** : aucun rapport. À relire dans `.run/casa/zap-staging/` avant dépôt.
+- **Staging, actif (`zap-full-scan.py -T 45`)** : rc=137 aux deux essais (avant et après borne de tas), console vide, aucun rapport. Le conteneur est tué par un agent externe au scan, cause non identifiée. **Non abouti.** À reprendre sur une machine dédiée, avec le fichier `console.txt` comme preuve.
 
 ## Ce qui n'est pas mesuré
 
