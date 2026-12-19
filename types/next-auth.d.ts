@@ -24,6 +24,8 @@ declare module 'next-auth' {
       id?: string;
       /** Dernière connexion réelle (secondes). Ne glisse pas avec le renouvellement. */
       authAt?: number;
+      /** Dernière preuve MFA par code, dans cette session (secondes). Absent : la MFA n'est pas prouvée (VER-298, 3.3.1). */
+      mfaAt?: number;
       /** `true` : session ouverte par le fournisseur d'une organisation, elle ne prouve pas la personne pour son compte. */
       federe?: boolean;
       federeOrg?: string;
@@ -50,6 +52,8 @@ declare module 'next-auth/jwt' {
     federeJours?: number;
     federeVu?: number;
     preuves?: Record<string, PreuveOrg>;
+    /** Dernière preuve MFA par code (secondes), posée par /api/auth/mfa/verify et /api/auth/mfa/prouver/valider. */
+    mfaAt?: number;
     /** `true` sur un JWT issu d'une impersonation admin. */
     impersonated?: boolean;
     /** Qui emprunte (`hub_user_id` de l'administrateur). */

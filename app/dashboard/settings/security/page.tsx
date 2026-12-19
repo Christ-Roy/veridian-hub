@@ -12,9 +12,12 @@ import { Card } from '@/components/ui/card';
 import { DashboardPageHeader } from '@/components/dashboard/PageHeader';
 import { SecurityMfaToggle } from './SecurityMfaToggle';
 import { SignOutEverywhere } from './SignOutEverywhere';
+import { MfaPreuve } from './MfaPreuve';
 import Link from 'next/link';
 
-export default async function SecuritySettingsPage() {
+export default async function SecuritySettingsPage({ searchParams }: { searchParams: Promise<{ mfa?: string }> }) {
+  const { mfa } = await searchParams;
+  const requis = mfa === 'requise';
   const session = await auth();
   if (!session?.user?.id) {
     redirect('/login');
@@ -58,6 +61,10 @@ export default async function SecuritySettingsPage() {
         </div>
 
         <SecurityMfaToggle initialEnabled={user.mfaEnabled} email={user.email} hasPassword={Boolean(motDePasse)} />
+      </Card>
+
+      <Card className="p-6 space-y-4">
+        <MfaPreuve suite={requis ? '/dashboard/admin' : null} requis={requis} />
       </Card>
 
       <Card className="p-6 space-y-4">

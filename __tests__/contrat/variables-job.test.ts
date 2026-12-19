@@ -27,6 +27,8 @@ const FACULTATIVES: Record<string, string> = {
   NOMAD_SECRETS_DIR: 'posée par Nomad dans toute tâche : socket de la Task API (${NOMAD_SECRETS_DIR}/api.sock)',
   NOMAD_ADDR: 'essais seulement : adresse HTTP de Nomad à la place du socket de la Task API',
   ATELIER_JOB: 'défaut hub-atelier (job paramétré de l\'infra)',
+  // ── Borne de la clé x-admin-secret (VER-298, 2.3.3) : absente = pas de borne, avertissement journalisé. Posée par l'infra avant déploiement ──
+  ADMIN_IP_AUTORISEES: 'facultative : adresses (IPv4/IPv6, plages CIDR IPv4) d\'où la clé x-admin-secret est acceptée, en plus du tailnet ; absente = pas de borne (lib/admin/secret-bornes.ts)',
   ATELIER_NAMESPACE: 'défaut ateliers (namespace de l\'infra)',
   ATELIERS_MAX: 'défaut 100 : plafond de sécurité global des ateliers vivants',
   DASHBOARD_GTM_ID: 'repli NEXT_PUBLIC_GTM_ID',

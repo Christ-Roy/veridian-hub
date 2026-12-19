@@ -101,7 +101,7 @@ describe('requireAdmin — chemin session Auth.js', () => {
   });
   it('admin dont la dernière connexion est trop ancienne : 403, preuve récente exigée', async () => {
     recente.ok = false;
-    authMock.mockResolvedValueOnce({ user: { email: 'admin@x', id: 'u1' } });
+    authMock.mockResolvedValueOnce({ user: { email: 'admin@x', id: 'u1', mfaAt: Math.floor(Date.now() / 1000) } });
     isPlatformAdminMock.mockReturnValueOnce(true);
     const res = await requireAdmin(new NextRequest('https://app.veridian.site/api/admin/x'));
     recente.ok = true;
@@ -124,7 +124,7 @@ describe('requireAdmin — chemin session Auth.js', () => {
   });
 
   it('autorise (null) quand session user est admin', async () => {
-    authMock.mockResolvedValueOnce({ user: { email: 'admin@x', id: 'u1' } });
+    authMock.mockResolvedValueOnce({ user: { email: 'admin@x', id: 'u1', mfaAt: Math.floor(Date.now() / 1000) } });
     isPlatformAdminMock.mockReturnValueOnce(true);
     const res = await requireAdmin(makeReq());
     expect(res).toBeNull();

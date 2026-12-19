@@ -20,7 +20,7 @@ const ORIG_SECRET = process.env.ADMIN_SECRET;
 
 const maintenant = () => Math.floor(Date.now() / 1000);
 const sessionAdminOk = (extra: Record<string, unknown> = {}) => ({
-  user: { id: 'u-admin', email: 'robert@x', authAt: maintenant(), ...extra },
+  user: { id: 'u-admin', email: 'robert@x', authAt: maintenant(), mfaAt: maintenant(), ...extra },
 });
 const userAdminOk = { email: 'robert@x', supabaseUserId: ADMIN_HUB, emailVerified: new Date() };
 
@@ -172,5 +172,36 @@ describe('gardien unique : limite de débit (avant tout le reste)', () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.response.status).toBe(429);
     expect(authMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('3.3.1 : la MFA prouvée est exigée au gardien unique', () => {
+  it('admin sans MFA prouvée dans sa session : 403 mfa_requise, avec le lien vers les réglages', async () => {
+    authMock.mockResolvedValueOnce(sessionAdminOk({ mfaAt: undefined }));
+    userMock.mockResolvedValueOnce(userAdminOk);
+    const r = await authenticateAdmin(req());
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.response.status).toBe(403);
+      expect(await r.response.json()).toMatchObject({ error: 'mfa_requise', enrol_url: '/dashboard/settings/security' });
+    }
+  });
+
+  it('admin avec MFA prouvée dans sa session : accepté', async () => {
+    authMock.mockResolvedValueOnce(sessionAdminOk({ mfaAt: maintenant() }));
+    userMock.mockResolvedValueOnce(userAdminOk);
+    const r = await authenticateAdmin(req());
+    expect(r.ok).toBe(true);
+  });
+
+  it('non-administrateur sans MFA : refus inchangé (forbidden, jamais mfa_requise)', async () => {
+    authMock.mockResolvedValueOnce(sessionAdminOk({ mfaAt: undefined }));
+    userMock.mockResolvedValueOnce({ ...userAdminOk, supabaseUserId: 'pas-un-admin' });
+    const r = await authenticateAdmin(req());
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.response.status).toBe(403);
+      expect(await r.response.json()).toEqual({ error: 'forbidden' });
+    }
   });
 });
