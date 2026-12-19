@@ -3,7 +3,7 @@
 > Généré par `python3 scripts/ci/api-reference.py --ecrire` depuis le code (routes, registres des deux CLI, outils de la porte MCP,
 > `cli/exemptions.tsv`). Ne pas éditer à la main : le push est refusé si ce fichier diffère de ce que l'on régénère.
 
-**235 routes** : 99 par une commande, 79 écran, 57 machine, **0 à couvrir** (dette du 15/12/2026, ne fait que baisser).
+**237 routes** : 99 par une commande, 81 écran, 57 machine, **0 à couvrir** (dette du 15/12/2026, ne fait que baisser).
 
 ## Deux CLI
 
@@ -227,6 +227,8 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | GET | `/api/auth/impersonate-callback` | `app/api/auth/impersonate-callback/route.ts` | écran : arrivée d'un emprunt dans le navigateur ; équivalent CLI : hub open |
 | POST | `/api/auth/impersonate-set` | `app/api/auth/impersonate-set/route.ts` | écran : pose du cookie d'emprunt ; équivalent CLI : hub open |
 | POST | `/api/auth/methode` | `app/api/auth/methode/route.ts` | écran : aiguillage de la page de connexion selon le domaine de l'adresse |
+| POST | `/api/auth/mfa/prouver/envoyer` | `app/api/auth/mfa/prouver/envoyer/route.ts` | écran : preuve MFA d'une session admin ouverte par Google ou par l'organisation : code envoyé à la personne, saisi à l'écran (CASA 3.3.1) |
+| POST | `/api/auth/mfa/prouver/valider` | `app/api/auth/mfa/prouver/valider/route.ts` | écran : preuve MFA d'une session admin : code saisi par la personne (CASA 3.3.1) |
 | POST | `/api/auth/mfa/resend` | `app/api/auth/mfa/resend/route.ts` | écran : code de double authentification, saisi par la personne |
 | POST | `/api/auth/mfa/start` | `app/api/auth/mfa/start/route.ts` | écran : code de double authentification, saisi par la personne |
 | POST | `/api/auth/mfa/toggle` | `app/api/auth/mfa/toggle/route.ts` | écran : activer ou couper la double authentification : preuve récente, sécurité du compte |

@@ -17,16 +17,17 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
 - **Session d'un an, glissante.** La révocation se lit en base dans le callback `jwt` de `auth.ts`,
   sur `authAt`. Jamais sur `iat` : Auth.js le réécrit à chaque lecture, middleware compris (faille
   mesurée en prod le 07/11).
-- **Preuve récente** : `lib/auth/recent-auth.ts` (24 h compte et admin, 7 j facturation).
-- **Fournisseur OIDC** (Robert 29/11, VER-275 : « utiliser des choses standards […] du silent login ») : `oidc-provider`, `sub` =
+- **Preuve récente** : `lib/auth/recent-auth.ts` (24 h compte et admin, 7 j facturation). Admin sans MFA prouvée (`mfaAt`) refusé
+  (`lib/admin/session-admin.ts`) ; `x-admin-secret` : tailnet ou `ADMIN_IP_AUTORISEES`.
+- **Fournisseur OIDC** (VER-275, 29/11) : `oidc-provider`, `sub` =
   hub_user_id ; deux voies par app, l'OIDC (cible) ou le rebond jusqu'au passage. Porte locale : `api/apps/porte-locale` (§6bis.8.0.1).
 - **Rebond** : `api/auth/bounce/prepare` et `complete`. Anti-boucle par app, sur 30 s, jamais remis à
   zéro sur `complete`. Aucun lien hors d'une adresse prouvée.
 - **Batterie** : `bash scripts/batterie-lourd.sh <filtre>` (calcul sur node02, le bastion lit), sur ce qui est servi. Après une
   modification, rejouer chaque `SSO_SABOTAGE=<scénario>` : il doit échouer. Elle échoue s'il reste un compte. Les essais 48, 49 et la
   **recette de A à Z** (cas 50, prod, une organisation jetable, tableau et captures dans `.run/recette/`) ne tournent que nommés (`… 50-`).
-  « Servi » = déploiement Nomad `successful`, jamais le seul `/api/health` (le canari répond avant la bascule). Pendant qu'elle tourne,
-  ni ses specs ni ses scripts ne se modifient : bash relit un script en cours (26/11).
+  « Servi » = déploiement Nomad `successful`, jamais le seul `/api/health`. Pendant qu'elle tourne, ni ses specs ni ses scripts ne se
+  modifient : bash relit un script en cours.
 - **Signature vers les apps** : `lib/hmac/signature-hub.ts`, seul signataire, batterie comprise (`lib/signature-app.ts`, 27/11 : Academy refuse
   la v1). `HMAC_V2_APPS` (job) : apps en v2 (signature liée à la requête, usage unique) ; vide = v1. Prod : les cinq ; n'ajouter une app
   qu'après sa v2 servie ET mesurée. Une app ferme la v1 après un jour sans v1 reçue.
@@ -58,7 +59,7 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
 - **Connexion par code mail** (15/12, `lib/auth/connexion-code.ts`, fournisseur `code`) : 2FA toujours exigée. Épreuve 79 (boîte absente). `docs/PARCOURS-IDENTITE.md`.
 - **Fournisseur d'une organisation** (§5.19.6) : OIDC ou SAML, `hub org idp` ou à l'écran (essai avant). Session bornée à l'org. 39, 41.
 - **Connexion obligatoire** (§5.19.6, VER-261) : `hub org connexion`. Lecture d'espaces : `Preuve` (`lib/federation/obligation.ts`). 46.
-- **Connexions extérieures** (`docs/CONNECTEURS.md`) : ouvertes par défaut (29/11), aucun appel réel en épreuve. 43.
+- **Connexions extérieures** (`docs/CONNECTEURS.md`) : ouvertes par défaut, aucun appel réel en épreuve. 43.
 - **Fournisseurs** (`docs/INTEGRATIONS.md`) : Microsoft, Google, Infomaniak ; refresh token au Hub. Banc : `/dashboard/admin/integrations`.
 - **CSP** (VER-265) : nonce (`lib/security/csp.ts`), bloquante (`CSP_MODE=appliquer`, retour `rapport`) ; rapports `[csp_violation]` ;
   garde : cas 52 ; zod sans eval (`lib/zod-sans-eval.ts`).

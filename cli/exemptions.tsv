@@ -42,6 +42,8 @@ POST	/api/auth/mfa/resend	ecran	code de double authentification, saisi par la pe
 POST	/api/auth/mfa/start	ecran	code de double authentification, saisi par la personne
 POST	/api/auth/mfa/toggle	ecran	activer ou couper la double authentification : preuve récente, sécurité du compte
 POST	/api/auth/mfa/verify	ecran	code de double authentification, saisi par la personne
+POST	/api/auth/mfa/prouver/envoyer	ecran	preuve MFA d'une session admin ouverte par Google ou par l'organisation : code envoyé à la personne, saisi à l'écran (CASA 3.3.1)
+POST	/api/auth/mfa/prouver/valider	ecran	preuve MFA d'une session admin : code saisi par la personne (CASA 3.3.1)
 POST	/api/auth/session-hint/clear	ecran	indice de session du navigateur (connexion silencieuse des apps)
 POST	/api/auth/session-hint/refresh	ecran	indice de session du navigateur (connexion silencieuse des apps)
 POST	/api/auth/signup	ecran	inscription par la page ; équivalent admin : hub users:create
