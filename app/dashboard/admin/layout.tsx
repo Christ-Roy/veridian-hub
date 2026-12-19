@@ -21,6 +21,8 @@ export default async function AdminHubLayout({ children }: { children: React.Rea
     if (s.raison === 'non_connecte') redirect('/login?redirect=/dashboard/admin');
     // Les routes admin exigent une connexion réelle récente : le dire ici, pas page par page.
     if (s.raison === 'preuve_ancienne') redirect(`/login?reauth=1&callbackUrl=${encodeURIComponent('/dashboard/admin')}`);
+    // 3.3.1 : pas de MFA prouvée dans cette session. Les réglages restent ouverts : on y active la MFA, puis on la prouve par un code.
+    if (s.raison === 'mfa_requise') redirect('/dashboard/settings/security?mfa=requise');
     // Emprunt ou compte ordinaire : rien ne dit qu'il y a ici une administration.
     redirect('/dashboard');
   }

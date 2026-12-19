@@ -83,7 +83,7 @@ describe('authenticateAdmin', () => {
   });
 
   it('200 avec session admin', async () => {
-    authMock.mockResolvedValueOnce({ user: { email: 'admin@x', id: 'u1' } });
+    authMock.mockResolvedValueOnce({ user: { email: 'admin@x', id: 'u1', mfaAt: Math.floor(Date.now() / 1000) } });
     isPlatformAdminMock.mockResolvedValueOnce(true);
     const res = await authenticateAdmin(makeReq() as never);
     expect(res.ok).toBe(true);
@@ -177,7 +177,7 @@ describe('authenticateAdmin — garde-fou anti-ré-impersonation', () => {
     // isImpersonatedSession lit aussi `session.impersonated` (pas seulement
     // `session.user.impersonated`) — on couvre les deux portées du claim.
     authMock.mockResolvedValueOnce({
-      user: { email: 'admin@x', id: 'u1' },
+      user: { email: 'admin@x', id: 'u1', mfaAt: Math.floor(Date.now() / 1000) },
       impersonated: true,
     });
     isPlatformAdminMock.mockResolvedValueOnce(true);
@@ -189,7 +189,7 @@ describe('authenticateAdmin — garde-fou anti-ré-impersonation', () => {
   it('200 pour une session admin NON impersonée (non-régression du chemin nominal)', async () => {
     // Garde-fou : le check anti-impersonation ne doit pas bloquer un admin
     // légitime. `impersonated` absent → accès autorisé.
-    authMock.mockResolvedValueOnce({ user: { email: 'admin@x', id: 'u1' } });
+    authMock.mockResolvedValueOnce({ user: { email: 'admin@x', id: 'u1', mfaAt: Math.floor(Date.now() / 1000) } });
     isPlatformAdminMock.mockResolvedValueOnce(true);
     const res = await authenticateAdmin(makeReq() as never);
     expect(res.ok).toBe(true);

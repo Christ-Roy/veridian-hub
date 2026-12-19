@@ -20,7 +20,7 @@ const BASE = 'https://app.veridian.site';
 const SESSION = '__Secure-authjs.session-token';
 const RETOUR = '__Secure-veridian-retour';
 const maintenant = () => Math.floor(Date.now() / 1000);
-const moi = (o = {}) => ({ user: { id: 'u-admin', email: 'a@v', authAt: maintenant(), ...o } });
+const moi = (o = {}) => ({ user: { id: 'u-admin', email: 'a@v', authAt: maintenant(), mfaAt: maintenant(), ...o } });
 const requete = (chemin: string, corps: unknown, o: { origin?: string | null; cookie?: string } = {}) =>
   new NextRequest(`${BASE}${chemin}`, { method: 'POST', body: corps === undefined ? undefined : JSON.stringify(corps), headers: { ...(o.origin === null ? {} : { origin: o.origin ?? BASE }), cookie: o.cookie ?? `${SESSION}=la-mienne; veridian_org=mon-org`, 'x-forwarded-for': `10.0.0.${Math.floor(Math.random() * 250)}` } });
 const e = (corps: object = {}, o = {}) => entrer(requete('/api/admin/emprunt', { hubUserId: CLIENT, app: 'crm', ...corps }, o));

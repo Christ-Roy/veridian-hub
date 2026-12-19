@@ -29,7 +29,7 @@ vi.mock('@/lib/auth/recent-auth', () => ({
 // ============================================================================
 
 vi.mock('@/auth', () => ({
-  auth: vi.fn(async () => ({ user: { id: 'u1', email: 'brunon5robert@gmail.com' } })),
+  auth: vi.fn(async () => ({ user: { id: 'u1', email: 'brunon5robert@gmail.com', mfaAt: Math.floor(Date.now() / 1000) } })),
 }));
 
 vi.mock('@/lib/admin/check-admin', () => ({

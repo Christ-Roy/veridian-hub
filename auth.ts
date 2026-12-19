@@ -276,6 +276,9 @@ export const { auth, handlers, signIn, signOut, unstable_update } = NextAuth({
       if (typeof token?.authAt === 'number' && session.user) {
         session.user.authAt = token.authAt;
       }
+      if (typeof token?.mfaAt === 'number' && session.user) {
+        session.user.mfaAt = token.mfaAt;
+      }
       if (token?.federe === true && session.user) {
         session.user.federe = true;
         session.user.federeOrg = typeof token.federeOrg === 'string' ? token.federeOrg : undefined;

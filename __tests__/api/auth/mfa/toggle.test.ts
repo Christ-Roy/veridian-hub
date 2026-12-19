@@ -8,6 +8,7 @@ const { findFirst, update } = vi.hoisted(() => ({
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: 'u1' } })) }));
 vi.mock('@/lib/auth/recent-auth', () => ({
   denyUnlessRecentAuth: async () => null,
+  denyIfImpersonated: async () => null,
   PREUVE_COMPTE_S: 86400,
 }));
 vi.mock('@/lib/prisma', () => ({

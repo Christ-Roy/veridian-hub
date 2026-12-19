@@ -80,6 +80,7 @@ export async function POST(request: Request) {
       name: user.name ?? null,
       picture: user.image ?? null,
       authAt: nowS,
+      mfaAt: nowS,
     },
   });
 
