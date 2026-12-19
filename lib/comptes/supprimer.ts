@@ -13,6 +13,7 @@ import { oublierCompte } from '@/lib/tenants/membres';
 import { deprovisionnerCompte } from '@/lib/apps/deprovision';
 import { couperTousLesFournisseurs } from '@/lib/fournisseurs/couper';
 import { pushUserToApps } from '@/lib/identity/push-user';
+import { MAIL_PROVIDER } from '@/lib/mail/gmail-oauth';
 import { revoquerGmail } from '@/lib/mail/revoquer-gmail';
 import { deconnecterOidc } from '@/lib/oidc/deconnexion';
 import { writeAuditLog } from '@/lib/admin/audit-log';
@@ -107,7 +108,7 @@ export async function supprimerCompte(i: {
 
   // Gmail du Mail Gateway : révoqué chez Google avant que la suppression du compte efface la ligne.
   const gmail = await Promise.resolve()
-    .then(() => prisma.account.findMany({ where: { userId: user.id, provider: 'google', refresh_token: { not: null } }, select: { provider: true, providerAccountId: true, refresh_token: true } }))
+    .then(() => prisma.account.findMany({ where: { userId: user.id, provider: { in: [MAIL_PROVIDER, 'google'] }, refresh_token: { not: null } }, select: { provider: true, providerAccountId: true, refresh_token: true } }))
     .catch(() => []);
   for (const g of gmail) actions.push(`Gmail : révocation ${(await revoquerGmail(g)) ? 'faite' : 'non confirmée'}`);
 

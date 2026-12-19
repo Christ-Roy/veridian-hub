@@ -3,7 +3,7 @@
 > Généré par `python3 scripts/ci/api-reference.py --ecrire` depuis le code (routes, registres des deux CLI, outils de la porte MCP,
 > `cli/exemptions.tsv`). Ne pas éditer à la main : le push est refusé si ce fichier diffère de ce que l'on régénère.
 
-**231 routes** : 99 par une commande, 79 écran, 53 machine, **0 à couvrir** (dette du 15/12/2026, ne fait que baisser).
+**235 routes** : 99 par une commande, 79 écran, 57 machine, **0 à couvrir** (dette du 15/12/2026, ne fait que baisser).
 
 ## Deux CLI
 
@@ -292,6 +292,10 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | GET | `/api/invitations/[token]/verify` | `app/api/invitations/[token]/verify/route.ts` | écran : page d'invitation ouverte par la personne invitée |
 | POST | `/api/invitations/create` | `app/api/invitations/create/route.ts` | machine : invitation demandée par une app signée |
 | POST | `/api/invitations/revoke/[id]` | `app/api/invitations/revoke/[id]/route.ts` | `veridian hub invitation_revoquer` |
+| GET | `/api/mail/gmail/compte` | `app/api/mail/gmail/compte/route.ts` | machine : compte Gmail relié, lu par Notifuse (compte de service plateforme mail:envoi) au retour du consentement |
+| GET | `/api/mail/gmail/comptes` | `app/api/mail/gmail/comptes/route.ts` | machine : boîtes Gmail reliées et limite du plan, lues par Notifuse (compte de service plateforme mail:envoi) |
+| POST | `/api/mail/gmail/deconnecter` | `app/api/mail/gmail/deconnecter/route.ts` | machine : déconnexion d une boîte Gmail demandée par Notifuse (compte de service plateforme mail:envoi), révoquée chez Google |
+| POST | `/api/mail/gmail/envoyer` | `app/api/mail/gmail/envoyer/route.ts` | machine : envoi du MIME de Notifuse par le Gmail relié (compte de service plateforme mail:envoi), jamais un geste humain |
 | POST | `/api/mail/send-as-user` | `app/api/mail/send-as-user/route.ts` | machine : envoi au nom d'une personne, par une app signée |
 | DELETE | `/api/mcp` | `app/api/mcp/route.ts` | machine : protocole MCP (fin de session) des harnais d'IA ; veridian passe par POST /api/mcp |
 | GET | `/api/mcp` | `app/api/mcp/route.ts` | machine : protocole MCP (flux) des harnais d'IA ; veridian passe par POST /api/mcp |

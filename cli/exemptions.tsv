@@ -135,3 +135,7 @@ GET	/connexion/[slug]	ecran	porte de connexion d'une organisation (/connexion/<a
 POST	/api/organisations/membres	ecran	invitation depuis l'écran Membres (propriétaire ou admin) ; même passage que `hub org importer`
 PATCH	/api/organisations/nom	ecran	renommage de l'espace depuis Paramètres (propriétaire) ; pas de commande CLI pour le nom d'espace
 POST	/api/account/supprimer	ecran	supprimer son compte : geste irréversible de la personne, adresse retapée et preuve récente, jamais par un CLI ni une IA
+GET	/api/mail/gmail/compte	machine	compte Gmail relié, lu par Notifuse (compte de service plateforme mail:envoi) au retour du consentement
+POST	/api/mail/gmail/envoyer	machine	envoi du MIME de Notifuse par le Gmail relié (compte de service plateforme mail:envoi), jamais un geste humain
+GET	/api/mail/gmail/comptes	machine	boîtes Gmail reliées et limite du plan, lues par Notifuse (compte de service plateforme mail:envoi)
+POST	/api/mail/gmail/deconnecter	machine	déconnexion d une boîte Gmail demandée par Notifuse (compte de service plateforme mail:envoi), révoquée chez Google

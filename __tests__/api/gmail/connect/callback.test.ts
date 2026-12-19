@@ -23,14 +23,22 @@ const sessionUser = {
 const getCurrentUserMock = vi.fn();
 vi.mock('@/lib/auth/get-user', () => ({
   getCurrentUser: () => getCurrentUserMock(),
+  userUuid: (u: { supabaseUserId?: string }) => u.supabaseUserId ?? '',
 }));
 
 const upsertMock = vi.fn();
+const findUniqueMock = vi.fn(async (): Promise<unknown> => null);
 vi.mock('@/lib/prisma', () => ({
   prisma: {
-    account: { upsert: (...args: unknown[]) => upsertMock(...(args as [unknown])) },
+    account: {
+      upsert: (...args: unknown[]) => upsertMock(...(args as [unknown])),
+      findUnique: (...args: unknown[]) => findUniqueMock(...(args as [])),
+    },
   },
 }));
+vi.mock('@/lib/tenants/espace-du-compte', () => ({ espaceDuCompte: async () => ({ tenantId: 'tenant-alice', nom: 'Atelier', role: 'owner' }) }));
+const limiteMock = vi.fn(async () => false);
+vi.mock('@/lib/mail/profils', () => ({ limiteAtteinte: (...a: unknown[]) => limiteMock(...(a as [])) }));
 
 const exchangeMailCodeMock = vi.fn();
 vi.mock('@/lib/mail/gmail-oauth', async () => {
@@ -53,6 +61,10 @@ beforeEach(() => {
   process.env.GOOGLE_MAIL_CLIENT_SECRET = 'secret';
   getCurrentUserMock.mockReset();
   upsertMock.mockReset();
+  findUniqueMock.mockReset();
+  findUniqueMock.mockResolvedValue(null);
+  limiteMock.mockReset();
+  limiteMock.mockResolvedValue(false);
   exchangeMailCodeMock.mockReset();
 });
 
@@ -110,24 +122,43 @@ describe('GET /api/gmail/connect/callback', () => {
     expect(res.headers.get('location')).toContain('status=invalid_state');
   });
 
-  it('redirects status=email_mismatch when google email != hub email', async () => {
+  // VER-296 (19/12, Robert) : une boîte Gmail d'une autre adresse (boîte principale derrière un alias, boîte d'équipe) se relie ;
+  // son adresse est gardée, et elle est rangée sous `gmail-envoi`, jamais `google` : elle n'ouvre aucune session.
+  it('relie une boîte Gmail d\'une autre adresse, garde son adresse et son organisation, sans en faire une porte de connexion', async () => {
     getCurrentUserMock.mockResolvedValue(sessionUser);
     exchangeMailCodeMock.mockResolvedValueOnce({
-      access_token: 'a',
-      refresh_token: 'r',
-      expires_at: Date.now() + 3600_000,
-      id_token: 't',
-      email: 'someone-else@example.com',
-      sub: '999',
-      granted_scope: 'openid email gmail.send',
+      access_token: 'a', refresh_token: 'r', expires_at: Date.now() + 3600_000, id_token: 't',
+      email: 'Prospection@Equipe.fr', sub: '999', granted_scope: 'openid email gmail.send',
     });
-    const res = await callRoute(
-      makeReq(
-        { code: 'auth_code', state: 's' },
-        { 'mail-oauth-state': 's' },
-      ),
-    );
-    expect(res.headers.get('location')).toContain('status=email_mismatch');
+    const res = await callRoute(makeReq({ code: 'auth_code', state: 's' }, { 'mail-oauth-state': 's' }));
+    expect(res.headers.get('location')).toContain('status=connected');
+    const args = upsertMock.mock.calls[0][0];
+    expect(args.where.provider_providerAccountId.provider).toBe('gmail-envoi');
+    expect(args.create.provider).toBe('gmail-envoi');
+    expect(args.create).toMatchObject({ userId: sessionUser.id, mailAddress: 'prospection@equipe.fr', mailTenantId: 'tenant-alice' });
+  });
+
+  it('VER-297 : la 6e boîte d\'une organisation freemium est refusée au consentement, rien n\'est gardé', async () => {
+    getCurrentUserMock.mockResolvedValue(sessionUser);
+    limiteMock.mockResolvedValueOnce(true);
+    exchangeMailCodeMock.mockResolvedValueOnce({
+      access_token: 'a', refresh_token: 'r', expires_at: Date.now() + 3600_000, id_token: 't',
+      email: 'sixieme@equipe.fr', sub: '666', granted_scope: 'openid email gmail.send',
+    });
+    const res = await callRoute(makeReq({ code: 'auth_code', state: 's' }, { 'mail-oauth-state': 's' }));
+    expect(res.headers.get('location')).toContain('status=limit_reached');
+    expect(upsertMock).not.toHaveBeenCalled();
+  });
+
+  it('une boîte déjà reliée par une autre personne ne change pas de main', async () => {
+    getCurrentUserMock.mockResolvedValue(sessionUser);
+    findUniqueMock.mockResolvedValueOnce({ userId: 'cuid_autre' });
+    exchangeMailCodeMock.mockResolvedValueOnce({
+      access_token: 'a', refresh_token: 'r', expires_at: Date.now() + 3600_000, id_token: 't',
+      email: 'prospection@equipe.fr', sub: '999', granted_scope: 'openid email gmail.send',
+    });
+    const res = await callRoute(makeReq({ code: 'auth_code', state: 's' }, { 'mail-oauth-state': 's' }));
+    expect(res.headers.get('location')).toContain('status=deja_relie');
     expect(upsertMock).not.toHaveBeenCalled();
   });
 
@@ -153,14 +184,14 @@ describe('GET /api/gmail/connect/callback', () => {
     expect(res.headers.get('location')).toContain('status=connected');
     expect(upsertMock).toHaveBeenCalledOnce();
     const args = upsertMock.mock.calls[0][0];
-    expect(args.where.provider_providerAccountId.provider).toBe('google');
+    expect(args.where.provider_providerAccountId.provider).toBe('gmail-envoi');
     expect(args.where.provider_providerAccountId.providerAccountId).toBe('google_sub_alice');
     expect(args.update.mailSendScope).toContain('gmail.send');
     expect(args.update.mailSendNeedsReauth).toBe(false);
     // VER-290 : scellé, lié à sa ligne, jamais en clair dans l'écriture ; l'id_token n'est pas gardé.
     expect(args.create.refresh_token).toMatch(/^j1\./);
-    expect(ouvrirJeton({ provider: 'google', providerAccountId: 'google_sub_alice' }, 'refresh_token', args.create.refresh_token)).toBe('refresh-fresh');
-    expect(() => ouvrirJeton({ provider: 'google', providerAccountId: 'autre' }, 'refresh_token', args.create.refresh_token)).toThrow();
+    expect(ouvrirJeton({ provider: 'gmail-envoi', providerAccountId: 'google_sub_alice' }, 'refresh_token', args.create.refresh_token)).toBe('refresh-fresh');
+    expect(() => ouvrirJeton({ provider: 'gmail-envoi', providerAccountId: 'autre' }, 'refresh_token', args.create.refresh_token)).toThrow();
     expect(JSON.stringify(args)).not.toMatch(/refresh-fresh|access-fresh|id-token/);
   });
 

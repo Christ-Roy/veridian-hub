@@ -19,7 +19,7 @@ import { Mail, AlertTriangle, CheckCircle2 } from 'lucide-react';
 
 import { getCurrentUser } from '@/lib/auth/get-user';
 import { prisma } from '@/lib/prisma';
-import { scopeIncludesGmailSend } from '@/lib/mail/gmail-oauth';
+import { MAIL_PROVIDER, scopeIncludesGmailSend } from '@/lib/mail/gmail-oauth';
 import { validateReturnUrl } from '@/lib/mail/oauth-cookies';
 import {
   Card,
@@ -31,6 +31,8 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { DashboardPageHeader } from '@/components/dashboard/PageHeader';
 import { MailSenderActions } from './MailSenderActions';
+
+import { plafondGmail } from '@/lib/mail/send-gmail';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,9 +55,10 @@ export default async function MailSettingsPage({
   const returnUrl = validateReturnUrl(params.return);
 
   const accounts = await prisma.account.findMany({
-    where: { userId: user.id, provider: 'google' },
+    where: { userId: user.id, provider: { in: [MAIL_PROVIDER, 'google'] } },
     select: {
       id: true,
+      mailAddress: true,
       providerAccountId: true,
       mailSendScope: true,
       mailSendNeedsReauth: true,
@@ -84,6 +87,9 @@ export default async function MailSettingsPage({
   const status = params.status;
   const needsReauth = Boolean(linkedAccount?.mailSendNeedsReauth);
   const isConnected = Boolean(linkedAccount) && !needsReauth;
+  // VER-296 : la boîte reliée n'est pas forcément l'adresse du compte (alias, boîte d'équipe) ; on l'affiche avant toute campagne.
+  const adresseReliee = linkedAccount?.mailAddress ?? user.email ?? '';
+  const plafond = plafondGmail(adresseReliee);
 
   return (
     <div className="flex flex-col gap-8 p-4 md:p-8 max-w-4xl mx-auto w-full">
@@ -130,13 +136,12 @@ export default async function MailSettingsPage({
           L&apos;échange OAuth a échoué. Veuillez réessayer dans quelques instants.
         </div>
       )}
-      {status === 'email_mismatch' && (
+      {status === 'deja_relie' && (
         <div
           className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive"
           role="status"
         >
-          Le compte Google connecté ({user.email}) ne correspond pas à votre adresse Veridian.
-          Connectez-vous avec le bon compte Google.
+          Cette boîte Gmail est déjà reliée par une autre personne. Elle doit d&apos;abord la déconnecter de son compte Veridian.
         </div>
       )}
 
@@ -179,8 +184,13 @@ export default async function MailSettingsPage({
 
           {isConnected ? (
             <div className="text-sm text-muted-foreground">
-              Votre compte Google est connecté avec le scope <code>gmail.send</code>.
-              Les apps Veridian peuvent envoyer des mails en votre nom via le broker Hub.
+              <p className="text-base text-foreground">
+                Gmail relié : <strong data-testid="gmail-relie">{adresseReliee}</strong>
+              </p>
+              <p className="mt-1">
+                Vos campagnes et vos messages partent de cette adresse (autorisation <code>gmail.send</code> seulement : votre boîte
+                n&apos;est jamais lue). Gmail plafonne à {plafond} envois par jour pour cette boîte.
+              </p>
             </div>
           ) : !needsReauth ? (
             <div className="text-sm text-muted-foreground">

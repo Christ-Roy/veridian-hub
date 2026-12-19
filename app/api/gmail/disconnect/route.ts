@@ -19,6 +19,7 @@
 import { NextResponse } from 'next/server';
 
 import { getCurrentUser } from '@/lib/auth/get-user';
+import { MAIL_PROVIDER } from '@/lib/mail/gmail-oauth';
 import { revoquerGmail } from '@/lib/mail/revoquer-gmail';
 import { prisma } from '@/lib/prisma';
 
@@ -34,7 +35,7 @@ export async function POST() {
   const account = await prisma.account.findFirst({
     where: {
       userId: user.id,
-      provider: 'google',
+      provider: { in: [MAIL_PROVIDER, 'google'] },
       mailSendScope: { not: null },
     },
     select: { id: true, provider: true, providerAccountId: true, refresh_token: true },

@@ -62,7 +62,7 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
 - **Fournisseurs** (`docs/INTEGRATIONS.md`) : Microsoft, Google, Infomaniak ; refresh token au Hub. Banc : `/dashboard/admin/integrations`.
 - **CSP** (VER-265) : nonce (`lib/security/csp.ts`), bloquante (`CSP_MODE=appliquer`, retour `rapport`) ; rapports `[csp_violation]` ;
   garde : cas 52 ; zod sans eval (`lib/zod-sans-eval.ts`).
-- **Jetons OAuth au repos** (VER-290) : trousseau `JETONS_CLES`, `hub jetons etat|tourner`, rotation `scripts/jetons-rotation.sh`.
+- **Jetons au repos** (VER-290) : `JETONS_CLES`, `hub jetons etat|tourner`, `scripts/jetons-rotation.sh`.
 - **Garde rapide** : `__tests__/contrat/` (révocation sans `iat`, `authAt`, rebond, origines) ; tout nouvel
   `encode(` de JWT de session s'y ajoute. Détail : `docs/PARCOURS-IDENTITE.md`.
 - **Sonde de prod** : « Sonde identité » de `hub-ci.yml` ; reconcile alerte au-dessus de `RESIDUE_SEUIL` (0).
@@ -83,11 +83,11 @@ régénère `docs/API.md`). Organisation as code : `hub appliquer` (`docs/ORGANI
   reconstruit : `nomad-v run hub` ne répare rien et `hub-selfheal` non plus. Runbook :
   `~/.claude/skills/nomad/reference/cluster-ops.md`, section « Piège CNI orphelin » (`nomad-v raw job restart -reschedule -yes hub`,
   puis purge des DNAT orphelins).
-- **Couper un compte en urgence** : `hub app-access <email> --app twenty|analytics|cms --enabled false`, `hub unlink <email> --app <app>`
+- **Cookie volé** : le client « se déconnecte partout » et change son mot de passe. **Couper un compte en urgence** : `hub app-access <email> --app twenty|analytics|cms --enabled false`, `hub unlink <email> --app <app>`
   ou `hub delete-tenant <email> --confirm` (irréversible, propage aux apps). Membre : `hub membre retirer` ; organisation :
   `hub suspension poser` (0 coupé et relu, 1 une app n'a pas suivi ; §5.19.3). Sessions : le client les coupe.
-- **Un client veut supprimer son compte** : Paramètres, Zone de danger ; même chemin que `hub delete-tenant` (`lib/comptes/supprimer.ts`), cas 83.
-- **Cookie volé suspecté** : le client « se déconnecte partout » et change son mot de passe.
+- **Supprimer son compte** : Paramètres, Zone de danger (`lib/comptes/supprimer.ts`), cas 83.
+- **Un compte pour Robert** : chercher d'abord ses comptes et alias (`hub tenant`, adresses @veridian.site) : il en a un (19/12).
 - **Clé de `nomad/jobs/hub`** : `nomad-v acl mint var-hub`, puis `nomad-v var hub fusionner nomad/jobs/hub` (JSON en entrée, `null` retire).
   Gabarits en `noop` (11/12 : une écriture redémarrait les deux copies ensemble) : elle agit au déploiement ou par `scripts/redemarrer-roulant.sh`.
 - **Une app prend 401 ou 503 sur une route signée** : `[signe][refus]` dans les journaux (app, vérificateur, raison) ; au 10e en 15 min,

@@ -20,6 +20,12 @@ try {
   const ctx = await navigateur.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
   const p = await ctx.newPage();
   // Le staging peut dormir : premier appel long. Inscription (409 = déjà inscrit par un essai précédent), puis vraie connexion.
+  // Un staging qui se réveille répond 307 en boucle : on attend que /api/health rende 200 (3 min au plus).
+  for (let i = 0; i < 36; i++) {
+    const s = await ctx.request.get(`${HUB}/api/health`, { maxRedirects: 0, timeout: 10_000 }).then((r) => r.status()).catch(() => 0);
+    if (s === 200) break;
+    await new Promise((ok) => setTimeout(ok, 5000));
+  }
   await p.goto(`${HUB}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   const ins = await ctx.request.post(`${HUB}/api/auth/signup`, { data: { email: COMPTE, password: SESAME } });
   if (ins.status() >= 300 && ins.status() !== 409) { console.log(`@@ECHEC inscription refusée : HTTP ${ins.status()}`); process.exit(2); }
@@ -46,7 +52,10 @@ try {
   const u = new URL(p.url());
   const brut = decodeURIComponent(u.searchParams.get('continue') ?? '') + '&' + u.search;
   const client = brut.match(/client_id=(\d+)-/)?.[1] ?? '';
-  const scopes = (brut.match(/scope=([^&]+)/)?.[1] ?? '').replace(/\+/g, ' ').split(/\s+/).filter(Boolean);
+  // Le scope arrive parfois encodé deux fois (dans `continue`) : on décode jusqu'à stabilité.
+  let s = (brut.match(/scope=([^&]+)/)?.[1] ?? '').replace(/\+/g, ' ');
+  for (let i = 0; i < 3 && /%[0-9A-F]{2}/i.test(s); i++) s = decodeURIComponent(s);
+  const scopes = s.split(/\s+/).filter(Boolean);
   console.log(`@@INFO projet du client : ${client || '(illisible)'} ; scopes : ${scopes.join(' ') || '(illisibles)'}`);
   if (client !== ATTENDU) { console.log(`@@ECHEC client d'un autre projet (attendu ${ATTENDU})`); code = 1; }
   const deTrop = scopes.filter((s) => !SCOPES.includes(s));

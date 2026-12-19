@@ -26,29 +26,36 @@ quatre scopes (`lib/mail/gmail-oauth.ts`, `GMAIL_SEND_SCOPES`).
 
 ## Justification du scope (à coller, en anglais)
 
-> Veridian (https://veridian.site) is a sales and customer-relationship platform for small businesses: a CRM, email follow-ups, quotes
-> and replies to their own customers, used at https://app.veridian.site. We request `gmail.send` so that the messages a user writes or
-> approves inside Veridian (a follow-up, a quote, a reply to one of their contacts) are sent from the user's own Gmail address and appear
-> in their Sent folder, instead of coming from an unknown address their customers do not recognize. Veridian only calls
-> `users.messages.send` when the user sends a message from Veridian. It never reads, modifies or deletes anything in the mailbox.
-> `gmail.send` is the narrowest Gmail scope that allows sending: `gmail.compose` and `gmail.modify` would also grant access to drafts or
-> to the mailbox, which we do not need. We keep only a send log (recipient, subject, date, Gmail message id) for the user's history and
-> for security, never the message body. OAuth tokens are encrypted at rest (AES-256-GCM, key stored outside the database), never logged,
-> and are revoked at Google when the user disconnects Gmail or deletes their account. Google user data is never sold, never used for
-> advertising, analytics audiences or AI model training, and Veridian complies with the Google API Services User Data Policy, including
-> the Limited Use requirements (https://veridian.site/confidentialite#limited-use).
+> Veridian (https://veridian.site) is a sales and email-marketing platform for small businesses, used at https://app.veridian.site.
+> Its email tool, Veridian Mail, lets a user write campaigns and follow-up sequences to their own contacts. With a "Connect Gmail"
+> button, the user creates a sending profile so that these messages are sent from their own Gmail address and appear in their Sent
+> folder, instead of coming from an unknown address their contacts do not recognize. We request `gmail.send` only to call
+> `users.messages.send` for messages the user has written and launched in Veridian: nothing is sent without the user's action. It is
+> the narrowest Gmail scope that allows sending: `gmail.compose` and `gmail.modify` would also grant access to drafts or to the
+> mailbox, which we do not use; the mailbox is never read. Each message has exactly one recipient, the sender is always the connected
+> account, and sending stays under Gmail's daily limits (we stop at 450 messages per 24 hours for a consumer account and 1,800 for
+> Google Workspace), so a large campaign is spread over several days. We keep only a send log (recipient, subject, date, Gmail message
+> id), never the message body. OAuth tokens are encrypted at rest (AES-256-GCM, key outside the database), never logged, never sent to
+> the browser or to another service, and are revoked at Google when the user disconnects Gmail or deletes their account. Google user
+> data is never sold, never used for advertising, analytics audiences or AI model training, and Veridian complies with the Google API
+> Services User Data Policy, including the Limited Use requirements (https://veridian.site/confidentialite#limited-use).
 
 ## Vidéo de démonstration (scénario, une seule prise, navigateur en anglais)
 
-1. https://veridian.site : section « La plateforme Veridian » et lien vers la politique (le nom et le logo de l'écran de consentement).
-2. Connexion à https://app.veridian.site, puis **Settings, Mail** (`/dashboard/settings/mail`), bouton « Connecter Gmail ».
-3. Écran de consentement Google, **en anglais** : la barre d'adresse montre `client_id=…` (le client du projet déposé) ; on montre la
-   liste des autorisations (seulement l'identité et « Send email on your behalf »), puis **Allow**.
-4. Retour au Hub : « Gmail connecté ». Bouton « Tester l'envoi » vers r.brunon@veridian.site.
-5. La boîte de r.brunon@veridian.site : le mail reçu, expéditeur = l'adresse Gmail reliée ; le dossier « Envoyés » de cette adresse.
-6. Révocation : bouton « Déconnecter », puis https://myaccount.google.com/permissions où Veridian n'apparaît plus.
+Elle ne se tourne qu'une fois le bouton « Connecter Gmail » de Notifuse servi : elle doit montrer l'usage réel.
+
+1. https://veridian.site : section « La plateforme Veridian », lien vers la politique.
+2. Connexion à Veridian Mail (`notifuse.app.veridian.site`), **Profils d'envoi**, bouton « Connecter Gmail ».
+3. Fenêtre de consentement Google, **en anglais** : la barre d'adresse montre `client_id=493229977035-…` ; on montre la liste des
+   autorisations (l'identité et « Send email on your behalf »), puis **Allow**. La fenêtre se ferme, le profil « Gmail » apparaît.
+4. Une campagne vers un contact de test (r.brunon@veridian.site) écrite et lancée dans Veridian Mail avec ce profil.
+5. La boîte de r.brunon@veridian.site : le message reçu, expéditeur = l'adresse Gmail reliée ; le dossier « Envoyés » de cette adresse.
+6. Révocation : déconnexion du profil, puis https://myaccount.google.com/permissions où Veridian n'apparaît plus.
 
 Hébergement : YouTube non répertoriée (ou Drive partagé « toute personne disposant du lien »).
+
+Recette déjà faite (19/12, staging) : `scripts/recette-consentement-gmail.mjs` mène du Hub à l'écran Google ; projet lu dans l'URL
+493229977035, scopes exactement `openid email profile gmail.send`.
 
 ## Ce qui attend une personne
 
@@ -56,5 +63,5 @@ Hébergement : YouTube non répertoriée (ou Drive partagé « toute personne di
   secret dans le coffre.
 - **Robert** : la vidéo demande une vraie connexion Google et le clic « Allow » sur son compte ; aucun agent ne saisit son mot de passe ni
   ne consent à sa place. Un compte Hub doit exister à l'adresse Google reliée (le Hub refuse un Gmail d'une autre adresse) : aujourd'hui
-  il n'y en a pas pour r.brunon@veridian.site.
+  il existe pour r.brunon@veridian.site depuis le 19/12 (`provisionne_max`, invitation envoyée dans sa boîte).
 - **Relecteur Google** : son adresse reçoit l'accès (compte de test sans double authentification, ou invitation) avant le dépôt.

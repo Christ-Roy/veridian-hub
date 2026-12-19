@@ -27,10 +27,12 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 
-import { getCurrentUser } from '@/lib/auth/get-user';
+import { getCurrentUser, userUuid } from '@/lib/auth/get-user';
 import { prisma } from '@/lib/prisma';
 import { scellerJeton } from '@/lib/auth/jetons-comptes';
-import { exchangeMailCode } from '@/lib/mail/gmail-oauth';
+import { exchangeMailCode, MAIL_PROVIDER } from '@/lib/mail/gmail-oauth';
+import { espaceDuCompte } from '@/lib/tenants/espace-du-compte';
+import { limiteAtteinte } from '@/lib/mail/profils';
 import {
   STATE_COOKIE,
   RETURN_COOKIE,
@@ -44,7 +46,7 @@ export const dynamic = 'force-dynamic';
 
 function buildReturnRedirect(
   baseUrl: URL,
-  status: 'connected' | 'denied' | 'invalid_state' | 'oauth_failed' | 'email_mismatch',
+  status: 'connected' | 'denied' | 'invalid_state' | 'oauth_failed' | 'deja_relie' | 'limit_reached',
   returnPath: string | undefined,
 ): URL {
   // Le cookie RETURN_COOKIE a déjà été validé à la pose (connect/route.ts),
@@ -133,21 +135,24 @@ export async function GET(request: NextRequest) {
     return res;
   }
 
-  // Sécurité : l'email Google connecté DOIT matcher l'email Hub. Sinon on
-  // refuse silencieusement plutôt que de lier un Account orphelin.
-  if (tokens.email.toLowerCase() !== user.email.toLowerCase()) {
-    console.warn(
-      JSON.stringify({
-        tag: '[mail-oauth]',
-        msg: 'email_mismatch',
-        hub_email: user.email,
-        google_email: tokens.email,
-        user_id: user.id,
-      }),
-    );
-    const res = NextResponse.redirect(
-      buildReturnRedirect(baseUrl, 'email_mismatch', returnPath),
-    );
+  // VER-296 (19/12, Robert) : la boîte reliée n'est plus forcément l'adresse du compte (boîte principale derrière un alias, boîte de
+  // prospection d'une équipe). Le consentement Google prouve qu'on la possède (adresse vérifiée par Google, gmail-oauth.ts) ; on garde
+  // son adresse et l'organisation qui la relie. Une boîte déjà reliée par une AUTRE personne ne change pas de main.
+  const existant = await prisma.account.findUnique({
+    where: { provider_providerAccountId: { provider: MAIL_PROVIDER, providerAccountId: tokens.sub } },
+    select: { userId: true },
+  });
+  if (existant && existant.userId !== user.id) {
+    console.warn(JSON.stringify({ tag: '[mail-oauth]', msg: 'deja_relie_ailleurs', user_id: user.id }));
+    const res = NextResponse.redirect(buildReturnRedirect(baseUrl, 'deja_relie', returnPath));
+    res.cookies.delete(STATE_COOKIE);
+    res.cookies.delete(RETURN_COOKIE);
+    return res;
+  }
+  const organisation = await espaceDuCompte(prisma, userUuid(user)).catch(() => null);
+  // VER-297 : une boîte NOUVELLE ne se relie que sous la limite du plan de l'organisation (freemium 5, provisionne_max illimité).
+  if (!existant && (await limiteAtteinte(organisation?.tenantId))) {
+    const res = NextResponse.redirect(buildReturnRedirect(baseUrl, 'limit_reached', returnPath));
     res.cookies.delete(STATE_COOKIE);
     res.cookies.delete(RETURN_COOKIE);
     return res;
@@ -158,14 +163,14 @@ export async function GET(request: NextRequest) {
   // expires_at en SECONDS (norme adapter Prisma Auth.js).
   const expiresAtSec = Math.floor(tokens.expires_at / 1000);
   // VER-290 : jetons scellés au repos, liés à leur ligne ; l'id_token n'est pas gardé (aucun usage).
-  const ligne = { provider: 'google', providerAccountId: tokens.sub };
+  const ligne = { provider: MAIL_PROVIDER, providerAccountId: tokens.sub };
   const refreshScelle = tokens.refresh_token ? scellerJeton(ligne, 'refresh_token', tokens.refresh_token) : null;
   const accesScelle = tokens.access_token ? scellerJeton(ligne, 'access_token', tokens.access_token) : null;
 
   await prisma.account.upsert({
     where: {
       provider_providerAccountId: {
-        provider: 'google',
+        provider: MAIL_PROVIDER,
         providerAccountId: tokens.sub,
       },
     },
@@ -181,11 +186,15 @@ export async function GET(request: NextRequest) {
       // élargis pour Mail Sender. On garde les 2 distincts.
       mailSendScope: tokens.granted_scope,
       mailSendNeedsReauth: false,
+      mailAddress: tokens.email.toLowerCase(),
+      mailTenantId: organisation?.tenantId ?? null,
     },
     create: {
       userId: user.id,
       type: 'oauth',
-      provider: 'google',
+      provider: MAIL_PROVIDER,
+      mailAddress: tokens.email.toLowerCase(),
+      mailTenantId: organisation?.tenantId ?? null,
       providerAccountId: tokens.sub,
       refresh_token: refreshScelle,
       access_token: accesScelle,
