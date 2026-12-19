@@ -30,7 +30,7 @@ type FournisseurVu = {
 
 type Resultat = { ok: boolean; resume: string; erreur?: string; appels: AppelVu['appels'] };
 
-const USAGES: Record<string, string> = { mail: 'Mail', agenda: 'Agenda', contacts: 'Contacts', fichiers: 'Fichiers', searchconsole: 'Search Console', profil: 'Profil' };
+const USAGES: Record<string, string> = { mail: 'Mail', agenda: 'Agenda', contacts: 'Contacts', fichiers: 'Fichiers', profil: 'Profil' };
 const ERREURS: Record<string, string> = {
   absent: 'Pas connecté pour cet espace.',
   a_rebrancher: 'Le fournisseur a refusé le renouvellement : reconnectez.',

@@ -30,7 +30,7 @@ const b64 = (s: string) => Buffer.from(s).toString('base64url');
 const idToken = (o: object) => `${b64('{"alg":"none"}')}.${b64(JSON.stringify(o))}.signature`;
 const GMAIL_LU = 'https://www.googleapis.com/auth/gmail.readonly';
 const GMAIL_ENVOI = 'https://www.googleapis.com/auth/gmail.send';
-const AGENDA = 'https://www.googleapis.com/auth/calendar.readonly';
+const AGENDA = 'https://www.googleapis.com/auth/calendar.events.readonly';
 
 function fauxDb(opts: { tenantDeleted?: boolean; appActivee?: boolean } = {}) {
   const lignes: any[] = [];
