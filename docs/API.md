@@ -3,7 +3,7 @@
 > Généré par `python3 scripts/ci/api-reference.py --ecrire` depuis le code (routes, registres des deux CLI, outils de la porte MCP,
 > `cli/exemptions.tsv`). Ne pas éditer à la main : le push est refusé si ce fichier diffère de ce que l'on régénère.
 
-**228 routes** : 97 par une commande, 78 écran, 53 machine, **0 à couvrir** (dette du 15/12/2026, ne fait que baisser).
+**230 routes** : 99 par une commande, 78 écran, 53 machine, **0 à couvrir** (dette du 15/12/2026, ne fait que baisser).
 
 ## Deux CLI
 
@@ -41,6 +41,7 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | `hub impersonate` | liens autologin cross-app (JSON brut, scripting) | `POST /api/admin/impersonate` |
 | `hub invite` | génère/renouvelle un lien durable de première connexion | `POST /api/admin/onboarding/invite` |
 | `hub ip-vue` | l'adresse IP que le Hub retient pour cet appel (lecture seule) | `GET /api/admin/ip-vue` |
+| `hub jetons` | jetons OAuth chiffrés au repos (VER-290) : etat (0/1/2) ou tourner (rechiffrer sous la clé en tête) | `GET /api/admin/jetons`<br>`POST /api/admin/jetons` |
 | `hub liaisons` | liaisons entre apps d'une organisation : qui a réglé (lecture seule) | `GET /api/admin/tenants/[id]/liaisons` |
 | `hub link` | lie un tenant externe au user Hub | `POST /api/admin/tenants/link-app` |
 | `hub mail-stats` | rate-limit mail 24h | `GET /api/admin/mail-rate-limit/stats` |
@@ -148,6 +149,8 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | POST | `/api/admin/impersonate` | `app/api/admin/impersonate/route.ts` | `hub impersonate`, `hub open` |
 | POST | `/api/admin/integrations` | `app/api/admin/integrations/route.ts` | écran : banc d'essai provisoire de la page Intégrations (session d'admin, même origine, ses propres comptes) |
 | GET | `/api/admin/ip-vue` | `app/api/admin/ip-vue/route.ts` | `hub ip-vue` |
+| GET | `/api/admin/jetons` | `app/api/admin/jetons/route.ts` | `hub jetons` |
+| POST | `/api/admin/jetons` | `app/api/admin/jetons/route.ts` | `hub jetons` |
 | GET | `/api/admin/list-tenants` | `app/api/admin/list-tenants/route.ts` | `hub admin-partout`, `hub doctor`, `hub tenants` |
 | GET | `/api/admin/mail-rate-limit/stats` | `app/api/admin/mail-rate-limit/stats/route.ts` | `hub mail-stats` |
 | DELETE | `/api/admin/mcp-apps` | `app/api/admin/mcp-apps/route.ts` | `hub mcp-app` |

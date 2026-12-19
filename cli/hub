@@ -455,6 +455,20 @@ def cmd_invite(a):
     out(*call(a.env, "POST", "onboarding/invite", body))
 
 
+def cmd_jetons(a):
+    """Jetons OAuth au repos (VER-290) : etat (0 rien en clair, 1 il en reste, 2 mesure non aboutie) ; tourner = rechiffrer les comptes."""
+    status, corps = call(a.env, "POST" if a.quoi == "tourner" else "GET", "jetons")
+    out(status, corps)
+    etat = corps.get("etat", corps) if isinstance(corps, dict) else {}
+    clair = sum(int((etat.get(k) or {}).get("en_clair", 0)) for k in ("comptes", "oidc")) if etat.get("cle_active") else None
+    if clair is None:
+        print("NON ABOUTI : état des jetons illisible", file=sys.stderr)
+        sys.exit(2)
+    if clair:
+        print(f"ÉCART : {clair} jeton(s) encore en clair (comptes : hub jetons tourner ; OIDC : converti par hub-oidc au démarrage et chaque heure)", file=sys.stderr)
+        sys.exit(1)
+
+
 def cmd_comptes(a):
     if a.quoi == "sans-preuve":
         # Comptes à l'adresse non prouvée (VER-228) : lecture seule, chaque cas se tranche à la main (données clients).
@@ -1494,6 +1508,7 @@ COUVERTURE = {
     "users:orphans": [("GET", A + "users/orphans")],
     "users:create": [("POST", A + "users/create")],
     "compte-service": [("GET", A + "comptes-service"), ("POST", A + "comptes-service"), ("DELETE", A + "comptes-service/[id]"), ("POST", "/api/oauth/token")],
+    "jetons": [("GET", A + "jetons"), ("POST", A + "jetons")],
     "comptes": [("GET", A + "comptes-provisionnes"), ("POST", A + "comptes-provisionnes"), ("GET", A + "comptes-sans-preuve")],
     "invite": [("POST", A + "onboarding/invite")],
     "plan": [("POST", A + "tenants/[id]/plan")],
@@ -1609,6 +1624,10 @@ def build_parser():
     sp.add_argument("--exclure", help="avec --migrer : hub_user_id jamais touchés, séparés par des virgules")
     sp.add_argument("--exclure-domaine", dest="exclure_domaine", help="avec --migrer : domaines d'adresse jamais touchés (ex. une organisation hors chantier)")
     sp.set_defaults(func=cmd_comptes)
+
+    sp = sub.add_parser("jetons", help="jetons OAuth chiffrés au repos (VER-290) : etat (0/1/2) ou tourner (rechiffrer sous la clé en tête)")
+    sp.add_argument("quoi", choices=["etat", "tourner"])
+    sp.set_defaults(func=cmd_jetons)
 
     sp = sub.add_parser("invite", help="génère/renouvelle un lien durable de première connexion")
     sp.add_argument("email")

@@ -11,6 +11,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { ouvrirJeton } from '@/lib/auth/jetons-comptes';
 
 const sessionUser = {
   id: 'cuid_user',
@@ -156,7 +157,11 @@ describe('GET /api/gmail/connect/callback', () => {
     expect(args.where.provider_providerAccountId.providerAccountId).toBe('google_sub_alice');
     expect(args.update.mailSendScope).toContain('gmail.send');
     expect(args.update.mailSendNeedsReauth).toBe(false);
-    expect(args.create.refresh_token).toBe('refresh-fresh');
+    // VER-290 : scellé, lié à sa ligne, jamais en clair dans l'écriture ; l'id_token n'est pas gardé.
+    expect(args.create.refresh_token).toMatch(/^j1\./);
+    expect(ouvrirJeton({ provider: 'google', providerAccountId: 'google_sub_alice' }, 'refresh_token', args.create.refresh_token)).toBe('refresh-fresh');
+    expect(() => ouvrirJeton({ provider: 'google', providerAccountId: 'autre' }, 'refresh_token', args.create.refresh_token)).toThrow();
+    expect(JSON.stringify(args)).not.toMatch(/refresh-fresh|access-fresh|id-token/);
   });
 
   it('redirects status=oauth_failed when exchange throws', async () => {

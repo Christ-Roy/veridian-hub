@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import { PrismaAdapter } from '@auth/prisma-adapter';
+import { sansJetons } from '@/lib/auth/jetons-comptes';
 import { z } from 'zod';
 
 import { prisma } from '@/lib/prisma';
@@ -95,7 +96,11 @@ const OAUTH_FAILURE_ERROR_NAMES = new Set([
 
 export const { auth, handlers, signIn, signOut, unstable_update } = NextAuth({
   ...authConfig,
-  adapter: PrismaAdapter(prisma),
+  // VER-290 : une connexion Google/Microsoft ne laisse aucun jeton du fournisseur en base (le Hub n'en a pas l'usage).
+  adapter: (() => {
+    const base = PrismaAdapter(prisma);
+    return { ...base, linkAccount: (compte: Parameters<NonNullable<typeof base.linkAccount>>[0]) => base.linkAccount!(sansJetons(compte)) };
+  })(),
   // Logger structuré (JSON sur stderr) pour les erreurs Auth.js.
   // Cible prioritaire : `Configuration` (provider mal câblé côté serveur) et
   // `OAuthCallbackError` (provider en panne ou réponse invalide) — ces 2 codes

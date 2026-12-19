@@ -40,6 +40,7 @@ import { google } from 'googleapis';
 import type { gmail_v1 } from 'googleapis';
 import type { PrismaClient } from '@prisma/client';
 
+import { scellerJeton } from '@/lib/auth/jetons-comptes';
 import { prisma as defaultPrisma } from '@/lib/prisma';
 import { getMailOAuthClient } from './gmail-oauth';
 import {
@@ -389,7 +390,7 @@ export async function sendGmailAsUser(
       await prisma.account.update({
         where: { id: account.id },
         data: {
-          access_token: refreshed.access_token,
+          access_token: scellerJeton(account, 'access_token', refreshed.access_token),
           expires_at: newExpiresAt,
         },
       });

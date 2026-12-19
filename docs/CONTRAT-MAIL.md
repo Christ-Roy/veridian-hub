@@ -215,9 +215,9 @@ Google Trust & Safety à demander avant ouverture publique large.
   FK cascade `mail_events.user_id → users.id` garantit la purge en cas de
   suppression user. Rétention longue acceptable pour audit, purge ≥6 mois
   via cron P3+.
-- **Tokens** : `refresh_token` jamais loggué en clair. Stocké en DB sans
-  encryption au repos (politique cohérente avec les tokens Auth.js
-  existants — chiffrer toute la colonne nécessiterait migration cross-app).
+- **Tokens** : chiffrés au repos depuis VER-290 (19/12/2026) : `refresh_token` et
+  `access_token` scellés AES-256-GCM sous le trousseau `JETONS_CLES`, liés à leur
+  ligne ; aucun `id_token` gardé ; jamais journalisés. docs/JETONS-AU-REPOS.md.
 - **Scope sensitive** : gmail.send n'est PAS un scope restricted Google
   (pas besoin de Security Assessment $$$$). Brand verification simple
   suffit pour publication.

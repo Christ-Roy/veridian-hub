@@ -392,6 +392,8 @@ AUTH_SECRET={{ .HUB_AUTH_SECRET }}
 ADMIN_SECRET={{ .ADMIN_SECRET }}
 CRON_SECRET={{ .CRON_SECRET }}
 FLUX_COOKIE_KEY={{ .FLUX_COOKIE_KEY }}
+# Trousseau des jetons OAuth au repos (VER-290, docs/JETONS-AU-REPOS.md) : <id>:<clé>[,…], la première chiffre. Absente = refus net.
+JETONS_CLES={{ .JETONS_CLES }}
 {{ with nomadVar "nomad/jobs/hub/stack" }}CRM_HUB_API_SECRET={{ .CRM_HUB_API_SECRET }}{{ end }}
 # Invitations demandées par Mail (POST /api/invitations/create) : perdue à la bascule Nomad, 503 en prod jusqu'au 24/11. Variable de
 # la TÂCHE hub : ni les ateliers ni le moteur des programmes ne peuvent la lire.
@@ -477,8 +479,8 @@ EOH
     }
 
     # ---- hub-oidc (oidc-provider, port 3300) : même image, autre point d'entrée. Les règles d'identité restent au Hub, qu'elle
-    # interroge sur http://127.0.0.1:3000 (réseau du groupe). Ni clé ni Variable nouvelle : tout dérive d'AUTH_SECRET et de
-    # MCP_SIGNING_JWK. Stockage : pg-saas, hub_app.oidc_payloads et oidc_clients, rendu exactement comme pour la tâche hub.
+    # interroge sur http://127.0.0.1:3000 (réseau du groupe). Clés dérivées d'AUTH_SECRET et de MCP_SIGNING_JWK ;
+    # jetons au repos sous JETONS_CLES (VER-290). Stockage : pg-saas, hub_app.oidc_payloads et oidc_clients, rendu exactement comme pour la tâche hub.
     task "hub-oidc" {
       driver         = "docker"
       user           = "nextjs"
@@ -531,6 +533,7 @@ HUB_DATABASE_SCHEMA={{ $dbSchema }}
 DATABASE_URL=postgresql://{{ $dbUser }}:{{ .PG_SAAS_PASSWORD }}@{{ $dbHost }}:{{ $dbPort }}/{{ $dbName }}?schema={{ $dbSchema }}
 AUTH_SECRET={{ .HUB_AUTH_SECRET }}
 MCP_SIGNING_JWK={{ .MCP_SIGNING_JWK }}
+JETONS_CLES={{ .JETONS_CLES }}
 {{ end }}
 EOH
       }

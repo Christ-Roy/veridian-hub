@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom/vitest';
 import { vi } from 'vitest';
 
+// Trousseau de test des jetons au repos (VER-290) : une clé fixe, jamais celle d'un environnement.
+process.env.JETONS_CLES ??= `t1:${Buffer.alloc(32, 7).toString('base64url')}`;
+
 // Compteurs de débit et verrou des programmes : en mémoire pour les tests unitaires (aucune base). vi.mock survit à vi.resetModules,
 // donc chaque copie de module garde le magasin mémoire. L'épreuve à deux instances désactive ces mocks (vi.unmock) pour la vraie base.
 vi.mock('@/lib/auth/compteurs', async (importOriginal) => {

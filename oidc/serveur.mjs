@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 
 import { cleSignature, clesCookies, deriver, INFO_CLIENTS, INFO_INTERNE, verifier } from './cles.mjs';
 import { connexion, creerAdaptateur } from './adaptateur.mjs';
+import { lireTrousseau } from './jetons.mjs';
 import { creerClientHub } from './hub.mjs';
 import { creerFournisseur } from './configuration.mjs';
 
@@ -40,7 +41,9 @@ export function creerServeur({ env = process.env, pool, schema, fetchImpl = fetc
   const hubPublic = (env.OIDC_HUB_PUBLIC || new URL(emetteur).origin).replace(/\/$/, '');
   const cleInterne = deriver(env.AUTH_SECRET, INFO_INTERNE);
   const db = pool ? { pool, schema: schema ?? 'hub_app' } : connexion(env);
-  const adaptateur = creerAdaptateur({ ...db, cleClients: deriver(env.AUTH_SECRET, INFO_CLIENTS), journal });
+  const adaptateur = creerAdaptateur({ ...db, cleClients: deriver(env.AUTH_SECRET, INFO_CLIENTS), trousseau: lireTrousseau(env.JETONS_CLES), journal });
+  // Lignes d'avant VER-290 ou d'une clé retirée de la tête du trousseau : converties dès le démarrage, puis à chaque purge.
+  adaptateur.rechiffrer().catch((e) => journal.warn(`[oidc][jetons] rechiffrement au démarrage : ${e.message}`));
   const hub = creerClientHub({ base: (env.OIDC_HUB_URL || 'http://127.0.0.1:3000').replace(/\/$/, ''), cle: cleInterne, fetchImpl, journal });
   const { provider, politique } = creerFournisseur({
     emetteur, hubPublic, jwk: cleSignature(env.MCP_SIGNING_JWK), clesCookies: clesCookies(env.AUTH_SECRET), adaptateur, hub, journal, fetchSortant,

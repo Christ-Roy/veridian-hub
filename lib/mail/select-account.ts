@@ -24,6 +24,7 @@
 
 import type { PrismaClient } from '@prisma/client';
 
+import { ouvrirJeton } from '@/lib/auth/jetons-comptes';
 import { prisma as defaultPrisma } from '@/lib/prisma';
 import { scopeIncludesGmailSend } from './gmail-oauth';
 import {
@@ -39,6 +40,8 @@ export class MailAccountNotFoundError extends Error {
 export type SelectedAccount = {
   id: string;
   provider: string;
+  providerAccountId: string;
+  /** En clair, en mémoire seulement : la base ne garde que le scellé (VER-290, lib/auth/jetons-comptes.ts). */
   refresh_token: string | null;
   access_token: string | null;
   expires_at: number | null;
@@ -54,6 +57,7 @@ export type SelectAccountDeps = {
 const ACCOUNT_SELECT = {
   id: true,
   provider: true,
+  providerAccountId: true,
   refresh_token: true,
   access_token: true,
   expires_at: true,
@@ -123,8 +127,9 @@ export async function selectMailAccount(
     return {
       id: account.id,
       provider: account.provider,
-      refresh_token: account.refresh_token,
-      access_token: account.access_token,
+      providerAccountId: account.providerAccountId,
+      refresh_token: ouvrirJeton(account, 'refresh_token', account.refresh_token),
+      access_token: ouvrirJeton(account, 'access_token', account.access_token),
       expires_at: account.expires_at,
       mailSendScope: account.mailSendScope,
       mailSendNeedsReauth: account.mailSendNeedsReauth,
@@ -155,5 +160,9 @@ export async function selectMailAccount(
     );
   }
 
-  return eligible;
+  return {
+    ...eligible,
+    refresh_token: ouvrirJeton(eligible, 'refresh_token', eligible.refresh_token),
+    access_token: ouvrirJeton(eligible, 'access_token', eligible.access_token),
+  };
 }

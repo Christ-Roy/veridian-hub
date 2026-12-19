@@ -22,6 +22,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { ouvrirJeton } from '@/lib/auth/jetons-comptes';
 
 import {
   sendGmailAsUser,
@@ -297,7 +298,9 @@ describe('sendGmailAsUser — refresh logic', () => {
       buildGmailClient: () => makeGmailClientOk('gmail_msg_after_refresh'),
     });
 
-    expect(fake.__accounts[0].access_token).toBe('fresh_access');
+    // VER-290 : le jeton renouvelé est rangé scellé.
+    expect(fake.__accounts[0].access_token).toMatch(/^j1\./);
+    expect(ouvrirJeton(fake.__accounts[0], 'access_token', fake.__accounts[0].access_token)).toBe('fresh_access');
     expect(fake.__accounts[0].expires_at).toBeGreaterThan(Math.floor(Date.now() / 1000));
   });
 

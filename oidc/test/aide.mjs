@@ -28,6 +28,8 @@ const ICI = path.dirname(fileURLToPath(import.meta.url));
 export const EMETTEUR = 'https://app.veridian.site/oidc';
 export const PUBLIC = 'https://app.veridian.site';
 export const SECRET = 'secret-de-test-hub-oidc-0123456789abcdef';
+/** Trousseau de test des jetons au repos (VER-290) : une clé fixe, jamais celle d'un environnement. */
+export const JETONS_CLES = `t1:${Buffer.alloc(32, 7).toString('base64url')}`;
 
 const ecouter = (serveur) => new Promise((ok) => serveur.listen(0, '127.0.0.1', () => ok(serveur.address().port)));
 const fermer = (serveur) => new Promise((ok) => { serveur.closeAllConnections?.(); serveur.close(() => ok()); });
@@ -160,7 +162,7 @@ export async function demarrerRecepteur() {
 export async function demarrerOidc({ pool, hubUrl, jwk, secret = SECRET }) {
   const bavard = process.env.OIDC_TEST_JOURNAL === '1';
   const journal = { info: (m) => bavard && process.stderr.write(`${m}\n`), warn: (m) => bavard && process.stderr.write(`${m}\n`), error: (m) => process.stderr.write(`${m}\n`) };
-  const env = { AUTH_SECRET: secret, MCP_SIGNING_JWK: JSON.stringify(jwk), OIDC_EMETTEUR: EMETTEUR, OIDC_HUB_URL: hubUrl, OIDC_HUB_PUBLIC: PUBLIC };
+  const env = { AUTH_SECRET: secret, JETONS_CLES, MCP_SIGNING_JWK: JSON.stringify(jwk), OIDC_EMETTEUR: EMETTEUR, OIDC_HUB_URL: hubUrl, OIDC_HUB_PUBLIC: PUBLIC };
   // Le récepteur back-channel est sur 127.0.0.1 : la protection SSRF d'oidc-provider (son dispatcher) est retirée ici seulement.
   const fetchSortant = (url, { dispatcher: _d, ...options }) => fetch(url, options);
   const { serveur, provider } = creerServeur({ env, pool, schema: 'hub_app', journal, fetchSortant });

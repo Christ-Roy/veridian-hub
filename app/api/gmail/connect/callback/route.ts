@@ -29,6 +29,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { getCurrentUser } from '@/lib/auth/get-user';
 import { prisma } from '@/lib/prisma';
+import { scellerJeton } from '@/lib/auth/jetons-comptes';
 import { exchangeMailCode } from '@/lib/mail/gmail-oauth';
 import {
   STATE_COOKIE,
@@ -156,6 +157,10 @@ export async function GET(request: NextRequest) {
   // scopes du même Account (providerAccountId = sub Google stable).
   // expires_at en SECONDS (norme adapter Prisma Auth.js).
   const expiresAtSec = Math.floor(tokens.expires_at / 1000);
+  // VER-290 : jetons scellés au repos, liés à leur ligne ; l'id_token n'est pas gardé (aucun usage).
+  const ligne = { provider: 'google', providerAccountId: tokens.sub };
+  const refreshScelle = tokens.refresh_token ? scellerJeton(ligne, 'refresh_token', tokens.refresh_token) : null;
+  const accesScelle = tokens.access_token ? scellerJeton(ligne, 'access_token', tokens.access_token) : null;
 
   await prisma.account.upsert({
     where: {
@@ -168,10 +173,10 @@ export async function GET(request: NextRequest) {
       // L'Account existe déjà (sign-in basic Google) → on étend pour
       // ajouter le scope gmail.send. On garde le userId actuel (ne pas
       // overwrite avec un autre user au cas où l'admin a impersonné).
-      refresh_token: tokens.refresh_token,
-      access_token: tokens.access_token,
+      refresh_token: refreshScelle,
+      access_token: accesScelle,
       expires_at: expiresAtSec,
-      id_token: tokens.id_token,
+      id_token: null,
       // `scope` Auth.js = basic scopes ; `mailSendScope` = scopes effectifs
       // élargis pour Mail Sender. On garde les 2 distincts.
       mailSendScope: tokens.granted_scope,
@@ -182,10 +187,9 @@ export async function GET(request: NextRequest) {
       type: 'oauth',
       provider: 'google',
       providerAccountId: tokens.sub,
-      refresh_token: tokens.refresh_token,
-      access_token: tokens.access_token,
+      refresh_token: refreshScelle,
+      access_token: accesScelle,
       expires_at: expiresAtSec,
-      id_token: tokens.id_token,
       token_type: 'Bearer',
       scope: 'openid email profile',
       mailSendScope: tokens.granted_scope,
