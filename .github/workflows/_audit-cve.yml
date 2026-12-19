@@ -55,23 +55,30 @@ jobs:
           cache-dependency-path: ${{ inputs.app-path }}/${{ inputs.package-manager == 'pnpm' && 'pnpm-lock.yaml' || 'package-lock.json' }}
 
       - name: Install (lockfile only — no scripts)
+        env:
+          # Entrées passées par variable d'environnement, jamais interpolées dans le script (semgrep run-shell-injection).
+          GESTIONNAIRE: ${{ inputs.package-manager }}
         run: |
-          if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
+          if [ "$GESTIONNAIRE" = "pnpm" ]; then
             pnpm install --frozen-lockfile --ignore-scripts || pnpm install --no-frozen-lockfile --ignore-scripts
           else
             npm ci --ignore-scripts || npm install --ignore-scripts
           fi
 
       - name: npm/pnpm audit (high + critical bloquant)
+        env:
+          GESTIONNAIRE: ${{ inputs.package-manager }}
+          OMETTRE_DEV: ${{ inputs.omit-dev }}
+          CHEMIN_APP: ${{ inputs.app-path }}
         run: |
           set +e
           OMIT_FLAG=""
-          if [ "${{ inputs.omit-dev }}" = "true" ]; then
+          if [ "$OMETTRE_DEV" = "true" ]; then
             OMIT_FLAG="--omit=dev"
           fi
-          if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
+          if [ "$GESTIONNAIRE" = "pnpm" ]; then
             # pnpm audit --prod equivalent à npm omit=dev. Affiche tout, gate sur high.
-            if [ "${{ inputs.omit-dev }}" = "true" ]; then
+            if [ "$OMETTRE_DEV" = "true" ]; then
               pnpm audit --prod --audit-level high
             else
               pnpm audit --audit-level high
@@ -84,7 +91,7 @@ jobs:
             echo ""
             echo "::error::CVE audit échoué — vulnérabilité high ou critical détectée."
             echo "::error::Voir CLAUDE.md 'Sécurité — règles non négociables' : on patch AVANT de déployer."
-            echo "::error::Pour debug : cd ${{ inputs.app-path }} && ${{ inputs.package-manager }} audit --audit-level=high"
+            echo "::error::Pour debug : cd $CHEMIN_APP && $GESTIONNAIRE audit --audit-level=high"
             exit 1
           fi
           echo "✓ Pas de CVE high/critical détectée"

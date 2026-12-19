@@ -7,8 +7,9 @@ import { after, before, describe, it } from 'node:test';
 
 import { creerAdaptateur } from '../adaptateur.mjs';
 import { deriver, INFO_CLIENTS } from '../cles.mjs';
+import { empreinte, lireTrousseau } from '../jetons.mjs';
 import {
-  EMETTEUR, PUBLIC, deconnecterParLeHub, demarrerFauxNext, demarrerOidc, demarrerPg, demarrerRecepteur, echangerCode, inscrireClient,
+  EMETTEUR, JETONS_CLES, PUBLIC, deconnecterParLeHub, demarrerFauxNext, demarrerOidc, demarrerPg, demarrerRecepteur, echangerCode, inscrireClient,
   jwkDeTest, navigateur, pkce, rafraichir, retourClient, urlAutorisation, verifierJwt,
 } from './aide.mjs';
 
@@ -275,7 +276,7 @@ describe('hub-oidc', () => {
   });
 
   it('adaptateur : une ligne expirée n\'est jamais rendue et la tâche la purge à l\'écriture', async () => {
-    const ad = creerAdaptateur({ pool: base.pool, schema: 'hub_app', cleClients: deriver('x'.repeat(32), INFO_CLIENTS), journal: { info() {}, warn() {} } });
+    const ad = creerAdaptateur({ pool: base.pool, schema: 'hub_app', cleClients: deriver('x'.repeat(32), INFO_CLIENTS), trousseau: lireTrousseau(JETONS_CLES), journal: { info() {}, warn() {} } });
     const M = ad.Adaptateur('AccessToken');
     await base.pool.query(`INSERT INTO hub_app.oidc_payloads (id, type, payload, expires_at) VALUES ('perime', 'AccessToken', '{}', now() - interval '1 minute')`);
     assert.equal(await M.find('perime'), undefined);
@@ -294,10 +295,12 @@ describe('hub-oidc', () => {
   });
 });
 
-/** Les sessions OIDC enregistrées : identifiant (= valeur du cookie) → compte. */
+/** Les sessions OIDC enregistrées, cherchées par la valeur du cookie : la base n'en garde que l'empreinte (VER-290). */
 async function sessions() {
   const { rows } = await base.pool.query(`SELECT id, account_id, expires_at FROM hub_app.oidc_payloads WHERE type = 'Session' AND (expires_at IS NULL OR expires_at > now())`);
-  return new Map(rows.map((r) => [r.id, r]));
+  const parEmpreinte = new Map(rows.map((r) => [r.id, r]));
+  const cle = (cookie) => empreinte(lireTrousseau(JETONS_CLES), cookie, 'oidc|Session');
+  return { get: (c) => parEmpreinte.get(cle(c)), has: (c) => parEmpreinte.has(cle(c)), get size() { return parEmpreinte.size; }, values: () => parEmpreinte.values() };
 }
 const appelsSession = () => next.etat.appels.filter((a) => a.chemin === '/api/oidc/interne/session').length;
 

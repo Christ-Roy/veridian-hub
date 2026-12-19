@@ -54,6 +54,7 @@ import {
   sendGmailAsUser,
   MailUserNotFoundError,
   MailProviderNotLinkedError,
+  MailDailyQuotaError,
   MailNeedsReauthError,
   MailProviderUnreachableError,
   MailAccountNotFoundError,
@@ -325,6 +326,9 @@ export async function POST(request: NextRequest) {
     }
     if (err instanceof MailNeedsReauthError) {
       return jsonError('needs_reauth', err.status);
+    }
+    if (err instanceof MailDailyQuotaError) {
+      return jsonError('quota_gmail_journalier', err.status, { limite: err.limite, envoyes: err.envoyes });
     }
     if (err instanceof MailProviderUnreachableError) {
       return jsonError('provider_unreachable', err.status, {

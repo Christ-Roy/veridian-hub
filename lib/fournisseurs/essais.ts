@@ -134,22 +134,6 @@ const google: Essai[] = [
       return v.length ? `${v.length} événement(s) à venir, le prochain : « ${court(v[0].summary)} » le ${d ? date(new Date(d)) : '?'}` : 'Aucun événement à venir.';
     },
   },
-  {
-    cle: 'fichiers', nom: 'Lister les fichiers (Drive)', usage: 'fichiers', hotes: G_HOTES,
-    executer: async ({ appeler }) => {
-      const j = exiger(await appeler('https://www.googleapis.com/drive/v3/files?pageSize=5&orderBy=modifiedTime%20desc&fields=files(name)'));
-      const v = (j.files as { name?: string }[] | undefined) ?? [];
-      return v.length ? `${v.length} fichier(s) récents : ${v.map((x) => court(x.name, 40)).join(', ')}` : 'Drive vide.';
-    },
-  },
-  {
-    cle: 'searchconsole', nom: 'Lister les sites (Search Console)', usage: 'searchconsole', hotes: G_HOTES,
-    executer: async ({ appeler }) => {
-      const j = exiger(await appeler('https://www.googleapis.com/webmasters/v3/sites'));
-      const v = (j.siteEntry as { siteUrl?: string }[] | undefined) ?? [];
-      return v.length ? `${v.length} site(s) : ${v.slice(0, 5).map((x) => court(x.siteUrl, 50)).join(', ')}` : 'Aucun site dans la Search Console.';
-    },
-  },
 ];
 
 const IK_HOTES = ['login.infomaniak.com', 'api.infomaniak.com'] as const;

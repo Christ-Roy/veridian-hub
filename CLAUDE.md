@@ -30,15 +30,11 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
 - **Signature vers les apps** : `lib/hmac/signature-hub.ts`, seul signataire, batterie comprise (`lib/signature-app.ts`, 27/11 : Academy refuse
   la v1). `HMAC_V2_APPS` (job) : apps en v2 (signature liée à la requête, usage unique) ; vide = v1. Prod : les cinq ; n'ajouter une app
   qu'après sa v2 servie ET mesurée. Une app ferme la v1 après un jour sans v1 reçue.
-- **Rebond refusé** : jamais muet (08/11, Robert renvoyé sans un mot). Tout refus va sur `/auth/bounce/error` qui
-  l'explique (`user_not_in_app`, `hub_user_conflict` : un compte d'app n'appartient qu'au premier compte Hub relié),
-  et laisse `[bounce][refus]` (app, code, hub_user_id, jamais l'adresse) ; un succès, `[bounce][reussi]`. Batterie : `09-adresses` ; `10-creation`
-  (OAuth jusqu'au fournisseur ; inscription pendant un déploiement : `SSO_PENDANT_DEPLOIEMENT=1 … 10-` après un push).
+- **Rebond refusé** : jamais muet (08/11). Tout refus va sur `/auth/bounce/error`, et laisse `[bounce][refus]` (jamais l'adresse).
+  Batterie : `09-adresses` ; `10-creation` (`SSO_PENDANT_DEPLOIEMENT=1 … 10-` après un push).
 - **Variables du job** : toute variable lue par le code est rendue par `deploy/hub.nomad.hcl` (source de la CI) ou
   déclarée facultative avec sa raison (`__tests__/contrat/variables-job.test.ts`). Une clé de `nomad/jobs/hub` se pose AVANT le déploiement.
-- **Essai** : le 5e mail Notifuse nourrit `tenant_trials` ; le tick (30 min) n'active qu'à 48 h. Drapeau
-  `TRIAL_MACHINE_ENABLED` (`lib/trial/flag.ts`) rendu par le template depuis `nomad/jobs/hub` : absent = 1, seul `0` coupe.
-  **Couper** : clé à 0, puis `nomad-v run hub`.
+- **Essai** : le 5e mail Notifuse nourrit `tenant_trials`, activation à 48 h. Couper : `TRIAL_MACHINE_ENABLED` à 0, puis `nomad-v run hub`.
 - **Academy** (22/11, Robert seul) : espace comme le CRM (`lib/apps/espace-app.ts`, tenant créé s'il manque).
   Plans à la main, hors Stripe et essai. Secret : `ACADEMY_HUB_API_SECRET` de `nomad/jobs/hub`.
 - **Accès** (30/11) : `lib/tenant-apps/acces.ts`. « affichage » : ouvert par défaut. « action » (MCP, délégation, rebond, emprunt) : de plus
@@ -58,14 +54,15 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
 - **Appartenance, rôle, délégation** (VER-245, contrat §5.19.3 à §5.19.5) : `lib/tenants/membres.ts` seul écrivain de
   `tenant_members`. Rôle porté aux apps (`ROLE_PORTE`) : fermé sans Robert. Liaisons (`DELEGATION_CIBLES`) : ouvertes, éteintes jusqu'au
   clic du propriétaire ; jamais de jeton à `act` sans « garde servie ». Organisation unique (§5.19.6, `hub org`). Cas 21 à 26.
-- **Adresses** (§5.19.6 à 8) : changement fermé chez Academy et pour un compte non relié ; l'ancienne adresse annule 72 h. 30 à 33, 42.
+- **Adresses** (§5.19.6 à 8) : annulation 72 h. 30 à 33, 42.
+- **Connexion par code mail** (15/12, `lib/auth/connexion-code.ts`, fournisseur `code`) : 2FA toujours exigée. Épreuve 79 (boîte absente). `docs/PARCOURS-IDENTITE.md`.
 - **Fournisseur d'une organisation** (§5.19.6) : OIDC ou SAML, `hub org idp` ou à l'écran (essai avant). Session bornée à l'org. 39, 41.
 - **Connexion obligatoire** (§5.19.6, VER-261) : `hub org connexion`. Lecture d'espaces : `Preuve` (`lib/federation/obligation.ts`). 46.
 - **Connexions extérieures** (`docs/CONNECTEURS.md`) : ouvertes par défaut (29/11), aucun appel réel en épreuve. 43.
-- **Fournisseurs** (`docs/INTEGRATIONS.md`) : Microsoft, Google, Infomaniak ; le Hub garde le refresh token, rend un jeton par usage aux
-  apps signées. Banc d'essai `/dashboard/admin/integrations` (provisoire : cible = « Connecter » dans le CRM et Notifuse).
+- **Fournisseurs** (`docs/INTEGRATIONS.md`) : Microsoft, Google, Infomaniak ; refresh token au Hub. Banc : `/dashboard/admin/integrations`.
 - **CSP** (VER-265) : nonce (`lib/security/csp.ts`), bloquante (`CSP_MODE=appliquer`, retour `rapport`) ; rapports `[csp_violation]` ;
   garde : cas 52 ; zod sans eval (`lib/zod-sans-eval.ts`).
+- **Jetons au repos** (VER-290) : `JETONS_CLES`, `hub jetons etat|tourner`, `scripts/jetons-rotation.sh`.
 - **Garde rapide** : `__tests__/contrat/` (révocation sans `iat`, `authAt`, rebond, origines) ; tout nouvel
   `encode(` de JWT de session s'y ajoute. Détail : `docs/PARCOURS-IDENTITE.md`.
 - **Sonde de prod** : « Sonde identité » de `hub-ci.yml` ; reconcile alerte au-dessus de `RESIDUE_SEUIL` (0).
@@ -73,7 +70,9 @@ Le Hub est la seule source des utilisateurs des apps. Contrat : `docs/CONTRAT-HU
 
 ## Que faire si
 
-Outil admin : `hub` (`hub doctor` d'abord : santé, secret, auth admin). Aucune de ces commandes n'affiche de secret.
+Outil admin : `hub` (code : `cli/hub` ; `hub doctor` d'abord). Aucune commande n'affiche de secret. **Route neuve = sa commande** (`hub`
+admin, `veridian` client) ou une exemption motivée (`cli/exemptions.tsv`), sinon push refusé (`scripts/ci/api-reference.py --ecrire`
+régénère `docs/API.md`). Organisation as code : `hub appliquer` (`docs/ORGANISATION-AS-CODE.md`).
 
 - **Un client ne peut plus se connecter** : `hub tenant <email>` (adresse prouvée ? apps liées ?), `hub audit --since <date>`.
   Adresse non prouvée : `hub invite <email>` (`--no-email` : lien seul). Entrer chez lui : `hub open <email>` (45) ; `hub admin-partout`.
@@ -84,10 +83,11 @@ Outil admin : `hub` (`hub doctor` d'abord : santé, secret, auth admin). Aucune 
   reconstruit : `nomad-v run hub` ne répare rien et `hub-selfheal` non plus. Runbook :
   `~/.claude/skills/nomad/reference/cluster-ops.md`, section « Piège CNI orphelin » (`nomad-v raw job restart -reschedule -yes hub`,
   puis purge des DNAT orphelins).
-- **Couper un compte en urgence** : `hub app-access <email> --app twenty|analytics|cms --enabled false`, `hub unlink <email> --app <app>`
+- **Cookie volé** : le client « se déconnecte partout » et change son mot de passe. **Couper un compte en urgence** : `hub app-access <email> --app twenty|analytics|cms --enabled false`, `hub unlink <email> --app <app>`
   ou `hub delete-tenant <email> --confirm` (irréversible, propage aux apps). Membre : `hub membre retirer` ; organisation :
   `hub suspension poser` (0 coupé et relu, 1 une app n'a pas suivi ; §5.19.3). Sessions : le client les coupe.
-- **Cookie volé suspecté** : le client « se déconnecte partout » (Hub et apps, apps en échec nommées) ; changer son mot de passe aussi.
+- **Supprimer son compte** : Paramètres, Zone de danger (`lib/comptes/supprimer.ts`), cas 83.
+- **Un compte pour Robert** : chercher d'abord ses comptes et alias (`hub tenant`, adresses @veridian.site) : il en a un (19/12).
 - **Clé de `nomad/jobs/hub`** : `nomad-v acl mint var-hub`, puis `nomad-v var hub fusionner nomad/jobs/hub` (JSON en entrée, `null` retire).
   Gabarits en `noop` (11/12 : une écriture redémarrait les deux copies ensemble) : elle agit au déploiement ou par `scripts/redemarrer-roulant.sh`.
 - **Une app prend 401 ou 503 sur une route signée** : `[signe][refus]` dans les journaux (app, vérificateur, raison) ; au 10e en 15 min,
@@ -95,8 +95,7 @@ Outil admin : `hub` (`hub doctor` d'abord : santé, secret, auth admin). Aucune 
 - **Renouveler le secret d'une app** (`lib/hmac/secrets-entrants.ts`, Prospection le 11/12) : neuf en second chez l'app, neuf au Hub
   (ancien gardé en `_SECOND` ou ancien nom), app au neuf, ancien retiré ; un redémarrage roulant à chaque pas.
 - **`AUTH_SECRET` à changer** : coupe TOUTES les sessions du Hub et les rebonds en cours, pas celles des apps. Par `nomad-v raw` : SUSPENDU (24/11).
-- **Restes de test** : `hub reconcile` (`testResidue.total`) et, par app, `scripts/orphelins-e2e.sh` (skill hub-admin).
-  `delete-tenant` déprovisionne les apps (`lib/apps/deprovision.ts`). Cron : alerte au-dessus de `RESIDUE_SEUIL`.
+- **Restes de test** : `hub reconcile` (`testResidue.total`), par app `scripts/orphelins-e2e.sh` (skill hub-admin).
 - **Batterie rouge** : `e2e/systeme-sso/.run/resultat.txt`. ÉCHOUE = vrai défaut ; NON ABOUTI = pas mesuré (Hub en déploiement, jeton
   Nomad, compte non créé). Un filtre : `bash scripts/test-systeme-sso.sh 08-`.
 - **Jeton Nomad 403** : `nomad-v acl status`, `nomad-v acl mint var-hub` ; jamais le jeton management.
@@ -126,4 +125,4 @@ Version servie : `/api/health` ou `nomad job inspect hub`, jamais le miroir de n
 
 Pricing : lire `docs/PRICING-VERIDIAN.md` avant de toucher au pricing, à l'essai, à Stripe ou aux limites. Tout illimité (Free 15 j,
 marque blanche Business+), jamais de limite visible, Stripe → Hub → apps. CI `hub-ci.yml` : test → audit → docker → trivy → deploy-prod
-(`main`) → smoke → rollback ; Dependabot : patch et mineures fusionnés seuls si verts (`fusion-dependances.yml`). Journaux : `obs search`.
+(`main`) → smoke → rollback ; Dependabot : mineures fusionnées seules si vertes. Journaux : `obs search`.

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({ garde: vi.fn(), tenant: vi.fn(), del: vi.fn(), audit: vi.fn(), essai: vi.fn() }));
 vi.mock('@/lib/admin/authenticate', () => ({ authenticateAdmin: m.garde }));
 vi.mock('@/lib/prisma', () => ({ prisma: { tenant: { findFirst: m.tenant }, fournisseurConnexion: { deleteMany: m.del }, auditLog: { create: m.audit } } }));
+vi.mock('@/lib/fournisseurs/couper', () => ({ couperFournisseur: async () => ({ effacees: 1, revocation: 'sans_point' }) }));
 vi.mock('@/lib/fournisseurs/essais', async (orig) => ({ ...(await orig<typeof import('@/lib/fournisseurs/essais')>()), lancerEssai: m.essai }));
 
 import { POST } from '@/app/api/admin/integrations/route';
@@ -69,7 +70,7 @@ describe('POST /api/admin/integrations', () => {
     expect((await POST(req({ action: 'essai', fournisseur: 'microsoft', tenantId: TENANT, essai: 'dernier_mail' }))).status).toBe(200);
     expect(m.essai).toHaveBeenCalledWith(expect.objectContaining({ tenantId: TENANT, acteur: 'admin:a@v' }));
     const r = await POST(req({ action: 'deconnecter', fournisseur: 'microsoft', tenantId: TENANT }));
-    expect(await r.json()).toEqual({ effacees: 1 });
+    expect(await r.json()).toEqual({ effacees: 1, revocation: 'sans_point' });
     expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: 'fournisseur.deconnecte' }) }));
   });
 });

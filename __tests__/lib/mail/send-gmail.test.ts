@@ -22,6 +22,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { ouvrirJeton } from '@/lib/auth/jetons-comptes';
 
 import {
   sendGmailAsUser,
@@ -31,6 +32,9 @@ import {
   MailProviderNotLinkedError,
   MailNeedsReauthError,
   MailProviderUnreachableError,
+  MailDailyQuotaError,
+  PLAFONDS_GMAIL,
+  plafondGmail,
   type GmailClientLike,
 } from '@/lib/mail/send-gmail';
 
@@ -85,7 +89,7 @@ function makeFakePrisma(seed: {
         return accounts.filter(
           (a) =>
             a.userId === where.userId &&
-            a.provider === where.provider &&
+            (typeof where.provider === 'string' ? a.provider === where.provider : where.provider.in.includes(a.provider)) &&
             (where.mailSendNeedsReauth === undefined ||
               a.mailSendNeedsReauth === where.mailSendNeedsReauth),
         );
@@ -98,6 +102,8 @@ function makeFakePrisma(seed: {
       },
     },
     mailEvent: {
+      count: async ({ where }: any) =>
+        mailEvents.filter((m) => (where.accountId !== undefined ? (m as any).accountId === where.accountId : m.userId === where.userId) && m.provider === where.provider && m.status === where.status && m.sentAt >= where.sentAt.gte).length,
       findUnique: async ({ where }: any) =>
         mailEvents.find((m) => m.idempotencyKey === where.idempotencyKey) ?? null,
       create: async ({ data }: any) => {
@@ -297,7 +303,9 @@ describe('sendGmailAsUser — refresh logic', () => {
       buildGmailClient: () => makeGmailClientOk('gmail_msg_after_refresh'),
     });
 
-    expect(fake.__accounts[0].access_token).toBe('fresh_access');
+    // VER-290 : le jeton renouvelé est rangé scellé.
+    expect(fake.__accounts[0].access_token).toMatch(/^j1\./);
+    expect(ouvrirJeton(fake.__accounts[0], 'access_token', fake.__accounts[0].access_token)).toBe('fresh_access');
     expect(fake.__accounts[0].expires_at).toBeGreaterThan(Math.floor(Date.now() / 1000));
   });
 
@@ -560,5 +568,37 @@ describe('sendGmailAsUser — v1.1 mailAccountId resolution', () => {
       { prisma: fake as any, buildGmailClient: () => makeGmailClientOk('msg_pro') },
     );
     expect(result.mailAccountIdUsed).toBe('acc_pro');
+  });
+});
+
+describe('plafond journalier Gmail (VER-296)', () => {
+  // Le plafond se compte par BOÎTE (VER-296) : les envois portent la boîte du compte de baseSeed.
+  const envoisDeLaVeille = (n: number, ilYaH: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `evt_q${i}`, userId: USER_ID, accountId: baseSeed().accounts[0].id, appSource: 'notifuse', provider: 'google', recipient: `c${i}@example.com`, subject: 's',
+      providerMessageId: `m${i}`, status: 'sent', errorMessage: null, idempotencyKey: `q-${ilYaH}-${i}`, sentAt: new Date(Date.now() - ilYaH * 3_600_000),
+    }));
+
+  it('compte Gmail gratuit : 450 envois sur 24 h, le suivant est refusé net, sans appel à Gmail', async () => {
+    const seed = baseSeed();
+    seed.users = [{ id: USER_ID, email: 'alice@gmail.com' }];
+    seed.mailEvents = envoisDeLaVeille(PLAFONDS_GMAIL.gratuit, 2);
+    let appele = false;
+    const fake = makeFakePrisma(seed);
+    await expect(sendGmailAsUser(USER_ID, params({ idempotencyKey: 'q-neuf' }), {
+      prisma: fake as any,
+      buildGmailClient: () => { appele = true; return makeGmailClientOk('NEVER'); },
+    })).rejects.toBeInstanceOf(MailDailyQuotaError);
+    expect(appele).toBe(false);
+  });
+
+  it('les envois de plus de 24 h ne comptent plus ; Workspace a un plafond plus haut', async () => {
+    expect(plafondGmail('a@gmail.com')).toBe(450);
+    expect(plafondGmail('a@entreprise.fr')).toBe(1800);
+    const seed = baseSeed();
+    seed.users = [{ id: USER_ID, email: 'alice@gmail.com' }];
+    seed.mailEvents = envoisDeLaVeille(PLAFONDS_GMAIL.gratuit, 25);
+    const r = await sendGmailAsUser(USER_ID, params({ idempotencyKey: 'q-apres' }), { prisma: makeFakePrisma(seed) as any, buildGmailClient: () => makeGmailClientOk('gm_ok') });
+    expect(r.messageId).toBe('gm_ok');
   });
 });

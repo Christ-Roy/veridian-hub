@@ -11,6 +11,9 @@ import { z } from 'zod';
 
 import { writeAuditLog } from '@/lib/admin/audit-log';
 
+import { iconeDuSite } from './favicon';
+import { marqueDe } from './marques';
+
 export const ICONES = ['stripe', 'erp', 'mail', 'drive', 'agenda', 'site', 'autre'] as const;
 export type IconeLien = (typeof ICONES)[number];
 export const LIENS_MAX = 20;
@@ -37,18 +40,19 @@ export const Lien = z.strictObject({
 export const Liens = z.array(Lien).max(LIENS_MAX);
 export type LienEntree = z.input<typeof Lien>;
 
-export type LienVu = { id: string; nom: string; url: string; description: string | null; icone: IconeLien; acces: 'tous' | 'admins' };
+export type LienVu = { id: string; nom: string; url: string; description: string | null; icone: IconeLien; acces: 'tous' | 'admins'; imageUrl: string | null };
 export type OutilsDUneOrganisation = { tenantId: string; nom: string; liens: LienVu[] };
 
 type Db = Pick<PrismaClient, 'organisationLien' | 'tenant' | 'tenantMember' | 'organisation' | '$transaction' | 'auditLog'>;
 
-const vu = (l: { id: string; nom: string; url: string; description: string | null; icone: string; acces: string }): LienVu => ({
+const vu = (l: { id: string; nom: string; url: string; description: string | null; icone: string; acces: string; imageUrl: string | null }): LienVu => ({
   id: l.id,
   nom: l.nom,
   url: l.url,
   description: l.description,
   icone: (ICONES as readonly string[]).includes(l.icone) ? (l.icone as IconeLien) : 'autre',
   acces: l.acces === 'admins' ? 'admins' : 'tous',
+  imageUrl: l.imageUrl,
 });
 
 export async function lireLiens(db: Pick<PrismaClient, 'organisationLien'>, tenantId: string): Promise<LienVu[]> {
@@ -56,14 +60,22 @@ export async function lireLiens(db: Pick<PrismaClient, 'organisationLien'>, tena
   return l.map(vu);
 }
 
-/** Remplace la liste. Relue après écriture : ce qui est rendu est ce que les membres verront. */
-export async function reglerLiens(db: Db, d: { tenantId: string; liens: z.infer<typeof Liens>; acteur: string }): Promise<{ liens: LienVu[] } | { refus: 'tenant_introuvable' }> {
+/**
+ * Remplace la liste. Relue après écriture : ce qui est rendu est ce que les membres verront. L'icône d'un outil sans marque reconnue est lue sur
+ * son site à ce moment-là (une fois, bornée) : `trouverIcone` est remplaçable en test.
+ */
+export async function reglerLiens(
+  db: Db,
+  d: { tenantId: string; liens: z.infer<typeof Liens>; acteur: string },
+  trouverIcone: (url: string) => Promise<string | null> = iconeDuSite,
+): Promise<{ liens: LienVu[] } | { refus: 'tenant_introuvable' }> {
   const t = await db.tenant.findFirst({ where: { id: d.tenantId, deletedAt: null }, select: { id: true } });
   if (!t) return { refus: 'tenant_introuvable' };
+  const images = await Promise.all(d.liens.map((l) => (marqueDe(l.url) ? null : trouverIcone(l.url).catch(() => null))));
   await db.$transaction([
     db.organisationLien.deleteMany({ where: { tenantId: d.tenantId } }),
     ...d.liens.map((l, i) =>
-      db.organisationLien.create({ data: { tenantId: d.tenantId, nom: l.nom, url: l.url, description: l.description ?? null, icone: l.icone, acces: l.acces, ordre: i, posePar: d.acteur } }),
+      db.organisationLien.create({ data: { tenantId: d.tenantId, nom: l.nom, url: l.url, description: l.description ?? null, icone: l.icone, acces: l.acces, imageUrl: images[i], ordre: i, posePar: d.acteur } }),
     ),
   ]);
   await writeAuditLog(db as unknown as PrismaClient, { action: 'organisation.liens_regles', actor: d.acteur, targetType: 'tenant', targetId: d.tenantId, payload: { liens: d.liens.map((l) => ({ nom: l.nom, hote: new URL(l.url).hostname, acces: l.acces })) } });

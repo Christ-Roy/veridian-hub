@@ -19,6 +19,8 @@
 import { NextResponse } from 'next/server';
 
 import { getCurrentUser } from '@/lib/auth/get-user';
+import { MAIL_PROVIDER } from '@/lib/mail/gmail-oauth';
+import { revoquerGmail } from '@/lib/mail/revoquer-gmail';
 import { prisma } from '@/lib/prisma';
 
 export const runtime = 'nodejs';
@@ -33,10 +35,10 @@ export async function POST() {
   const account = await prisma.account.findFirst({
     where: {
       userId: user.id,
-      provider: 'google',
+      provider: { in: [MAIL_PROVIDER, 'google'] },
       mailSendScope: { not: null },
     },
-    select: { id: true, refresh_token: true },
+    select: { id: true, provider: true, providerAccountId: true, refresh_token: true },
   });
 
   if (!account) {
@@ -51,30 +53,7 @@ export async function POST() {
   // Timeout 5s OBLIGATOIRE : sans AbortController, si Google est lent/down, la
   // requête disconnect HANG indéfiniment (le user reste bloqué sur "déconnexion").
   // Un best-effort ne doit jamais pouvoir bloquer la requête.
-  if (account.refresh_token) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    try {
-      await fetch(
-        `https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(account.refresh_token)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          signal: controller.signal,
-        },
-      );
-    } catch (err) {
-      console.warn(
-        JSON.stringify({
-          tag: '[mail-oauth]',
-          msg: 'revoke_failed_continuing',
-          error: err instanceof Error ? err.message : String(err),
-        }),
-      );
-    } finally {
-      clearTimeout(timer);
-    }
-  }
+  await revoquerGmail(account);
 
   await prisma.account.update({
     where: { id: account.id },

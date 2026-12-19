@@ -72,7 +72,8 @@ const NOMS: Record<CleApp, string> = {
   cms: 'CMS',
   crm: 'CRM',
   academy: 'Academy',
-  builder: 'Veridian Builder',
+  // Le sélecteur préfixe « Veridian » : le nom seul, sinon « Veridian Veridian Builder » (vu le 18/12).
+  builder: 'Builder',
 };
 const ORDRE: CleApp[] = ['prospection', 'notifuse', 'analytics', 'cms', 'crm', 'academy', 'builder'];
 

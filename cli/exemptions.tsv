@@ -1,0 +1,141 @@
+# Routes du Hub sans commande dans `hub` (admin) ni `veridian` (client), chacune motivée. Lu par scripts/ci/api-reference.py.
+# Colonnes (tabulation) : méthode, route, nature, motif.
+#   machine    appelée par un programme (app signée, tâche planifiée, webhook, protocole), jamais par une personne
+#   ecran      geste humain dans un navigateur par nature (consentement, preuve récente, paiement, retour d'un fournisseur) ; le motif dit l'équivalent CLI s'il existe
+#   a_couvrir  dette du 15/12/2026 : une commande est attendue. Aucune nouvelle ligne de cette nature n'est acceptée (le garde la refuse) : une route neuve a sa commande.
+GET	/.well-known/jwks.json	machine	clés publiques des JWT, lues par les apps qui vérifient les jetons
+GET	/.well-known/oauth-authorization-server	machine	découverte OAuth (RFC 8414), lue par les clients MCP et veridian
+GET	/.well-known/oauth-protected-resource	machine	découverte de la ressource protégée (RFC 9728), lue par les clients MCP
+GET	/.well-known/oauth-protected-resource/api/mcp	machine	découverte de la ressource protégée de la porte MCP, lue par les clients MCP
+POST	/api/account/adresses	ecran	changer d'adresse : preuve récente (24 h) exigée à l'écran, preuve envoyée à la nouvelle ; la porte n'a aucune preuve récente de connexion. Pas d'équivalent CLI
+POST	/api/account/adresses/annuler	ecran	lien d'annulation reçu par l'ANCIENNE adresse (72 h) : un clic de la personne, jamais un script
+DELETE	/api/account/connected-providers/[provider]	ecran	retirer une méthode de connexion : preuve récente dans le navigateur (sécurité du compte)
+POST	/api/account/federation	ecran	relier ou délier son compte au fournisseur de son organisation : aller-retour chez le fournisseur
+POST	/api/account/password	ecran	mot de passe : saisi par la personne, jamais passé à un CLI ni à une IA
+PATCH	/api/account/profile	ecran	nom : outil hub.nom_modifier (veridian hub nom_modifier) ; adresse : écran, preuve récente (24 h) exigée, que la porte n'a pas
+GET	/api/account/recent-subscription	ecran	retour de paiement Stripe affiché après le Checkout
+POST	/api/account/sessions/revoke-all	ecran	se déconnecter partout : geste à l'écran ; coupe aussi la session de l'appelant, sans preuve récente côté porte
+POST	/api/admin/delegation/poignee	machine	épreuve de batterie (comptes de test marqués seulement), appelée par e2e/systeme-sso
+POST	/api/admin/emprunt	ecran	entrer chez un client depuis l'écran d'administration (session d'admin, jamais la clé) ; équivalent CLI : hub open
+POST	/api/admin/integrations	ecran	banc d'essai provisoire de la page Intégrations (session d'admin, même origine, ses propres comptes)
+POST	/api/admin/notifuse/magic-link	ecran	exige une session d'admin du navigateur ; équivalent CLI : hub impersonate
+POST	/api/apps/porte-locale	machine	appelée par les apps signées (porte locale, CONTRAT-HUB §6bis.8.0.1)
+GET	/api/auth/[...nextauth]	ecran	moteur Auth.js du navigateur ; équivalent CLI : veridian login
+POST	/api/auth/[...nextauth]	ecran	moteur Auth.js du navigateur ; équivalent CLI : veridian login
+GET	/api/auth/bounce/complete	ecran	rebond du navigateur vers une app (session Hub ouverte)
+GET	/api/auth/bounce/prepare	ecran	rebond du navigateur vers une app
+POST	/api/auth/callback/google-one-tap	ecran	connexion Google One Tap dans la page
+POST	/api/auth/code/demander	ecran	connexion par code reçu par mail, demandée par la personne sur la page de connexion ; équivalent CLI : veridian login
+POST	/api/auth/email-proof/confirm	ecran	preuve d'adresse par le lien reçu
+POST	/api/auth/email-proof/send	ecran	envoi du lien de preuve d'adresse, depuis la page de la personne
+POST	/api/auth/emprunt/sortir	ecran	l'administrateur quitte un emprunt et retrouve sa session
+GET	/api/auth/federation/callback	ecran	retour du fournisseur OIDC d'une organisation
+POST	/api/auth/federation/premiere	ecran	première entrée par le fournisseur d'une organisation
+GET	/api/auth/federation/prouver	ecran	preuve d'adresse par le fournisseur d'une organisation
+POST	/api/auth/federation/prouver	ecran	preuve d'adresse par le fournisseur d'une organisation
+POST	/api/auth/federation/saml	ecran	retour SAML (POST du fournisseur via le navigateur)
+GET	/api/auth/federation/saml/suite	ecran	suite du retour SAML dans le navigateur
+GET	/api/auth/impersonate-callback	ecran	arrivée d'un emprunt dans le navigateur ; équivalent CLI : hub open
+POST	/api/auth/impersonate-set	ecran	pose du cookie d'emprunt ; équivalent CLI : hub open
+POST	/api/auth/methode	ecran	aiguillage de la page de connexion selon le domaine de l'adresse
+POST	/api/auth/mfa/resend	ecran	code de double authentification, saisi par la personne
+POST	/api/auth/mfa/start	ecran	code de double authentification, saisi par la personne
+POST	/api/auth/mfa/toggle	ecran	activer ou couper la double authentification : preuve récente, sécurité du compte
+POST	/api/auth/mfa/verify	ecran	code de double authentification, saisi par la personne
+POST	/api/auth/session-hint/clear	ecran	indice de session du navigateur (connexion silencieuse des apps)
+POST	/api/auth/session-hint/refresh	ecran	indice de session du navigateur (connexion silencieuse des apps)
+POST	/api/auth/signup	ecran	inscription par la page ; équivalent admin : hub users:create
+POST	/api/billing/checkout	ecran	paiement Stripe Checkout : la carte se saisit chez Stripe, par la personne
+POST	/api/coffre	ecran	poser un secret : la valeur se saisit à l'écran, jamais en argument d'outil (docs/COFFRE.md, docs/MON-IA.md)
+PUT	/api/coffre/[id]	ecran	faire tourner un secret : la nouvelle valeur se saisit à l'écran, jamais en argument d'outil (docs/COFFRE.md)
+POST	/api/coffre/alerte	machine	alerte de volume du Worker coffre-clients, signée
+POST	/api/coffre/app	machine	jeton de lecture du coffre pour une app signée
+GET	/api/config	machine	configuration publique lue par les pages
+POST	/api/connecteurs	ecran	brancher un connecteur : preuve récente et consentement chez le fournisseur dans le navigateur (retour /api/connecteurs/retour)
+GET	/api/connecteurs/retour	ecran	retour du fournisseur après consentement (navigateur)
+POST	/api/cron/alerte	machine	tâche planifiée (CRON_SECRET), jouée par all-cron
+POST	/api/cron/cleanup-orphan-users	machine	tâche planifiée (CRON_SECRET), jouée par all-cron
+GET	/api/cron/cleanup-trials	machine	tâche planifiée (CRON_SECRET), jouée par all-cron
+POST	/api/cron/cleanup-trials	machine	tâche planifiée (CRON_SECRET), jouée par all-cron
+GET	/api/cron/reconcile-tenants	machine	tâche planifiée (CRON_SECRET) ; équivalent admin : hub reconcile
+POST	/api/cron/reconcile-tenants	machine	tâche planifiée (CRON_SECRET) ; équivalent admin : hub reconcile
+GET	/api/cron/trial-drift-detection	machine	tâche planifiée (CRON_SECRET), jouée par all-cron
+POST	/api/cron/trial-drift-detection	machine	tâche planifiée (CRON_SECRET), jouée par all-cron
+GET	/api/cron/trial-tick	machine	tâche planifiée (CRON_SECRET), toutes les 30 min
+POST	/api/cron/trial-tick	machine	tâche planifiée (CRON_SECRET), toutes les 30 min
+POST	/api/csp	machine	rapports de violation CSP envoyés par le navigateur
+POST	/api/delegation/jeton	machine	jeton de délégation demandé par une app signée
+POST	/api/delegation/paires	machine	appelée par une app signée (jeton de délégation), jamais par une personne ; les liaisons se lisent par hub.integrations_lister
+POST	/api/delegation/poignees	machine	poignées de délégation demandées par une app après l'OIDC (id_token)
+POST	/api/evenements/analytics/lot	machine	événements poussés par Analytics, signés
+POST	/api/evenements/notifuse	machine	événements poussés par Mail, signés
+POST	/api/evenements/notifuse/lot	machine	événements poussés par Mail, signés
+POST	/api/fournisseurs/[fournisseur]/consentement	ecran	consentement chez Microsoft, Google ou Infomaniak (navigateur)
+POST	/api/fournisseurs/[fournisseur]/jeton	machine	jeton d'un fournisseur rendu à une app signée
+GET	/api/fournisseurs/[fournisseur]/retour	ecran	retour du fournisseur après consentement (navigateur)
+GET	/api/gmail/connect	ecran	consentement Google pour l'envoi Gmail (navigateur)
+GET	/api/gmail/connect/callback	ecran	retour Google après consentement (navigateur)
+POST	/api/gmail/disconnect	ecran	débrancher Gmail : geste à l'écran ; reconnecter exige un consentement Google dans le navigateur
+GET	/api/hub/connexions-ia	machine	assistants IA reliés à un compte, lus par les apps signées
+POST	/api/ia/abonnement	ecran	abonnement Claude de Mon IA : connexion chez Anthropic dans le navigateur, engagement de dépense (loi 1)
+POST	/api/ia/activation	ecran	interrupteur de Mon IA par app : une IA ne s'ouvre pas elle-même l'accès aux apps, allumé à la main (docs/MON-IA.md)
+GET	/api/ia/atelier/connecter	ecran	connexion de l'atelier IA depuis la page Mon IA
+POST	/api/ia/atelier/connecter	ecran	connexion de l'atelier IA depuis la page Mon IA
+POST	/api/ia/atelier/fermer	ecran	fermer l'atelier : débranche l'abonnement Claude et coupe le volume, sans preuve récente côté porte
+POST	/api/ia/atelier/lecture-seule	machine	appelée par l'atelier IA, signée par lui ; jamais par une personne
+POST	/api/ia/atelier/outil	machine	appelée par l'atelier IA pour un tour de conversation, signée par lui ; les outils sont ceux de la porte
+DELETE	/api/ia/branchement	ecran	débrancher une IA : geste à l'écran ; la porte n'a aucune preuve récente, un jeton volé couperait l'IA sans trace (docs/MON-IA.md)
+POST	/api/ia/branchement	ecran	brancher une IA avec sa clé : saisie par la personne, jamais en argument (docs/MON-IA.md)
+POST	/api/ia/chat	ecran	fenêtre de discussion du tableau de bord
+POST	/api/ia/etat	ecran	état de la fenêtre de discussion (affichée seulement si elle répond)
+GET	/api/ia/fil	ecran	fil de la fenêtre de discussion du tableau de bord
+POST	/api/ia/v1/chat/completions	machine	API compatible OpenAI, appelée par le chat natif du CRM avec sa clé
+GET	/api/ia/v1/models	machine	API compatible OpenAI, appelée par le chat natif du CRM avec sa clé
+POST	/api/integrations/confirmer	ecran	le clic du propriétaire qui confirme une liaison : preuve récente, jamais un emprunt
+POST	/api/invitations/[token]/accept	ecran	la personne invitée accepte, avec sa session
+GET	/api/invitations/[token]/verify	ecran	page d'invitation ouverte par la personne invitée
+POST	/api/invitations/create	machine	invitation demandée par une app signée
+POST	/api/mail/send-as-user	machine	envoi au nom d'une personne, par une app signée
+DELETE	/api/mcp	machine	protocole MCP (fin de session) des harnais d'IA ; veridian passe par POST /api/mcp
+GET	/api/mcp	machine	protocole MCP (flux) des harnais d'IA ; veridian passe par POST /api/mcp
+GET	/api/mcp/liens-installation	ecran	liens d'installation affichés sur la page Mon IA ; équivalent CLI : veridian kit install
+GET	/api/me/lite	machine	en-tête de compte lu par le front des apps (CORS)
+POST	/api/oauth/authorize	ecran	consentement OAuth d'un client MCP, par la personne
+POST	/api/oauth/device/decision	ecran	la personne valide le code affiché par veridian login
+POST	/api/oauth/register	machine	enregistrement dynamique d'un client MCP (RFC 7591)
+POST	/api/oidc/interne/compte	machine	service hub-oidc (fournisseur OIDC) vers le Hub
+POST	/api/oidc/interne/fin-session	machine	service hub-oidc (fournisseur OIDC) vers le Hub
+POST	/api/oidc/interne/session	machine	service hub-oidc (fournisseur OIDC) vers le Hub
+GET	/api/onboarding/[token]	ecran	lien de première connexion ouvert par la personne invitée ; équivalent admin : hub invite
+POST	/api/onboarding/[token]/activate	ecran	activation par la personne invitée (elle choisit sa connexion)
+POST	/api/onboarding/[token]/renouveler	ecran	renouvellement d'un lien expiré par la personne ; équivalent admin : hub invite
+GET	/api/onboarding/qualification	ecran	questionnaire d'arrivée
+POST	/api/onboarding/qualification	ecran	questionnaire d'arrivée
+POST	/api/organisations/active	ecran	choisir l'organisation active : cookie de navigateur (veridian_org) ; le CLI vise son organisation à chaque appel (espace=<slug>, veridian --org, docs/CONTRAT-CLI.md §7.3)
+POST	/api/organisations/activite	machine	appelée par Academy avec une signature à nonce : l'activité d'un membre, jamais une personne
+POST	/api/organisations/comptes-service	ecran	créer un compte de service : le secret n'est rendu qu'une fois et ne doit pas entrer dans la conversation d'une IA (docs/CONTRAT-CLI.md §6.1) ; écran /dashboard/organisation
+POST	/api/organisations/connexion	ecran	connexion obligatoire de mon organisation : preuve récente de 24 h de la session web (lib/auth/recent-auth.ts), qu'un jeton CLI ne porte pas ; propriétaire seul (écran /dashboard/organisation)
+POST	/api/organisations/fournisseur	ecran	fournisseur d'identité de mon organisation : essai de connexion par la personne avant l'enregistrement (admin : hub org idp)
+POST	/api/organisations/lire	machine	document d'organisation relu par une app signée (rattrapage)
+GET	/api/pricing/plans	machine	grille publique lue par les pages de prix
+GET	/api/public/org/[id]/logo	machine	logo public d'une organisation, lu par les apps et les mails
+GET	/api/tenants/[tenantId]/billing-state	machine	état de facturation lu par une app signée
+POST	/api/tenants/retry	ecran	relance d'une app en échec depuis le tableau de bord ; équivalent admin : hub reconcile
+POST	/api/tenants/start	ecran	première ouverture d'une app depuis le tableau de bord (l'espace naît) ; équivalent CLI : la première commande sur l'app
+GET	/api/tenants/status	ecran	état d'ouverture des apps affiché au tableau de bord ; équivalent CLI : veridian hub mon_compte
+GET	/api/users/[userId]/mail-accounts	machine	comptes d'envoi lus par une app signée
+POST	/api/users/[userId]/mail-accounts/[accountId]/default	machine	compte d'envoi par défaut posé par une app signée
+GET	/api/users/by-email	machine	recherche par adresse, par une app signée
+GET	/api/vivant	machine	sonde de vie (Traefik, Nomad)
+POST	/api/webhooks	machine	webhook Stripe, signé
+POST	/api/webhooks/notifuse	machine	webhook de Mail, signé
+POST	/api/webhooks/prospection	machine	webhook de Prospection, signé
+POST	/auth/reset_password	ecran	réinitialisation du mot de passe par la personne
+GET	/connexion/[slug]	ecran	porte de connexion d'une organisation (/connexion/<alias>)
+POST	/api/organisations/membres	ecran	invitation depuis l'écran Membres (propriétaire ou admin) ; même passage que `hub org importer`
+PATCH	/api/organisations/nom	ecran	renommage de l'espace depuis Paramètres (propriétaire) ; pas de commande CLI pour le nom d'espace
+POST	/api/account/supprimer	ecran	supprimer son compte : geste irréversible de la personne, adresse retapée et preuve récente, jamais par un CLI ni une IA
+GET	/api/mail/gmail/compte	machine	compte Gmail relié, lu par Notifuse (compte de service plateforme mail:envoi) au retour du consentement
+POST	/api/mail/gmail/envoyer	machine	envoi du MIME de Notifuse par le Gmail relié (compte de service plateforme mail:envoi), jamais un geste humain
+GET	/api/mail/gmail/comptes	machine	boîtes Gmail reliées et limite du plan, lues par Notifuse (compte de service plateforme mail:envoi)
+POST	/api/mail/gmail/deconnecter	machine	déconnexion d une boîte Gmail demandée par Notifuse (compte de service plateforme mail:envoi), révoquée chez Google

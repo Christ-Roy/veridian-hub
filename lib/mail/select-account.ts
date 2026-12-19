@@ -24,8 +24,9 @@
 
 import type { PrismaClient } from '@prisma/client';
 
+import { ouvrirJeton } from '@/lib/auth/jetons-comptes';
 import { prisma as defaultPrisma } from '@/lib/prisma';
-import { scopeIncludesGmailSend } from './gmail-oauth';
+import { MAIL_PROVIDER, scopeIncludesGmailSend } from './gmail-oauth';
 import {
   MailUserNotFoundError,
   MailProviderNotLinkedError,
@@ -39,12 +40,16 @@ export class MailAccountNotFoundError extends Error {
 export type SelectedAccount = {
   id: string;
   provider: string;
+  providerAccountId: string;
+  /** En clair, en mémoire seulement : la base ne garde que le scellé (VER-290, lib/auth/jetons-comptes.ts). */
   refresh_token: string | null;
   access_token: string | null;
   expires_at: number | null;
   mailSendScope: string | null;
   mailSendNeedsReauth: boolean;
   isDefaultForMail: boolean;
+  /** VER-296 : adresse de la boîte reliée (expéditeur), null pour une liaison d'avant le 19/12. */
+  mailAddress?: string | null;
 };
 
 export type SelectAccountDeps = {
@@ -54,12 +59,14 @@ export type SelectAccountDeps = {
 const ACCOUNT_SELECT = {
   id: true,
   provider: true,
+  providerAccountId: true,
   refresh_token: true,
   access_token: true,
   expires_at: true,
   mailSendScope: true,
   mailSendNeedsReauth: true,
   isDefaultForMail: true,
+  mailAddress: true,
 } as const;
 
 /**
@@ -123,12 +130,14 @@ export async function selectMailAccount(
     return {
       id: account.id,
       provider: account.provider,
-      refresh_token: account.refresh_token,
-      access_token: account.access_token,
+      providerAccountId: account.providerAccountId,
+      refresh_token: ouvrirJeton(account, 'refresh_token', account.refresh_token),
+      access_token: ouvrirJeton(account, 'access_token', account.access_token),
       expires_at: account.expires_at,
       mailSendScope: account.mailSendScope,
       mailSendNeedsReauth: account.mailSendNeedsReauth,
       isDefaultForMail: account.isDefaultForMail,
+      mailAddress: account.mailAddress,
     };
   }
 
@@ -136,7 +145,8 @@ export async function selectMailAccount(
   const candidates = await prisma.account.findMany({
     where: {
       userId,
-      provider: 'google',
+      // VER-296 : les boîtes reliées pour l'envoi (MAIL_PROVIDER) ; `google` reste lu pour une liaison d'avant le 19/12 (aucune en prod).
+      provider: { in: [MAIL_PROVIDER, 'google'] },
       mailSendNeedsReauth: false,
     },
     select: ACCOUNT_SELECT,
@@ -155,5 +165,9 @@ export async function selectMailAccount(
     );
   }
 
-  return eligible;
+  return {
+    ...eligible,
+    refresh_token: ouvrirJeton(eligible, 'refresh_token', eligible.refresh_token),
+    access_token: ouvrirJeton(eligible, 'access_token', eligible.access_token),
+  };
 }

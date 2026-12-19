@@ -93,6 +93,17 @@ export async function tousEspaces(db: DbEspaces, hubUserId: string, preuve: Preu
     ...siens.map((t) => ({ id: t.id, nom: t.name, slug: t.slug, role: 'proprietaire', status: t.status })),
     ...lus.map((t) => ({ id: t.id, nom: t.name, slug: t.slug, role: autres.find((m) => m.tenantId === t.id)?.role ?? 'membre', status: t.status })),
   ];
+  // Le nom d'une organisation est celui qu'elle s'est donné (`organisation.nom_affiche`, `hub org regler --nom`), pas celui du tenant né à
+  // l'inscription (13/12 : « La Maison de la Plomberie » s'affichait « guilhem.jacquet », et `veridian --org <nom>` ne la trouvait pas).
+  const noms = tous.length
+    ? await Promise.resolve()
+        .then(() => db.organisation.findMany({ where: { tenantId: { in: tous.map((t) => t.id) } }, select: { tenantId: true, nomAffiche: true } }))
+        .catch(() => [])
+    : [];
+  for (const t of tous) {
+    const n = (noms ?? []).find((o) => o.tenantId === t.id)?.nomAffiche?.trim();
+    if (n) t.nom = n;
+  }
   const sans = ({ status: _s, ...e }: (typeof tous)[number]): Espace => e;
   const closes = await fermees(db, hubUserId, preuve);
   const close = (id: string) => closes.find((f) => f.tenantId === id);

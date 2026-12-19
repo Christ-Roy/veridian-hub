@@ -188,20 +188,35 @@ param `?mail_status=` qui vaut `connected` | `denied` | `invalid_state` |
 `oauth_failed` | `email_mismatch`. (Côté flow Hub interne, le param
 s'appelle `status` et non `mail_status` — distinction volontaire.)
 
-**Exemple Notifuse** (cf `console/.../veridian_mail_account_settings.tsx`) :
-```
-https://app.veridian.site/dashboard/settings/mail
-  ?return=https://notifuse.app.veridian.site/console/workspace/<id>/settings/mail-account
-  &add=1&provider=google
-```
-→ rebond final :
-```
-https://notifuse.app.veridian.site/console/workspace/<id>/settings/mail-account?mail_status=connected
-```
+**Notifuse, « Connecter Gmail » (VER-296/297, convenu avec la session Notifuse le 19/12)** : autant de boîtes que le plan le permet,
+comme Lemlist (freemium 5 par organisation, `provisionne_max` illimité, `lib/mail/profils.ts`).
 
-Note : en v1, l'user verra le warning Google **"Google hasn't verified this app"**
-au consent. Acceptable beta privée (100 slots dispo). Brand verification
-Google Trust & Safety à demander avant ouverture publique large.
+1. Le bouton des profils d'envoi ouvre en **fenêtre surgissante** (Google refuse son consentement dans un cadre) :
+   ```
+   https://app.veridian.site/api/gmail/connect?return=https://notifuse.app.veridian.site/console/workspace/<ws>/settings/sending-profiles
+   ```
+   (staging : `hub.staging.veridian.site` et `notifuse.staging.veridian.site`). Session Hub requise ; une session d'assistance est
+   refusée (`impersonation_interdite`). **N'importe quelle boîte** se relie (boîte principale derrière un alias, boîte de prospection
+   d'équipe) : le consentement prouve la possession, Google vérifie l'adresse. Elle est rattachée à qui consent et à son organisation,
+   rangée sous le fournisseur `gmail-envoi` (jamais `google` : elle n'ouvre AUCUNE session).
+2. Retour `?mail_status=` : `connected` | `limit_reached` (rien gardé) | `deja_relie` (boîte reliée par une autre personne : elle ne
+   change pas de main) | `denied` | `invalid_state` | `oauth_failed`. La fenêtre se ferme, la page mère lit
+   `GET /api/mail/gmail/comptes?hub_user_id=<uuid>` → `{ comptes: [{ email, type: gratuit|workspace, account_id, needs_reauth,
+   plafond_jour }], limite: int|null }` et crée un profil par boîte (idempotent par `account_id`). `GET /api/mail/gmail/compte` reste
+   pour une seule boîte.
+3. Envoi : `POST /api/mail/gmail/envoyer` `{ hub_user_id, account_id (obligatoire), raw_mime_base64, idempotency_key (uuid v4, id du
+   message Notifuse), app_source: "notifuse" }`. Notifuse construit le MIME ; le Hub exige `From` = adresse de CETTE boîte et UN
+   destinataire, journalise destinataire, objet et boîte (jamais le corps). Réponses : 200 `{ message_id, sent_at, idempotent_replay }`,
+   404 `non_relie`, 412 `needs_reauth` (Notifuse met le profil en pause), 422 `from_mismatch` | `un_seul_destinataire` |
+   `mime_illisible`, 413 `mime_trop_gros`, 429 `quota_gmail_journalier` `{ limite, envoyes }` (Notifuse reporte), 503.
+4. Déconnexion : `POST /api/mail/gmail/deconnecter` `{ hub_user_id, account_id }` → révoquée chez Google puis effacée ; 200
+   `{ revocation }`, 404 `non_relie` (partie, ou pas à elle).
+5. Authentification des quatre routes : `Authorization: Bearer mcps_…` d'un **compte de service plateforme** de portée `mail:envoi`
+   (`POST /api/oauth/token`, `client_credentials`, 1 h). Le jeton Google ne quitte jamais le Hub.
+6. Plafond : par BOÎTE, 24 h glissantes, 90 % des limites Google (450 gmail.com, 1 800 Workspace). Avant l'approbation Google, le
+   projet est limité à 100 utilisateurs à vie : seules nos boîtes de test se relient.
+
+`console/.../veridian_mail_account_settings.tsx` n'existe plus chez Notifuse (abandonné le 13/06).
 
 ## 5. Sécurité
 
@@ -215,9 +230,9 @@ Google Trust & Safety à demander avant ouverture publique large.
   FK cascade `mail_events.user_id → users.id` garantit la purge en cas de
   suppression user. Rétention longue acceptable pour audit, purge ≥6 mois
   via cron P3+.
-- **Tokens** : `refresh_token` jamais loggué en clair. Stocké en DB sans
-  encryption au repos (politique cohérente avec les tokens Auth.js
-  existants — chiffrer toute la colonne nécessiterait migration cross-app).
+- **Tokens** : chiffrés au repos depuis VER-290 (19/12/2026) : `refresh_token` et
+  `access_token` scellés AES-256-GCM sous le trousseau `JETONS_CLES`, liés à leur
+  ligne ; aucun `id_token` gardé ; jamais journalisés. docs/JETONS-AU-REPOS.md.
 - **Scope sensitive** : gmail.send n'est PAS un scope restricted Google
   (pas besoin de Security Assessment $$$$). Brand verification simple
   suffit pour publication.

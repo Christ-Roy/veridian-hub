@@ -65,10 +65,10 @@ export const FOURNISSEURS: Readonly<Record<string, Fournisseur>> = {
     base: ['openid', 'email', 'profile'],
     usages: {
       mail: ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send'],
-      agenda: ['https://www.googleapis.com/auth/calendar.readonly'],
+      agenda: ['https://www.googleapis.com/auth/calendar.events.readonly'],
       contacts: ['https://www.googleapis.com/auth/contacts.readonly'],
-      fichiers: ['https://www.googleapis.com/auth/drive.metadata.readonly'],
-      searchconsole: ['https://www.googleapis.com/auth/webmasters.readonly'],
+      // 19/12 (VER-289, dossier de vérification Google) : Drive (portée RESTREINTE) et Search Console retirés, ils ne servaient qu'au banc de
+      // l'admin. Chaque portée de ce client est justifiée devant Google : n'en ajouter qu'avec son usage réel (__tests__/contrat/portees-google).
     },
     client: { id: 'INTEG_GOOGLE_CLIENT_ID', secret: 'INTEG_GOOGLE_CLIENT_SECRET' },
     // offline + consent : Google ne rend un refresh token qu'à ces deux conditions. include_granted_scopes : le consentement s'ajoute.

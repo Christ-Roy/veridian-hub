@@ -69,6 +69,14 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // CASA (ASVS V14.4, VER-292) : le Hub n'utilise ni caméra, ni micro, ni géolocalisation, ni USB ; une page
+        // encadrée ou injectée ne peut pas les demander en son nom. Garde : __tests__/config/next-config-permissions-policy.test.ts.
+        source: '/:path*',
+        headers: [
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), usb=()' },
+        ],
+      },
+      {
         // Tout sauf la fenêtre de l'assistant.
         source: '/((?!ia/chat).*)',
         headers: [

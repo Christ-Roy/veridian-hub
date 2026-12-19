@@ -47,7 +47,10 @@ test('chaque commande veridian citée dans llms.txt existe dans la CLI servie', 
 
 test('llms.txt ne cite que les commandes de la liste, pas de nom inventé', async () => {
   const txt = await readFile(join(RACINE, 'public', 'llms.txt'), 'utf8');
-  const connues = new Set(['login', 'whoami', 'logout', 'jeton', 'kit', 'chercher', 'help', 'install', 'update', 'notifuse', 'crm', 'prospection', 'analytics', 'academy', 'builder', 'hub', '--hub']);
+  // 15/12 : la liste vient du registre du CLI (`veridian __couverture`), jamais recopiée ici (elle avait oublié `docs` et `maj`).
+  const registre = await new Promise((ok, ko) => execFile(process.execPath, [join(RACINE, 'public', 'cli', 'veridian.mjs'), '__couverture'], (err, stdout) => (err ? ko(err) : ok(JSON.parse(stdout)))));
+  const commandes = registre.commandes.map((c) => c.nom.split(' ')[0]).filter((n) => /^[a-z]/.test(n));
+  const connues = new Set([...commandes, 'help', 'install', 'update', '--hub', 'notifuse', 'crm', 'prospection', 'analytics', 'academy', 'builder']);
   for (const m of txt.matchAll(/\bveridian ([a-z-]+)/g)) {
     assert.ok(connues.has(m[1]), `commande inconnue citée : veridian ${m[1]}`);
   }

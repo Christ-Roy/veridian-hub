@@ -10,6 +10,7 @@ function correspond(l: Ligne, where: Ligne = {}): boolean {
     if (v && typeof v === 'object' && !(v instanceof Date) && !Array.isArray(v)) {
       if ('gt' in v) return l[k] > v.gt;
       if ('in' in v) return v.in.includes(l[k]);
+      if ('notIn' in v) return !v.notIn.includes(l[k]);
       if ('not' in v) return l[k] !== v.not;
     }
     if (v === null) return l[k] === null || l[k] === undefined;

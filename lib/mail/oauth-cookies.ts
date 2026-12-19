@@ -31,6 +31,8 @@ export const ALLOWED_RETURN_HOSTS: readonly string[] = [
   'prospection.app.veridian.site',
   'analytics.app.veridian.site',
   'cms.veridian.site',
+  // VER-296 (19/12, Robert) : le CRM est la vitrine de l'envoi Gmail déposée chez Google.
+  'crm.app.veridian.site',
   // Staging équivalents (le flow OAuth Gmail réel ne tourne qu'en prod et
   // local-dev — cf gating Tailscale — mais on autorise le rebond staging
   // pour les tests E2E bout-en-bout cross-app sur le dev server).
@@ -38,6 +40,7 @@ export const ALLOWED_RETURN_HOSTS: readonly string[] = [
   'prospection.staging.veridian.site',
   'analytics.staging.veridian.site',
   'cms.staging.veridian.site',
+  'crm.staging.veridian.site',
 ];
 
 /**

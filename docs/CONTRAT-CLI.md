@@ -57,7 +57,7 @@ Le JWT d'app ne dépasse jamais la durée du jeton qui l'a produit.
 | `sub` | `hub_user_id` (UUID) | `id` du compte (UUID) | `id` du compte (UUID) |
 | `iat`, `exp`, `jti` | oui, `jti` unique | idem | idem |
 | `veridian_sujet` | `"personne"` | `"service"` | `"service"` |
-| `veridian_org` | absent | `tenant_id` de l'organisation du compte | **absent** |
+| `veridian_org` | l'organisation VISÉE si demandée à l'échange (§7.3), sinon absent | `tenant_id` de l'organisation du compte | **absent** |
 | `veridian_compte` | absent | `id` du compte | `id` du compte |
 | `email`, `email_verified: true` | oui | **absents** | **absents** |
 | `veridian_role` | `"admin_plateforme"` seulement, sinon **absent** | absent | absent |
@@ -208,8 +208,30 @@ Droits chez l'app (décision du Hub, 12/12, sur la reco de Mail) :
 | `subject_token_type` | `urn:ietf:params:oauth:token-type:access_token` |
 | `audience` | une clé d'app (§2) |
 | `client_id` | le client d'origine du jeton sujet (pour une personne) |
+| `veridian_org` | facultatif, personne : l'organisation visée (§7.3) |
 
 Réponse : `{ access_token (JWT), issued_token_type: "urn:ietf:params:oauth:token-type:jwt", token_type: "Bearer", expires_in }`.
+
+Règle d'accès d'une personne (13/12, `lib/tenant-apps/acces.ts`) : une organisation VIVANTE dont elle est propriétaire ou
+membre ouvre une app si elle porte son module ou si son espace y est noté. Une coupure explicite ferme toujours ; une
+organisation supprimée, suspendue ou écartée par la preuve ne compte pas. Refus : `invalid_target`, raison en clair.
+
+### 7.3 Viser une organisation : `X-Veridian-Org` (décision de la parente, 13/12)
+
+Une personne membre de plusieurs organisations dit laquelle elle vise. **L'en-tête standard de toutes les apps est
+`X-Veridian-Org: <id d'organisation au Hub>`** (UUID, le `tenant_id` du Hub ; jamais un nom ni un slug d'app).
+
+- **Côté Hub** : `veridian_org` à l'échange (§7.2). Le Hub refuse si CETTE organisation n'est pas vivante, ne compte pas la
+  personne ou n'ouvre pas l'app ; sinon il signe `veridian_org` dans le JWT. Sans elle, aucun claim : l'espace par défaut.
+- **Côté app** : sur un appel porteur d'un JWT de personne et de `X-Veridian-Org`, l'app REVÉRIFIE l'appartenance de `sub`
+  à cette organisation (elle ne la croit jamais sur parole), puis agit dans l'espace de cette organisation. Si le JWT porte
+  `veridian_org`, l'en-tête doit lui être égal (sinon 403). Sans en-tête : son espace par défaut, comme avant.
+- **CLI** : `veridian jeton <app> --org <id|nom|slug>` (le nom se résout parmi SES organisations par `hub.mon_compte`, qui
+  rend leur `id` ; un id part tel quel, le Hub tranche) imprime le jeton et rappelle l'en-tête à joindre ;
+  `veridian <app> <outil> --org …` exécute dans cette organisation (porte MCP, `espace` = id). Sans `--org` : l'espace
+  par défaut. Inconnue ou ambiguë : code 2 et la liste des siennes.
+- **État** : Prospection l'honore (3355abb, appartenance revérifiée). Les autres apps : à l'implémenter (§8, point 7).
+- **Preuve** : batterie, cas 77 (membre de l'organisation visée : jeton ; organisation dont on n'est pas membre : refus).
 
 ## 8. Ce que chaque app implémente
 
@@ -221,6 +243,7 @@ Réponse : `{ access_token (JWT), issued_token_type: "urn:ietf:params:oauth:toke
    que son espace). Un compte plateforme n'a pas d'espace par défaut.
 6. Remplacer la super-clé HMAC par ce JWT pour les appels de la CLI et des services. La signature HMAC v1 et v2
    reste en place pour les appels du Hub existants jusqu'à bascule mesurée (`lib/hmac/*`, hors de ce contrat).
+7. Honorer `X-Veridian-Org` (§7.3) : appartenance revérifiée, égalité avec `veridian_org` s'il est signé, 403 sinon.
 
 ## 9. Preuve et garde
 

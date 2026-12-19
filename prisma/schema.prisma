@@ -141,6 +141,13 @@ model Account {
   // qui contient `gmail.send` dans `mailSendScope`.
   isDefaultForMail Boolean @default(false) @map("is_default_for_mail")
 
+  // VER-296 (19/12) : la boîte reliée pour l'ENVOI n'est pas forcément l'adresse du compte (boîte principale derrière un alias, boîte de
+  // prospection d'une équipe). Le consentement Google prouve qu'on la possède ; on garde son adresse (id_token, vérifiée par Google) et
+  // l'organisation depuis laquelle elle a été reliée. Rangée sous le fournisseur `gmail-envoi`, jamais `google` : une boîte reliée pour
+  // l'envoi n'ouvre JAMAIS une session (lib/mail/gmail-oauth.ts, MAIL_PROVIDER).
+  mailAddress  String? @map("mail_address")
+  mailTenantId String? @map("mail_tenant_id")
+
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
@@ -639,6 +646,17 @@ model UserEmailCode {
   @@schema("hub_app")
 }
 
+/// Code de connexion par mail (15/12, lib/auth/connexion-code.ts). Clé = empreinte de l'adresse, jamais l'adresse ni le code en clair.
+model ConnexionCode {
+  cle           String   @id
+  codeEmpreinte String   @map("code_empreinte")
+  essais        Int      @default(0)
+  expireLe      DateTime @map("expire_le")
+
+  @@map("connexion_codes")
+  @@schema("hub_app")
+}
+
 /// Adresse pré-inscrite dans une organisation (VER-227 S1, lib/tenants/preinscription.ts) : jointe au premier passage avec l'adresse PROUVÉE.
 model TenantPreinscription {
   id          String    @id @default(cuid())
@@ -873,6 +891,8 @@ model OrganisationLien {
   icone       String   @default("autre")
   /// tous | admins
   acces       String   @default("tous")
+  /// Icône que se donne le site visé (lib/organisations/favicon.ts), lue à la pose ; null : icône de la marque ou du type
+  imageUrl    String?  @map("image_url")
   ordre       Int      @default(0)
   posePar     String   @map("pose_par")
   poseLe      DateTime @default(now()) @map("pose_le") @db.Timestamptz(6)
@@ -1042,6 +1062,8 @@ model MailEvent {
   recipient         String
   subject           String
   providerMessageId String?  @map("provider_message_id")
+  /// VER-296 : la boîte (compte gmail-envoi) qui a envoyé ; le plafond journalier de Gmail se compte par boîte.
+  accountId         String?  @map("account_id")
   // 'sent' | 'failed' | 'needs_reauth'
   status            String
   errorMessage      String?  @map("error_message")

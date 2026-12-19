@@ -20,7 +20,6 @@ vi.mock('@/lib/prisma', () => ({
   },
 }));
 vi.mock('@/lib/auth/email-proof', () => ({ issueEmailProof: vi.fn(async () => true) }));
-vi.mock('@/lib/workspace/provision', () => ({ provisionDefaultWorkspace: vi.fn(async () => ({ workspaceId: 'w', created: true, workspaceName: 'w' })) }));
 vi.mock('@/lib/analytics/track-event', () => ({ trackGoal: vi.fn(), hubSessionId: () => 's' }));
 
 import { etatApps } from '@/lib/apps/apps-ouvertes';

@@ -5,7 +5,7 @@
 # (sourcés en mémoire). Tout le calcul (Playwright, Chromium, Node) part sur node02 par `lourd --navigateur` ; les secrets voyagent par le
 # tube en mémoire de lourd, jamais dans un fichier ni dans la commande ; aucun jeton Nomad ne quitte le bastion. Ensuite, `.run` revient
 # ici (résultat, captures, restes), pour qu'on le lise comme avant.
-# Cas qui restent au bastion (un outil ou un fichier qui n'existe que là) : 10, 12, 13, 16, 20, 27, 30, 32, 39, 41, 44, 46, 48, 49, 58 et ceux
+# Cas qui restent au bastion (un outil ou un fichier qui n'existe que là) : 10, 12, 13, 16, 20, 27, 30, 32, 39, 41, 44, 46, 48, 49, 58, 79 et ceux
 # qui créent un compte Analytics (script Rybbit de ~/.claude) ; sous lourd ils disent NON ABOUTI, jamais un faux vert.
 # Sortie : celle de la batterie (0 · 1 · 2) ; 2 aussi si lourd n'a rien fait tourner.
 set -uo pipefail

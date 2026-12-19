@@ -149,6 +149,8 @@ jobs:
         run: ./scripts/ci/check-prod-gitops-reliability.sh
       - name: Hub HA env contract
         run: ./scripts/ci/check-hub-ha-env-contract.sh
+      - name: API, CLI et doc (chaque route a sa commande ou une exemption motivée, docs/API.md à jour)
+        run: python3 scripts/ci/api-reference.py && python3 scripts/ci/test_api_reference.py && python3 cli/tests/test_a_blanc.py && python3 cli/tests/test_appliquer.py && python3 cli/tests/test_couverture_admin.py
       - name: Tests
         run: pnpm test
         env:
@@ -156,11 +158,16 @@ jobs:
       # La tâche hub-oidc (fournisseur OIDC, fin de session) a ses propres dépendances et ses tests node:test : ils ne tournaient
       # nulle part (12/12). Même lockfile que son image (oidc/package-lock.json).
       - name: Tests hub-oidc
-        # 12/12 : fournisseur.test.mjs sort parfois en code 1 sur le runner, ses 24 sous-tests verts, sans message (jamais
-        # reproduit ailleurs : 3/3 verts sur lourd). Un seul rejeu, signalé en avertissement : un défaut réel échoue deux fois.
+        # Cause trouvée le 16/12 (oidc/test/aide.mjs) : un premier essai de PostgreSQL raté laissait son pool ouvert ; l'arrêt de ce
+        # PostgreSQL envoyait 57P01 à une connexion sans écouteur, exception non rattrapée, fichier en code 1 (reproduit 3/3, corrigé
+        # 3/3). Pourquoi ce premier essai rate sur le runner reste à lire : le banc l'écrit désormais (« [banc] PostgreSQL, essai … »).
+        # Un seul rejeu, signalé en avertissement : un défaut réel échoue deux fois.
         run: |
           npm ci --prefix oidc --no-audit --no-fund
-          npm test --prefix oidc || { echo "::warning title=hub-oidc instable::premier passage en échec, rejeu unique (cause ouverte, docs/OIDC-FOURNISSEUR.md)"; npm test --prefix oidc; }
+          npm test --prefix oidc || { echo "::warning title=hub-oidc instable::premier passage en échec, rejeu unique (cause ouverte, docs/OIDC-FOURNISSEUR.md)"; npm test --prefix oidc || {
+            # 15/12 : rouge deux fois sur deux, toujours sans message (l'isolation de node --test avale l'erreur du processus fils).
+            # Le fichier rejoué en direct, dans ce processus : son erreur s'imprime ici. Il ne sauve rien : l'étape reste rouge.
+            echo "::group::fournisseur.test.mjs en direct (diagnostic)"; (cd oidc && node test/fournisseur.test.mjs; echo "code de sortie direct : $?"); echo "::endgroup::"; exit 1; }; }
       # Sur main, le build est fait par le job docker (même commande), dont le déploiement dépend : pas deux fois.
       - name: Build check
         if: github.ref != 'refs/heads/main'

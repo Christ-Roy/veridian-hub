@@ -52,7 +52,6 @@ import {
   resolveGoogleClientId,
   isGoogleOneTapEnabled,
 } from '@/lib/auth/google-one-tap-provider';
-import { provisionDefaultWorkspace } from '@/lib/workspace/provision';
 import {
   buildLandingCorsHeaders,
   landingCorsPreflightResponse,
@@ -218,17 +217,6 @@ export async function POST(request: NextRequest) {
         providerAccountId,
       },
     });
-  }
-
-  if (freshlyCreated) {
-    try {
-      await provisionDefaultWorkspace(
-        { userId: user.id, email: user.email, name: user.name ?? null },
-        { prisma, actor: 'system:google-one-tap-callback' },
-      );
-    } catch (err) {
-      console.error('[one-tap-callback] échec provisioning workspace', err);
-    }
   }
 
   // ─── Forge session JWT Auth.js + pose cookie cross-subdomain ───────────

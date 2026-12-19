@@ -1,4 +1,4 @@
-import { LoginForm } from '@/components/auth/LoginForm';
+import { CarteConnexion } from '@/components/auth/CodeConnexion';
 import { GoogleOneTap } from '@/components/auth/GoogleOneTap';
 import { VeridianHubLogo } from '@/components/icons/VeridianHubLogo';
 import { AppTree } from '@/components/auth/AppTree';
@@ -98,7 +98,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       {!bounceApp && !porte?.auto && <GoogleOneTap callbackUrl="/dashboard" />}
 
       {/* Left side - Form */}
-      <div className="flex-1 flex items-center justify-center p-6 lg:p-12">
+      {/* Mobile : la carte reste en haut, le logo ne saute pas quand le code la raccourcit (16/12). */}
+      <div className="flex-1 flex items-start justify-center p-6 pt-8 lg:items-center lg:p-12">
         <div className="w-full max-w-sm">
           {/* Logo en haut sur mobile, caché sur desktop */}
           <div className="flex justify-center lg:hidden mb-6">
@@ -108,11 +109,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           {/* Formulaire dans une Card avec effet relief (glass + voile dégradé) */}
           <Card className="relief-card border p-6">
             {porte ? <PorteOrganisation {...porte} /> : null}
-            <LoginForm
-              allowEmail={allowEmail}
-              allowOauth={allowOauth}
-              bounceApp={safeAppHint}
-            />
+            <CarteConnexion allowEmail={allowEmail} allowOauth={allowOauth} bounceApp={safeAppHint} />
           </Card>
           {/* Un compte local non relié n'a pas sa place ici : le retour lui rend l'écran de son outil,
               qui n'ouvre pas un second rebond automatique (§6bis.8.0, point 3). */}

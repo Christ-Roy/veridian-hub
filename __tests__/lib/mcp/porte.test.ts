@@ -124,6 +124,15 @@ describe('catalogue fédéré', () => {
     const r2 = json(await appel('chercher_outils', { besoin: 'objectif conversion' }, f));
     expect(r2.outils[0].nom).toBe('analytics.creer_objectif');
   });
+  it('tous avec une app : la liste entière et les paramètres (référence de veridian docs), au-delà des 10 de la recherche', async () => {
+    const outils = Array.from({ length: 14 }, (_, i) => ({ name: `outil_${i}`, description: `Outil ${i}.`, inputSchema: { type: 'object', properties: { n: { type: 'number' } } } }));
+    const r = json(await appel('chercher_outils', { besoin: '', app: 'analytics', tous: true }, appFactice({ outils })));
+    expect(r.outils).toHaveLength(14);
+    expect(r.outils[13]).toMatchObject({ nom: 'analytics.outil_13', parametres: { properties: { n: { type: 'number' } } } });
+    const sans = json(await appel('chercher_outils', { besoin: '', app: 'analytics' }, appFactice({ outils })));
+    expect(sans.outils).toHaveLength(10);
+    expect(sans.outils[0].parametres).toBeUndefined();
+  });
   it('une app non activée pour ce compte n\'est pas proposée', async () => {
     db.tenantApp.lignes[0].enabled = false;
     const r = json(await appel('chercher_outils', { besoin: 'visites' }, appFactice()));
@@ -231,10 +240,10 @@ describe('espace (tenant_id signé)', () => {
     (db as any).mcpApp.lignes[0].appKey = 'twenty';
     const lire = (db as any).tenant.findMany;
     (db as any).tenant.findMany = async (q: any) => (q.where.OR ? [{ id: 't1' }] : lire(q));
-    (db as any).organisation = { findMany: async ({ where }: any) => (where.tenantId.in.includes('t1') ? [{ modules: ['crm'] }] : []) };
+    (db as any).organisation = { findMany: async ({ where }: any) => (where.tenantId.in.includes('t1') ? [{ tenantId: 't1', modules: ['crm'] }] : []) };
     const apps = async () => json(await appel('chercher_outils', { besoin: 'visites' }, appFactice())).apps;
     expect(await apps()).toContain('twenty');
-    (db as any).organisation.findMany = async () => [{ modules: ['prospection'] }];
+    (db as any).organisation.findMany = async () => [{ tenantId: 't1', modules: ['prospection'] }];
     expect(await apps()).not.toContain('twenty');
   });
   it('un seul espace, non choisi : rien n\'est signé (l\'app prend son espace par défaut)', async () => {

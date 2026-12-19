@@ -29,7 +29,7 @@ export const metadata: Metadata = {
  */
 export default function TermsPage() {
   const currentYear = new Date().getFullYear();
-  const lastUpdated = new Date('2026-05-21').toLocaleDateString('fr-FR');
+  const lastUpdated = new Date('2026-12-19').toLocaleDateString('fr-FR');
 
   return (
     <div className="container max-w-4xl py-12 px-4">
@@ -55,8 +55,8 @@ export default function TermsPage() {
                   Les présentes Conditions Générales d'Utilisation et de Vente
                   (ci-après « CGU/CGV ») régissent les relations contractuelles
                   entre Veridian, entreprise individuelle immatriculée au RCS
-                  sous le SIREN 980 837 660, située au 29 Rue Lanterne, 69001
-                  Lyon, France (ci-après « Veridian »), et toute personne
+                  sous le SIREN 980 837 660, située au 20 route de Brindas, 69630
+                  Chaponost, France (ci-après « Veridian »), et toute personne
                   physique ou morale utilisant la plateforme SaaS accessible à
                   l'adresse{' '}
                   <a
@@ -245,10 +245,10 @@ export default function TermsPage() {
                   Pour exercer ce droit, l'Utilisateur notifie sa décision par
                   email à{' '}
                   <a
-                    href="mailto:robert.brunon@veridian.site"
+                    href="mailto:r.brunon@veridian.site"
                     className="text-primary underline"
                   >
-                    robert.brunon@veridian.site
+                    r.brunon@veridian.site
                   </a>{' '}
                   en indiquant son intention de se rétracter.
                 </p>
@@ -348,6 +348,43 @@ export default function TermsPage() {
                   ne garantit pas la restauration intégrale en cas de perte
                   accidentelle.
                 </p>
+                {/* VER-296 (19/12, Robert : « on est un outil neutre pour le mail, c'est dans les conditions générales que la personne
+                    s'engage à avoir une liste avec de l'opt-in et conforme RGPD ») : condition de la vérification Google de gmail.send. */}
+                <div id="envoi-emails" className="rounded-md border p-4 space-y-2">
+                  <h3 className="font-semibold text-foreground">
+                    7 bis. Envoi d&apos;emails depuis la plateforme, dont votre boîte Gmail reliée
+                  </h3>
+                  <p>
+                    Veridian est un outil d&apos;envoi neutre : l&apos;Utilisateur choisit seul ses destinataires et le contenu de ses
+                    messages, et en est responsable. En envoyant depuis la plateforme (CRM, Veridian Mail, boîte Gmail ou autre profil
+                    d&apos;envoi relié), l&apos;Utilisateur s&apos;engage à :
+                  </p>
+                  <ul className="list-disc pl-6 space-y-1">
+                    <li>
+                      n&apos;écrire qu&apos;à des destinataires qui ont accepté de recevoir ses messages (consentement préalable, ou
+                      relation existante dans le cadre permis par le RGPD et le Code des postes et des communications électroniques),
+                      et pouvoir le prouver ;
+                    </li>
+                    <li>
+                      ne jamais utiliser de liste achetée, louée ou collectée sans le consentement des personnes ;
+                    </li>
+                    <li>
+                      donner dans chaque campagne un moyen simple et gratuit de se désinscrire, et respecter toute désinscription sans
+                      délai ;
+                    </li>
+                    <li>
+                      respecter les règles du service d&apos;envoi relié, notamment le{' '}
+                      <a href="https://developers.google.com/terms/api-services-user-data-policy" className="text-primary underline" target="_blank" rel="noopener noreferrer">
+                        règlement de Google
+                      </a>{' '}
+                      et ses limites d&apos;envoi, sans chercher à les contourner par plusieurs boîtes.
+                    </li>
+                  </ul>
+                  <p>
+                    En cas de plainte, de taux de signalement anormal ou de manquement à ces engagements, Veridian peut suspendre sans
+                    préavis l&apos;envoi du profil concerné, puis le compte.
+                  </p>
+                </div>
               </div>
             </section>
 

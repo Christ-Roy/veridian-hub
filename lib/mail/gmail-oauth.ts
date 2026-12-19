@@ -40,6 +40,12 @@ import type { Credentials } from 'google-auth-library';
  *
  * Cf. https://developers.google.com/identity/protocols/oauth2/scopes#gmail
  */
+/**
+ * Fournisseur sous lequel est rangée une boîte reliée pour l'ENVOI (VER-296). Jamais `google` : Auth.js ouvre une session pour tout compte
+ * `google` ; une boîte d'équipe reliée pour l'envoi ouvrirait alors le compte Hub de qui l'a reliée.
+ */
+export const MAIL_PROVIDER = 'gmail-envoi';
+
 export const GMAIL_SEND_SCOPES = [
   'openid',
   'email',
@@ -139,9 +145,13 @@ function decodeIdToken(idToken: string): { email: string; sub: string } {
   }
   const payloadB64 = parts[1];
   const payload = Buffer.from(payloadB64, 'base64url').toString('utf-8');
-  const claims = JSON.parse(payload) as { email?: string; sub?: string };
+  const claims = JSON.parse(payload) as { email?: string; sub?: string; email_verified?: boolean };
   if (!claims.email || !claims.sub) {
     throw new Error('id_token missing email or sub claim');
+  }
+  // VER-296 : l'adresse reliée sert d'expéditeur ; Google doit l'avoir vérifiée.
+  if (claims.email_verified !== true) {
+    throw new Error('id_token email not verified');
   }
   return { email: claims.email, sub: claims.sub };
 }

@@ -22,7 +22,8 @@ vi.mock('@/lib/prisma', () => ({
   prisma: { __brand: 'prisma-mock' },
 }));
 
-vi.mock('@/lib/onboarding/service', () => ({
+vi.mock('@/lib/onboarding/service', async (orig) => ({
+  ONBOARDING_APP_KEYS: (await orig<typeof import('@/lib/onboarding/service')>()).ONBOARDING_APP_KEYS,
   createOnboardingInvitation: createOnboardingInvitationMock,
 }));
 
@@ -87,6 +88,13 @@ describe('POST /api/admin/onboarding/invite', () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: 'invalid_payload' });
     expect(createOnboardingInvitationMock).not.toHaveBeenCalled();
+  });
+
+  it('accepte academy (15/12 : `hub invite --apps academy` était refusé)', async () => {
+    createOnboardingInvitationMock.mockResolvedValueOnce({ userId: 'u', email: 'client@example.com', inviteUrl: 'https://x', expiresAt: new Date(), apps: ['academy'], emailSent: false });
+    const res = await POST(makeReq({ email: 'client@example.com', apps: ['academy'], sendEmail: false }));
+    expect(res.status).not.toBe(400);
+    expect(createOnboardingInvitationMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ apps: ['academy'] }));
   });
 
   it('génère une invitation sans email quand sendEmail=false et écrit un audit', async () => {

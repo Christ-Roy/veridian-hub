@@ -14,7 +14,6 @@ import { suivreOrganisation } from '@/lib/organisations/emission';
 import { isTestAccount } from '@/lib/sync/test-residue';
 import { RefusMembre, rejoindre, type DbMembres } from '@/lib/tenants/membres';
 import { pousserRole } from '@/lib/tenants/roles';
-import { provisionDefaultWorkspace } from '@/lib/workspace/provision';
 
 import type { IdpPret } from './idp';
 import type { Identite } from './oidc';
@@ -74,7 +73,6 @@ export async function resoudreIdentite(db: Db, i: IdpPret, x: Identite, connecte
   const hubUserId = randomUUID();
   const cree = await db.user.create({ data: { email, name: x.nom, emailVerified: new Date(), supabaseUserId: hubUserId }, select: { id: true } });
   await relier(db, i, cree.id, x.sub);
-  await provisionDefaultWorkspace({ userId: cree.id, email, name: x.nom }, { prisma: db as unknown as PrismaClient, actor: 'system:federation' }).catch((err) => console.error('[federation] workspace', err instanceof Error ? err.message.slice(0, 160) : 'erreur'));
   return entrer(db, i, { userId: cree.id, hubUserId, neuf: true }, deps);
 }
 

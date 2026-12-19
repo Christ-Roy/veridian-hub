@@ -1,16 +1,15 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { CalendarDays, ChevronDown, CreditCard, Database, ExternalLink, FolderOpen, Globe, LayoutGrid, Mail, type LucideIcon } from 'lucide-react';
+import { ChevronDown, LayoutGrid } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { AppIdentity, type AppKey } from './AppIdentity';
+import { IconeOutil } from './IconeOutil';
 
 export type AppDuSelecteur = { cle: string; nom: string; href: string };
 /** Un outil de l'organisation hors Veridian (lib/organisations/liens.ts) : un lien, rien de signé. */
-export type OutilDuSelecteur = { id: string; nom: string; href: string; icone: string };
-
-const ICONES_OUTIL: Record<string, LucideIcon> = { stripe: CreditCard, erp: Database, mail: Mail, drive: FolderOpen, agenda: CalendarDays, site: Globe };
+export type OutilDuSelecteur = { id: string; nom: string; href: string; icone: string; imageUrl?: string | null };
 
 const IDENTITE: Record<string, AppKey> = { notifuse: 'mail', crm: 'crm', prospection: 'prospection', analytics: 'analytics', cms: 'cms', academy: 'academy', builder: 'builder' };
 
@@ -104,20 +103,15 @@ export function SelecteurApps({ apps, outils = [] }: { apps: AppDuSelecteur[]; o
                 Outils de l&apos;organisation
               </li>
             )}
-            {outils.map((o) => {
-              const Icone = ICONES_OUTIL[o.icone] ?? ExternalLink;
-              return (
-                <li key={o.id}>
-                  <a href={o.href} target="_blank" rel="noopener noreferrer" className={LIEN}>
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10">
-                      <Icone className="h-4 w-4 text-primary" aria-hidden />
-                    </span>
-                    <span>{o.nom}</span>
-                    <span className="sr-only"> (s&apos;ouvre dans un nouvel onglet)</span>
-                  </a>
-                </li>
-              );
-            })}
+            {outils.map((o) => (
+              <li key={o.id}>
+                <a href={o.href} target="_blank" rel="noopener noreferrer" className={LIEN}>
+                  <IconeOutil url={o.href} icone={o.icone} imageUrl={o.imageUrl ?? null} size="sm" />
+                  <span>{o.nom}</span>
+                  <span className="sr-only"> (s&apos;ouvre dans un nouvel onglet)</span>
+                </a>
+              </li>
+            ))}
           </ul>
         </nav>
       )}

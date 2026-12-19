@@ -11,7 +11,7 @@
     "sabotages": "node test/sabotages.mjs"
   },
   "dependencies": {
-    "oidc-provider": "9.15.0",
+    "oidc-provider": "9.16.1",
     "pg": "8.23.1"
   },
   "devDependencies": {

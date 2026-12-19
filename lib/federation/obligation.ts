@@ -18,19 +18,26 @@ export type Preuve =
   /** Aucune session (une app, un atelier) : le dernier passage de la personne par le fournisseur. */
   | { par: 'personne' }
   /** La fiche d'un client lue par un administrateur de la plateforme : une lecture, jamais une porte. */
-  | { par: 'operateur' };
+  | { par: 'operateur' }
+  /**
+   * Une session d'EMPRUNT : un administrateur de plateforme agit pour la personne, journalisé (lib/emprunt). Robert, 13/12 : « les
+   * administrateurs ont le droit d'avoir leur client ». La connexion obligatoire d'une organisation ne l'arrête pas (aucun opérateur ne
+   * peut franchir le fournisseur du client), et les preuves de la personne empruntée ne lui sont jamais prêtées.
+   */
+  | { par: 'emprunt' };
 
 export type Fermee = { tenantId: string; nom: string; fournisseur: string; porte: string; proprietaire: boolean };
 export type DbObligation = Pick<PrismaClient, 'tenantConnexion' | 'connexionExemption' | 'connexionPreuve' | 'tenant' | 'tenantMember' | 'tenantIdp' | 'account' | 'organisation'>;
 
-/** `null` ou illisible : une session sans aucune preuve. Une session d'emprunt n'en porte jamais. */
+/** `null` ou illisible : une session sans aucune preuve. Une session d'emprunt : la preuve d'opérateur, jamais celles de la personne. */
 export function preuveDeSession(s: { user?: { federeOrg?: string; preuves?: Record<string, PreuveOrg>; impersonated?: boolean } } | null | undefined): Preuve {
-  if (!s?.user || s.user.impersonated === true) return { par: 'session' };
+  if (s?.user?.impersonated === true) return { par: 'emprunt' };
+  if (!s?.user) return { par: 'session' };
   return { par: 'session', federeOrg: s.user.federeOrg, preuves: s.user.preuves };
 }
 
 export async function fermees(db: DbObligation, hubUserId: string, preuve: Preuve, now = Date.now()): Promise<Fermee[]> {
-  if (preuve.par === 'operateur') return [];
+  if (preuve.par === 'operateur' || preuve.par === 'emprunt') return [];
   const regles = await db.tenantConnexion.findMany({ where: { obligatoire: true }, select: { tenantId: true } });
   if (regles.length === 0) return [];
   const ids = regles.map((r) => r.tenantId);

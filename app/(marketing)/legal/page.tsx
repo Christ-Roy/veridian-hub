@@ -57,25 +57,25 @@ export default function LegalPage() {
                     <strong>Veridian</strong> — entrepreneur individuel
                   </li>
                   <li>SIREN : 980 837 660</li>
-                  <li>SIRET : 980 837 660 00011</li>
+                  <li>SIRET : 980 837 660 00029</li>
                   <li>Numéro de TVA : FR47980837660</li>
                   <li>Date de création : 1<sup>er</sup> novembre 2023</li>
                   <li>
                     Adresse :
                     <br />
-                    29 Rue Lanterne
+                    20 route de Brindas
                     <br />
-                    69001 Lyon
+                    69630 Chaponost
                     <br />
                     France
                   </li>
                   <li>
                     Email :{' '}
                     <a
-                      href="mailto:robert.brunon@veridian.site"
+                      href="mailto:r.brunon@veridian.site"
                       className="text-primary underline"
                     >
-                      robert.brunon@veridian.site
+                      r.brunon@veridian.site
                     </a>
                   </li>
                 </ul>
@@ -197,10 +197,10 @@ export default function LegalPage() {
                   contenu illicite hébergé sur la plateforme peut être adressé
                   à :{' '}
                   <a
-                    href="mailto:robert.brunon@veridian.site"
+                    href="mailto:r.brunon@veridian.site"
                     className="text-primary underline"
                   >
-                    robert.brunon@veridian.site
+                    r.brunon@veridian.site
                   </a>
                   .
                 </p>

@@ -1,6 +1,6 @@
 /**
  * Smoke test source pour `/invite/[token]/page.tsx` — vérifie que la page
- * intègre bien les 3 composants client clés (cross-app, workspace, signin)
+ * intègre bien les composants client clés (cross-app, signin)
  * et le helper de validation du token.
  *
  * Approche : lecture du source (pas de render SSR car la page est async +
@@ -52,17 +52,16 @@ describe('/invite/[token] page source', () => {
       );
     });
 
-    it('importe le legacy AcceptInviteButton (workspace invite)', () => {
-      // Reste utilisé pour le flow workspace invite interne.
-      expect(src).toMatch(/AcceptInviteButton/);
+    it('n\'importe plus l\'ancien AcceptInviteButton (workspace retiré, 16/12)', () => {
+      expect(src).not.toMatch(/import \{ AcceptInviteButton \}/);
     });
 
     it('valide le token via crossAppInvitation (cross-app prioritaire)', () => {
       expect(src).toMatch(/prisma\.crossAppInvitation\.findUnique/);
     });
 
-    it('valide le token via invitation (workspace fallback)', () => {
-      expect(src).toMatch(/prisma\.invitation\.findUnique/);
+    it('ne lit plus l\'ancienne table d\'invitations (16/12)', () => {
+      expect(src).not.toMatch(/prisma\.invitation\.findUnique/);
     });
 
     it('rejette les tokens au mauvais format (regex 64 hex)', () => {

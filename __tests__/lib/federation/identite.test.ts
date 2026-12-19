@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({ suivre: vi.fn(async (..._a: unknown[]) => []), role: vi.fn(async (..._a: unknown[]) => []), ws: vi.fn(async (..._a: unknown[]) => ({ created: true })) }));
 vi.mock('@/lib/organisations/emission', () => ({ suivreOrganisation: m.suivre }));
 vi.mock('@/lib/tenants/roles', () => ({ pousserRole: m.role }));
-vi.mock('@/lib/workspace/provision', () => ({ provisionDefaultWorkspace: m.ws }));
 
 import { adresseAffirmee, entrer, fournisseur, relier, resoudreIdentite, type Connecte } from '@/lib/federation/identite';
 

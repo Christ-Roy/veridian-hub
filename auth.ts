@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import { PrismaAdapter } from '@auth/prisma-adapter';
+import { adaptateurSansJetons } from '@/lib/auth/jetons-comptes';
 import { z } from 'zod';
 
 import { prisma } from '@/lib/prisma';
@@ -26,6 +27,22 @@ import { createOauthEventLogger } from '@/lib/auth/oauth-event-log';
 import { empruntRetire, impersonationExpiree } from '@/lib/auth/emprunt-bornes';
 import { normaliserEmail } from '@/lib/auth/email-normalize';
 import { verifierMotDePasse } from '@/lib/auth/plafond-compte';
+import { verifierCodeConnexion, verifsConnexionParIp } from '@/lib/auth/connexion-code';
+import { ipClient } from '@/lib/auth/ip-client';
+import { hubSessionId, trackGoal } from '@/lib/analytics/track-event';
+
+/** Refus d'une connexion par code, avec son motif (le formulaire le lit). */
+class CodeRefuse extends CredentialsSignin {
+  constructor(motif: string) {
+    super();
+    this.code = motif;
+  }
+}
+
+/** Un compte né d'un code : même mesure que l'inscription par mot de passe. */
+async function alCreationParCode(u: { id: string; email: string; name: string | null }): Promise<void> {
+  void trackGoal({ userEmail: u.email, goal: 'signup', sessionId: hubSessionId(u.id), properties: { provider: 'code' } });
+}
 
 /** Trop d'échecs récents sur ce compte : le formulaire reçoit `code=rate_limited`, jamais « mot de passe faux ». */
 class CompteRalenti extends CredentialsSignin {
@@ -79,7 +96,8 @@ const OAUTH_FAILURE_ERROR_NAMES = new Set([
 
 export const { auth, handlers, signIn, signOut, unstable_update } = NextAuth({
   ...authConfig,
-  adapter: PrismaAdapter(prisma),
+  // VER-290 : une connexion Google/Microsoft ne laisse aucun jeton du fournisseur en base (le Hub n'en a pas l'usage).
+  adapter: adaptateurSansJetons(PrismaAdapter(prisma)),
   // Logger structuré (JSON sur stderr) pour les erreurs Auth.js.
   // Cible prioritaire : `Configuration` (provider mal câblé côté serveur) et
   // `OAuthCallbackError` (provider en panne ou réponse invalide) — ces 2 codes
@@ -188,6 +206,20 @@ export const { auth, handlers, signIn, signOut, unstable_update } = NextAuth({
           name: user.name,
           image: user.image,
         };
+      },
+    }),
+    // Connexion par code reçu par mail (lib/auth/connexion-code.ts). Le code prouve l'adresse ; un compte protégé par la 2FA est refusé ici.
+    Credentials({
+      id: 'code',
+      name: 'Code par mail',
+      credentials: { email: {}, code: {} },
+      async authorize(credentials, request) {
+        if (!(await verifsConnexionParIp.enforce(ipClient(request.headers))).ok) throw new CodeRefuse('rate_limited');
+        const v = await verifierCodeConnexion(prisma, String(credentials?.email ?? ''), String(credentials?.code ?? ''), { alCreation: alCreationParCode });
+        if (v.etat === 'ok') return v.user;
+        if (v.etat === 'mfa') throw new CodeRefuse('mfa_requise');
+        if (v.etat === 'secondaire') throw new CodeRefuse('adresse_secondaire');
+        return null;
       },
     }),
   ],

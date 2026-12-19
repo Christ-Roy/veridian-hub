@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { scellerJeton } from '@/lib/auth/jetons-comptes';
 
 const sessionUser = {
   id: 'cuid_user',
@@ -90,6 +91,17 @@ describe('POST /api/gmail/disconnect', () => {
     expect(updateArgs.data.access_token).toBeNull();
     expect(updateArgs.data.mailSendScope).toBeNull();
     expect(updateArgs.data.mailSendNeedsReauth).toBe(false);
+  });
+
+  it('VER-290 : révoque chez Google le jeton EN CLAIR, jamais le scellé gardé en base', async () => {
+    const ligne = { provider: 'google', providerAccountId: 'sub-1' };
+    getCurrentUserMock.mockResolvedValueOnce(sessionUser);
+    findFirstMock.mockResolvedValueOnce({ id: 'acc_1', ...ligne, refresh_token: scellerJeton(ligne, 'refresh_token', '1//rt-clair') });
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 200 }));
+    updateMock.mockResolvedValueOnce({});
+    await callRoute();
+    expect(String(fetchMock.mock.calls[0][0])).toContain(`token=${encodeURIComponent('1//rt-clair')}`);
+    expect(String(fetchMock.mock.calls[0][0])).not.toContain('j1.');
   });
 
   it('still clears DB even if Google revoke fetch fails', async () => {

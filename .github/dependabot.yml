@@ -1,39 +1,60 @@
-# Mises à jour automatiques (Robert, 11/12/2026 : « le plus possible on veut des patch auto »).
-# Patch et mineures groupées, sécurité à part ; la fusion se fait seule quand « Hub CI/CD » est verte
-# (.github/workflows/fusion-dependances.yml, logique publique Christ-Roy/fusion-dependabot). Majeures : laissées à un agent.
-# Les PR visent main, la branche qui déploie ; staging suit par scripts/pousser-staging.sh.
+# GÉNÉRÉ par nomad-veridian/standards/dependabot/generer.py : ne pas éditer à la main.
+# Source : depots.tsv (arbre GitHub) + ignores.tsv (exceptions, avec raison). Fusion auto des patch et
+# mineures : .github/workflows/fusion-dependances.yml (fusion-dependabot). Majeures : une PR groupée.
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: /
-    target-branch: main
-    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
+    directory: /oidc
+    schedule: { interval: weekly, day: tuesday, time: "04:08", timezone: Europe/Paris }
     open-pull-requests-limit: 5
     groups:
-      # UN groupe pour toutes les montées non majeures : chaque PR npm touche pnpm-lock.yaml, et la fusion n'en passe
-      # qu'une par vague (une PR en retard sans conflit n'est jamais rebasée). Une vague = une ou deux PR.
-      mineures-et-correctifs:
-        patterns: ["*"]
-        update-types: [minor, patch]
-      # Sans ce groupe, chaque vulnérabilité ouvre SA PR et SA CI (09/12/2026, AVSE : 9 PR, 62 jobs en file).
       securite:
         applies-to: security-updates
-        patterns: ["*"]
-  - package-ecosystem: docker
+        patterns: ['*']
+        update-types: [minor, patch]
+      mineures-et-correctifs:
+        update-types: [minor, patch]
+      majeures:
+        update-types: [major]
+  - package-ecosystem: npm
     directory: /
-    target-branch: main
-    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Paris }
-    # Une majeure de Node se choisit (LTS seulement, 22 → 24) : Dependabot proposait 25, version impaire sans LTS (11/12).
-    ignore:
-      - dependency-name: node
-        update-types: [version-update:semver-major]
+    schedule: { interval: weekly, day: tuesday, time: "04:08", timezone: Europe/Paris }
+    open-pull-requests-limit: 5
+    groups:
+      securite:
+        applies-to: security-updates
+        patterns: ['*']
+        update-types: [minor, patch]
+      mineures-et-correctifs:
+        update-types: [minor, patch]
+      majeures:
+        update-types: [major]
+  - package-ecosystem: npm
+    directory: /scripts/playwright
+    schedule: { interval: weekly, day: tuesday, time: "04:08", timezone: Europe/Paris }
+    open-pull-requests-limit: 5
+    groups:
+      securite:
+        applies-to: security-updates
+        patterns: ['*']
+        update-types: [minor, patch]
+      mineures-et-correctifs:
+        update-types: [minor, patch]
+      majeures:
+        update-types: [major]
+  - package-ecosystem: docker
+    directories: [/]
+    schedule: { interval: weekly, day: tuesday, time: "04:08", timezone: Europe/Paris }
     groups:
       images:
         update-types: [minor, patch]
+      images-majeures:
+        update-types: [major]
   - package-ecosystem: github-actions
     directory: /
-    target-branch: main
-    schedule: { interval: monthly }
+    schedule: { interval: weekly, day: tuesday, time: "04:08", timezone: Europe/Paris }
     groups:
       actions:
         update-types: [minor, patch]
+      actions-majeures:
+        update-types: [major]

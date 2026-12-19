@@ -29,6 +29,18 @@ const PARAMS = {
   required: [],
 };
 
+// Organisations de la personne (hub.mon_compte) : l'id est celui de l'en-tête X-Veridian-Org.
+const ORG_P = '97bca36b-7881-47ae-83e4-d3e47c4ecebf';
+const ESPACES = [
+  { id: ORG_P, nom: 'La Maison de la Plomberie', slug: 'guilhemjacquet', role: 'admin' },
+  { id: '22222222-2222-4222-8222-222222222222', nom: 'Robert Brunon', slug: 'robertbrunon', role: 'owner' },
+  // Deux organisations au même début d'identifiant : un préfixe qui ne départage pas est refusé (13/12).
+  { id: 'abcdef12-1111-4111-8111-111111111111', nom: 'Jumelle A', slug: 'jumelle-a', role: 'member' },
+  { id: 'abcdef12-2222-4222-8222-222222222222', nom: 'Jumelle B', slug: 'jumelle-b', role: 'member' },
+];
+let echanges = []; // corps des POST /api/oauth/token
+let CLI_SERVIE = ''; // ce que sert GET /cli/veridian.mjs
+
 let hub; // serveur factice
 let url;
 let appels = []; // requêtes reçues, pour les assertions
@@ -52,8 +64,8 @@ function traiterRpc(msg) {
     const liste = Object.entries(OUTILS)
       .filter(([k]) => !app || k === app)
       .flatMap(([, v]) => v)
-      .slice(0, 10)
-      .map((o) => ({ nom: o.nom, description: o.description }));
+      .slice(0, a.tous && app ? undefined : 10)
+      .map((o) => ({ nom: o.nom, description: o.description, ...(a.tous && app ? { parametres: PARAMS, annotations: { readOnlyHint: o.nom.endsWith('lister') } } : {}) }));
     return texteOutil({ outils: liste, apps: ['hub', ...Object.keys(OUTILS)] });
   }
   if (p.name === 'decrire_outil') {
@@ -62,6 +74,7 @@ function traiterRpc(msg) {
     return texteOutil({ nom: trouve.nom, description: trouve.description, parametres: PARAMS });
   }
   if (p.name === 'executer_outil') {
+    if (a.nom === 'hub.mon_compte') return texteOutil({ espaces: ESPACES });
     if (a.nom === 'notifuse.erreur') {
       return { content: [{ type: 'text', text: 'Échec de notifuse.erreur : erreur interne.' }], isError: true };
     }
@@ -75,6 +88,16 @@ before(async () => {
     let corps = '';
     req.on('data', (c) => (corps += c));
     req.on('end', () => {
+      if (req.url === '/cli/veridian.mjs' && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'text/javascript' });
+        return res.end(CLI_SERVIE);
+      }
+      if (req.url === '/api/oauth/token' && req.method === 'POST') {
+        const f = Object.fromEntries(new URLSearchParams(corps));
+        echanges.push(f);
+        if (f.veridian_org === '33333333-3333-4333-8333-333333333333') return repondre(res, { error: 'invalid_target', error_description: 'organisation non ouverte à ce compte pour cette application' }, 400);
+        return repondre(res, { access_token: 'eyJ.jeton.app', token_type: 'Bearer', expires_in: 900 });
+      }
       if (req.url !== '/api/mcp' || req.method !== 'POST') return repondre(res, { error: 'introuvable' }, 404);
       if (req.headers.authorization !== `Bearer ${JETON}`) return repondre(res, { error: 'invalid_token' }, 401);
       const msg = JSON.parse(corps);
@@ -90,6 +113,7 @@ after(() => hub.close());
 
 beforeEach(async () => {
   appels = [];
+  echanges = [];
   tmp = await mkdtemp(join(tmpdir(), 'veridian-cli-'));
   home = join(tmp, 'home');
   await mkdir(join(home, '.config', 'veridian'), { recursive: true });
@@ -133,6 +157,26 @@ describe('commandes par app', () => {
     assert.match(r.stdout, /notifuse\.contacts_lister/);
     assert.match(r.stdout, /notifuse\.campagne_envoyer/);
     assert.doesNotMatch(r.stdout, /crm\.api_lire/);
+  });
+
+  test('veridian docs <app> : la référence de l\'app en Markdown, chaque outil et ses paramètres (15/12)', async () => {
+    const r = await veridian(['docs', 'notifuse']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /^# notifuse : référence des outils/m);
+    assert.match(r.stdout, /## `contacts_lister` \(lecture\)/);
+    assert.match(r.stdout, /## `campagne_envoyer` \(écriture\)/);
+    assert.match(r.stdout, /\| `--limit` \| integer \| Nombre maximum de lignes \|/);
+    assert.doesNotMatch(r.stdout, /crm\.api_lire/);
+  });
+
+  test('veridian docs : les apps du compte et leur nombre d\'outils ; app inconnue refusée en code 2', async () => {
+    const r = await veridian(['docs']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /\*\*notifuse\*\* : 2 outils/);
+    assert.match(r.stdout, /\*\*crm\*\* : 1 outils/);
+    const inconnue = await veridian(['docs', 'jeu']);
+    assert.equal(inconnue.code, 2);
+    assert.match(inconnue.stderr, /app inconnue/);
   });
 
   test('veridian <app> <outil> --help décrit l\'outil et ses paramètres', async () => {
@@ -317,3 +361,88 @@ async function etats(dir) {
   }
   return out;
 }
+
+describe('--org : viser une de ses organisations (en-tête standard X-Veridian-Org, 13/12)', () => {
+  test('outil d\'app : --org <nom> devient l\'espace = id de l\'organisation', async () => {
+    const r = await veridian(['notifuse', 'contacts_lister', '--org', 'la maison de la plomberie']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(JSON.parse(r.stdout).recu.espace, ORG_P);
+  });
+
+  test('organisation inconnue : refus en code 2, avec la liste des siennes, sans appel d\'outil', async () => {
+    const r = await veridian(['notifuse', 'contacts_lister', '--org', 'Autre Société']);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /pas membre.*La Maison de la Plomberie/);
+    assert.equal(appels.filter((m) => m.params?.arguments?.nom === 'notifuse.contacts_lister').length, 0);
+  });
+
+  test('--org et --espace ensemble : refus', async () => {
+    const r = await veridian(['notifuse', 'contacts_lister', '--org', ORG_P, '--espace', 'acme']);
+    assert.equal(r.code, 2);
+  });
+
+  test('jeton --org <slug> : l\'échange porte veridian_org = id, et la CLI dit l\'en-tête à joindre', async () => {
+    const r = await veridian(['jeton', 'notifuse', '--org', 'guilhemjacquet']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout.trim(), 'eyJ.jeton.app');
+    assert.equal(echanges.at(-1).veridian_org, ORG_P);
+    assert.match(r.stderr, new RegExp(`X-Veridian-Org: ${ORG_P}`));
+  });
+
+  test('jeton --org <id> : envoyé tel quel, le Hub tranche ; refusé → code 1 et la raison du Hub', async () => {
+    const r = await veridian(['jeton', 'notifuse', '--org', '33333333-3333-4333-8333-333333333333']);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /organisation non ouverte/);
+  });
+
+  test('jeton --org <préfixe de 8 caractères> : résolu en id complet (13/12 : « 97bca36b » sortait en code 2)', async () => {
+    const r = await veridian(['jeton', 'notifuse', '--org', '97bca36b']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(echanges.at(-1).veridian_org, ORG_P);
+  });
+
+  test('préfixe ambigu : refus en code 2 avec les candidats ; préfixe trop court (< 8) : inconnu', async () => {
+    const r = await veridian(['jeton', 'notifuse', '--org', 'abcdef12']);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /ambigu/);
+    assert.doesNotMatch(r.stderr, /pas membre/);
+    assert.match(r.stderr, /abcdef12-1111.*abcdef12-2222|abcdef12-2222.*abcdef12-1111/);
+    assert.equal(echanges.length, 0);
+    const court = await veridian(['jeton', 'notifuse', '--org', '97bca3']);
+    assert.equal(court.code, 2);
+  });
+
+  test('sans --org : aucun veridian_org, l\'espace par défaut', async () => {
+    const r = await veridian(['jeton', 'notifuse']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(echanges.at(-1).veridian_org, undefined);
+  });
+});
+
+describe('veridian maj : la CLI se remplace par la version servie', () => {
+  test('version différente : le fichier lancé est remplacé, exécutable ; la seconde fois, déjà à jour', async () => {
+    const copie = join(tmp, 'veridian');
+    const actuelle = await readFile(CLI, 'utf8');
+    await writeFile(copie, actuelle, { mode: 0o755 });
+    CLI_SERVIE = `${actuelle}\n// version servie de test\n`;
+    const lancerCopie = () => new Promise((ok) => execFile(process.execPath, [copie, 'maj'], { env: { ...process.env, HOME: home, VERIDIAN_HUB: '' }, timeout: 20000 }, (err, stdout, stderr) => ok({ code: err ? err.code ?? 1 : 0, stdout, stderr })));
+    const r = await lancerCopie();
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /mis à jour/);
+    assert.equal(await readFile(copie, 'utf8'), CLI_SERVIE);
+    assert.ok(((await stat(copie)).mode & 0o111) !== 0, 'reste exécutable');
+    const deux = await lancerCopie();
+    assert.match(deux.stdout, /déjà à jour/);
+  });
+
+  test('version servie illisible : rien n\'est remplacé', async () => {
+    const copie = join(tmp, 'veridian');
+    const actuelle = await readFile(CLI, 'utf8');
+    await writeFile(copie, actuelle, { mode: 0o755 });
+    CLI_SERVIE = '<html>page d\'erreur</html>';
+    const r = await new Promise((ok) => execFile(process.execPath, [copie, 'maj'], { env: { ...process.env, HOME: home, VERIDIAN_HUB: '' }, timeout: 20000 }, (err, stdout, stderr) => ok({ code: err ? err.code ?? 1 : 0, stderr })));
+    assert.notEqual(r.code, 0);
+    assert.equal(await readFile(copie, 'utf8'), actuelle);
+  });
+});
+

@@ -31,7 +31,7 @@ describe('appsDe et espacesDe', () => {
       tenantApp: { findMany: async () => [] },
       tenantMember: { findMany: async () => (membre ? [{ tenantId: 'T' }] : []) },
       tenant: { findMany: async ({ where }: { where: { OR: { id?: { in: string[] } }[] } }) => where.OR.flatMap((o) => o.id?.in ?? []).map((id) => ({ id })) },
-      organisation: { findMany: async ({ where }: { where: { tenantId: { in: string[] } } }) => where.tenantId.in.map(() => ({ modules: ['crm', 'academy'] })) },
+      organisation: { findMany: async ({ where }: { where: { tenantId: { in: string[] } } }) => where.tenantId.in.map((tenantId) => ({ tenantId, modules: ['crm', 'academy'] })) },
     }) as unknown as Db;
     expect((await appsDe(base(true), 'u', { par: 'personne' })).map((a) => a.appKey)).toEqual(['twenty']);
     expect(await appsDe(base(false), 'u', { par: 'personne' })).toEqual([]);
@@ -57,6 +57,19 @@ describe('tousEspaces', () => {
     expect(r.suspendus.map((e) => e.id)).toEqual(['s']);
     expect(r.vivants[0]).not.toHaveProperty('status');
     expect((await espacesDe(db, 'u', { par: 'personne' })).map((e) => e.id)).toEqual(['a', 'p']);
+  });
+});
+
+describe('tousEspaces : nom de l\'organisation (13/12)', () => {
+  it('le nom que l\'organisation s\'est donné remplace celui du tenant ; sans nom d\'affichage, celui du tenant reste', async () => {
+    const tenants = [{ id: 'g', name: 'guilhem.jacquet', slug: 'guilhemjacquet', status: 'active' }, { id: 'r', name: 'robert', slug: 'robert', status: 'active' }];
+    const db = {
+      ...LIBRE,
+      tenant: { findMany: async ({ where }: { where: { userId?: string } }) => (where.userId ? tenants : []) },
+      tenantMember: { findMany: async () => [] },
+      organisation: { findMany: async () => [{ tenantId: 'g', nomAffiche: 'La Maison de la Plomberie' }, { tenantId: 'r', nomAffiche: null }] },
+    } as unknown as Db;
+    expect((await espacesDe(db, 'u', { par: 'personne' })).map((e) => e.nom)).toEqual(['La Maison de la Plomberie', 'robert']);
   });
 });
 

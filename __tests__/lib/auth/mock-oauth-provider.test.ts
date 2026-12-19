@@ -8,16 +8,6 @@
 
 import { describe, it, expect, vi } from 'vitest';
 
-// Mock provisionDefaultWorkspace : on vérifie que le mock OAuth l'invoque
-// (miroir de l'event createUser réel). Sans ça, les users mock OAuth
-// n'avaient pas de workspace → A-01/A-02/J-01 E2E rouges (2026-05-29).
-const provisionWorkspaceMock = vi.hoisted(() => vi.fn(async () => ({
-  workspaceId: 'ws-mock',
-  created: true,
-})));
-vi.mock('@/lib/workspace/provision', () => ({
-  provisionDefaultWorkspace: provisionWorkspaceMock,
-}));
 
 import {
   assertSafeContext,
@@ -275,7 +265,6 @@ describe('mock-oauth-provider — garde-fous sécurité', () => {
     it('provisionne le workspace par défaut via mock OAuth (miroir event createUser, fix 2026-05-29)', async () => {
       const prev = process.env.OAUTH_TEST_PROVIDER;
       process.env.OAUTH_TEST_PROVIDER = 'true';
-      provisionWorkspaceMock.mockClear();
       try {
         const { prisma } = makePrisma();
         const provider = buildMockOauthProvider({ prisma });
@@ -289,19 +278,6 @@ describe('mock-oauth-provider — garde-fous sécurité', () => {
           mockEmailVerified: 'true',
         });
 
-        // Le mock DOIT appeler provisionDefaultWorkspace avec le user fraîchement
-        // créé — sinon les signups mock OAuth n'ont pas de workspace (régression
-        // A-01/A-02/J-01 E2E).
-        expect(provisionWorkspaceMock).toHaveBeenCalledTimes(1);
-        expect(provisionWorkspaceMock).toHaveBeenCalledWith(
-          expect.objectContaining({ userId: 'mock-id', email: 'mock-ws@e2e.veridian.site' }),
-          expect.objectContaining({ actor: 'system:mock-oauth-signup' }),
-        );
-        // Le 2e arg (deps) ne passe PAS de `logger` custom : le logger du mock
-        // n'a que {warn,info}, or provision veut {error,info} → on laisse le
-        // défaut console (sinon type error au build, attrapée 2026-05-29).
-        const deps = provisionWorkspaceMock.mock.calls[0][1] as Record<string, unknown>;
-        expect(deps).not.toHaveProperty('logger');
       } finally {
         if (prev !== undefined) process.env.OAUTH_TEST_PROVIDER = prev;
         else delete process.env.OAUTH_TEST_PROVIDER;

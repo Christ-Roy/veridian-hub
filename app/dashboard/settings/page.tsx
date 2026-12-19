@@ -16,7 +16,9 @@ import {
 } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { DashboardPageHeader } from '@/components/dashboard/PageHeader';
-import { WorkspaceRenameForm } from "./WorkspaceRenameForm";
+import { NomOrganisationForm } from "./NomOrganisationForm";
+import { SupprimerCompte } from "./SupprimerCompte";
+import { espaceDuCompte } from "@/lib/tenants/espace-du-compte";
 import { Settings } from 'lucide-react';
 import { getCurrentUser, userUuid } from '@/lib/auth/get-user';
 import { prisma } from '@/lib/prisma';
@@ -43,15 +45,8 @@ export default async function SettingsPage() {
     },
   });
 
-  // Workspace (Hub-internal) du user — soit owner direct, soit member.
-  // On expose le rename form uniquement si user.id === workspace.ownerId.
-  const workspace = await prisma.workspace.findFirst({
-    where: {
-      deletedAt: null,
-      members: { some: { userId: user.id } },
-    },
-    select: { id: true, name: true, ownerId: true },
-  });
+  // Espace où ce compte agit : propriétaire ou membre (tenant_members). Le renommage est réservé au propriétaire.
+  const espace = await espaceDuCompte(prisma, userUuid(user));
 
   return (
     <div className="flex flex-col gap-8 p-6 md:p-10 max-w-3xl mx-auto w-full">
@@ -104,7 +99,7 @@ export default async function SettingsPage() {
         </Card>
 
         {/* Nom de l'espace */}
-        {workspace && (
+        {espace && (
           <Card>
             <CardHeader>
               <CardTitle>Votre espace</CardTitle>
@@ -113,10 +108,10 @@ export default async function SettingsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <WorkspaceRenameForm
-                workspaceId={workspace.id}
-                currentName={workspace.name}
-                canRename={workspace.ownerId === user.id}
+              <NomOrganisationForm
+                tenantId={espace.tenantId}
+                currentName={espace.nom}
+                canRename={espace.role === 'owner'}
               />
             </CardContent>
           </Card>
@@ -189,8 +184,8 @@ export default async function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Danger Zone */}
-        <Card className="border-destructive">
+        {/* Danger Zone (VER-291 : ancre publique /dashboard/settings#supprimer, citée par la politique de confidentialité) */}
+        <Card className="border-destructive" id="supprimer">
           <CardHeader>
             <CardTitle className="text-destructive">Zone de danger</CardTitle>
             <CardDescription>
@@ -199,8 +194,20 @@ export default async function SettingsPage() {
           </CardHeader>
           <CardContent>
             <p className="text-sm text-muted-foreground mb-4">
-              Pour supprimer votre compte, contactez notre support.
+              Supprime votre compte et vos organisations, et révoque chaque
+              accès que vous avez donné (Google, Microsoft, Gmail, services
+              reliés). Vous pouvez aussi retirer l&apos;accès de Veridian
+              depuis{' '}
+              <a href="https://myaccount.google.com/permissions" className="text-primary underline" target="_blank" rel="noopener noreferrer">
+                votre compte Google
+              </a>{' '}
+              ou{' '}
+              <a href="https://myapps.microsoft.com" className="text-primary underline" target="_blank" rel="noopener noreferrer">
+                votre compte Microsoft
+              </a>
+              .
             </p>
+            <SupprimerCompte email={user.email ?? ''} />
           </CardContent>
         </Card>
       </div>

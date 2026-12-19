@@ -29,70 +29,15 @@ const LEGAL_PATH = resolve(
   '../../app/(marketing)/legal/page.tsx',
 );
 
+// VER-296 (19/12) : UNE seule politique de confidentialité, sur le domaine de la page d'accueil déposée chez Google (veridian.site).
+// /privacy du Hub y renvoie pour de bon (308) ; son contenu vit dans le dépôt de la vitrine (app/(marketing)/confidentialite).
 describe('/privacy page', () => {
-  it('existe', () => {
-    expect(existsSync(PRIVACY_PATH)).toBe(true);
+  const src = existsSync(PRIVACY_PATH) ? readFileSync(PRIVACY_PATH, 'utf-8') : '';
+  it('renvoie pour de bon vers la politique unique de veridian.site', () => {
+    expect(src).toMatch(/permanentRedirect\(\s*['"]https:\/\/veridian\.site\/confidentialite['"]/);
   });
-
-  describe('contenu obligatoire RGPD', () => {
-    const src = existsSync(PRIVACY_PATH) ? readFileSync(PRIVACY_PATH, 'utf-8') : '';
-
-    it('mentionne RGPD', () => {
-      expect(src).toMatch(/RGPD/);
-    });
-
-    it("mentionne l'identité de l'éditeur Veridian (SIREN)", () => {
-      expect(src).toContain('980 837 660');
-    });
-
-    it('expose les scopes OAuth Google utilisés (openid email profile)', () => {
-      expect(src).toMatch(/openid/i);
-      expect(src).toMatch(/\bemail\b/);
-      expect(src).toMatch(/\bprofile\b/);
-    });
-
-    it('précise que les scopes Google sont limités (PAS Gmail/Drive/Calendar)', () => {
-      expect(src).toMatch(/n['']accède PAS.*Gmail/i);
-    });
-
-    it('précise que les scopes Microsoft sont limités (PAS Outlook/OneDrive/Teams)', () => {
-      expect(src).toMatch(/n['']accède PAS.*Outlook/i);
-    });
-
-    it('mentionne les droits utilisateurs (accès, rectification, effacement, portabilité)', () => {
-      expect(src).toMatch(/accès/);
-      expect(src).toMatch(/rectification/);
-      expect(src).toMatch(/effacement/);
-      expect(src).toMatch(/portabilité/);
-    });
-
-    it('cite les sous-traitants actuels (Stripe, Google, Microsoft, Cloudflare, OVH)', () => {
-      expect(src).toMatch(/Stripe/);
-      expect(src).toMatch(/Google/);
-      expect(src).toMatch(/Microsoft/);
-      expect(src).toMatch(/Cloudflare/);
-      expect(src).toMatch(/OVH/);
-    });
-
-    it("affirme l'absence de revente / partage publicitaire", () => {
-      expect(src).toMatch(/JAMAIS revendues/);
-      expect(src).toMatch(/publicitaire/i);
-    });
-
-    it("mentionne le droit de réclamation CNIL", () => {
-      expect(src).toMatch(/CNIL/);
-    });
-
-    it("contient un email de contact valide (pas brunon5robert@gmail.com)", () => {
-      // L'email officiel doit être @veridian.site (pas le gmail perso de Robert
-      // qui traînait dans l'ancienne page combinée).
-      expect(src).toMatch(/robert\.brunon@veridian\.site/);
-      expect(src).not.toMatch(/brunon5robert@gmail\.com/);
-    });
-
-    it('a une URL canonique /privacy', () => {
-      expect(src).toContain('app.veridian.site/privacy');
-    });
+  it('ne porte plus de seconde politique', () => {
+    expect(src).not.toMatch(/<section/);
   });
 });
 
@@ -125,7 +70,7 @@ describe('/terms page', () => {
     });
 
     it("contient un email de contact valide (pas brunon5robert@gmail.com)", () => {
-      expect(src).toMatch(/robert\.brunon@veridian\.site/);
+      expect(src).toMatch(/r\.brunon@veridian\.site/);
       expect(src).not.toMatch(/brunon5robert@gmail\.com/);
     });
 
@@ -136,6 +81,17 @@ describe('/terms page', () => {
     it('lie vers /privacy pour la protection des données', () => {
       expect(src).toMatch(/href="\/privacy"|\/privacy[\s"']/);
     });
+  });
+});
+
+describe('/terms : clause d\'envoi d\'emails (VER-296, outil neutre, condition Google)', () => {
+  const src = existsSync(TERMS_PATH) ? readFileSync(TERMS_PATH, 'utf-8') : '';
+  it('engage l\'utilisateur au consentement des destinataires, sans liste achetée, avec désinscription, sous peine de suspension', () => {
+    expect(src).toContain('id="envoi-emails"');
+    expect(src).toMatch(/accepté de recevoir ses messages/);
+    expect(src).toMatch(/liste achetée/);
+    expect(src).toMatch(/se désinscrire/);
+    expect(src).toMatch(/suspendre/);
   });
 });
 
@@ -171,7 +127,7 @@ describe('/legal page', () => {
     });
 
     it("contient un email de contact valide (pas brunon5robert@gmail.com)", () => {
-      expect(src).toMatch(/robert\.brunon@veridian\.site/);
+      expect(src).toMatch(/r\.brunon@veridian\.site/);
       expect(src).not.toMatch(/brunon5robert@gmail\.com/);
     });
 

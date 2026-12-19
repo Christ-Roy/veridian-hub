@@ -33,8 +33,7 @@ import {
   extractClientIp,
   invitationVerifyLimiter,
 } from '@/lib/auth/rate-limit';
-import { writeAuditLog } from '@/lib/admin/audit-log';
-import { revokeCrossAppInvitation } from '@/lib/invitations/revoke';
+import { revoquerInvitation } from '@/lib/invitations/revoquer';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -79,10 +78,7 @@ export async function POST(
     );
   }
 
-  const result = await revokeCrossAppInvitation(prisma, {
-    invitationId: id,
-    expectedInviterUserId: user.id,
-  });
+  const result = await revoquerInvitation(prisma, { invitationId: id, inviterUserId: user.id, inviterEmail: user.email });
 
   if (!result.ok) {
     const status =
@@ -93,22 +89,6 @@ export async function POST(
           : 409;
     return NextResponse.json({ error: result.code }, { status });
   }
-
-  await writeAuditLog(prisma, {
-    action: result.alreadyInactive
-      ? 'invitation.cross_app.revoke.noop'
-      : 'invitation.cross_app.revoke',
-    actor: `user:${user.email}`,
-    targetType: 'user',
-    targetId: user.id,
-    payload: {
-      invitation_id: result.invitation.id,
-      invitee_email: result.invitation.inviteeEmail,
-      target_app: result.invitation.targetApp,
-      target_workspace_id: result.invitation.targetWorkspaceId,
-      already_inactive: result.alreadyInactive,
-    },
-  });
 
   return NextResponse.json(
     {

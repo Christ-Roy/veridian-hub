@@ -26,12 +26,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const currentDate = new Date();
 
   return [
-    {
-      url: `${baseUrl}/privacy`,
-      lastModified: currentDate,
-      changeFrequency: 'monthly',
-      priority: 0.5,
-    },
+    // /privacy renvoie vers https://veridian.site/confidentialite (VER-296) : une adresse qui redirige ne va pas au sitemap.
     {
       url: `${baseUrl}/terms`,
       lastModified: currentDate,

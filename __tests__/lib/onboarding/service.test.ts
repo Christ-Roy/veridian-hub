@@ -16,11 +16,6 @@ import {
 } from '@/lib/onboarding/tokens';
 
 const sendMailMock = vi.fn(async () => undefined);
-const provisionWorkspaceMock = vi.fn(async () => ({
-  workspaceId: 'ws_1',
-  workspaceName: 'Atelier Robert',
-  created: false,
-}));
 const provisionNotifuseMock = vi.fn(async () => ({ success: true, workspaceId: 'nf_1' }));
 const provisionProspectionMock = vi.fn(async () => ({ success: true, tenantId: 'pr_1' }));
 
@@ -30,10 +25,6 @@ vi.mock('@/lib/email/send', () => ({
 
 vi.mock('@/utils/helpers', () => ({
   getURL: () => 'https://app.veridian.site',
-}));
-
-vi.mock('@/lib/workspace/provision', () => ({
-  provisionDefaultWorkspace: (...args: unknown[]) => provisionWorkspaceMock(...args),
 }));
 
 vi.mock('@/utils/tenants/provision', () => ({
@@ -128,11 +119,10 @@ function makeFakePrisma() {
         return data;
       }),
     },
-    workspaceMember: {
-      findFirst: vi.fn(async () => ({
-        workspace: { name: 'Atelier Robert' },
-      })),
-    },
+    // Espace du compte (tenant_members, 16/12) : aucun espace par défaut dans ces tests.
+    tenant: { findFirst: vi.fn(async () => null) },
+    tenantMember: { findFirst: vi.fn(async () => null), count: vi.fn(async () => 0) },
+    organisation: { findUnique: vi.fn(async () => null) },
     $transaction: vi.fn(async (arg: any) => {
       if (typeof arg === 'function') return arg(fake);
       return Promise.all(arg);
@@ -283,7 +273,7 @@ describe('onboarding service', () => {
       userId: 'u_1',
       invite: {
         email: 'client@example.com',
-        workspaceName: 'Atelier Robert',
+        workspaceName: 'Votre espace Veridian',
         invitedBy: 'Robert',
       },
     });

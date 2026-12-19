@@ -262,6 +262,7 @@ AUTH_SECRET={{ .AUTH_SECRET }}
 ADMIN_SECRET={{ .ADMIN_SECRET }}
 CRON_SECRET={{ .CRON_SECRET }}
 FLUX_COOKIE_KEY={{ .FLUX_COOKIE_KEY }}
+JETONS_CLES={{ .JETONS_CLES }}
 # Apps ouvertes par l'OIDC du Hub de staging (12/12 : seul le CRM y a son client). Comme en prod : la tuile assure l'espace,
 # relié à l'organisation, avant l'entrée OIDC ; sans elle, l'ancien rebond crée un espace que l'OIDC de l'app ne retrouve pas.
 {{ with .APPS_OIDC }}APPS_OIDC={{ .Value }}{{ end }}
@@ -357,6 +358,7 @@ DATABASE_URL=postgresql://{{ $dbUser }}:{{ .HUB_DB_PASSWORD }}@{{ $dbHost }}:{{ 
 AUTH_SECRET={{ .AUTH_SECRET }}
 {{ end }}
 {{ with nomadVar "nomad/jobs/hub-staging/stack" }}MCP_SIGNING_JWK={{ .MCP_SIGNING_JWK }}{{ end }}
+{{ with nomadVar "nomad/jobs/hub-staging" }}JETONS_CLES={{ .JETONS_CLES }}{{ end }}
 EOH
       }
       resources {

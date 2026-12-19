@@ -7,7 +7,7 @@ import type { PrismaClient } from '@prisma/client';
 import { isPlatformAdminId } from '@/lib/admin/liste-admins';
 import { roleAuHub } from '@/lib/delegation/interrupteur';
 import { fermees } from '@/lib/federation/obligation';
-import { appAccessible } from '@/lib/tenant-apps/acces';
+import { appAccessible, organisationsOuvrant } from '@/lib/tenant-apps/acces';
 
 import { appDePortee, verifierJetonService } from './comptes-service';
 import { CLE_REGISTRE, ECHANGE_TTL_S, hubIssuer } from './config';
@@ -62,13 +62,28 @@ export async function echangerPourApp(db: Db, p: Record<string, string | undefin
     // la personne ouvre cette app, hors celles que la connexion obligatoire ferme pour sa preuve. Pas seulement les organisations
     // prouvées par un fournisseur fédéré : un client sans SSO d'organisation n'en a aucune et serait refusé partout.
     const closes = (await fermees(db as never, qui.hubUserId, qui.preuve)).map((f) => f.tenantId);
-    const ouverte = await appAccessible(db as never, qui.hubUserId, app, 'action', { sauf: closes });
-    if (!ouverte) throw new OauthErreur('invalid_target', 'application non ouverte à ce compte dans ses organisations');
+    // La règle connaît l'app par sa clé du REGISTRE (`twenty`), jamais par l'audience du contrat (`crm`) : avant le 13/12, `veridian
+    // jeton crm` d'une personne était refusé ici.
+    // Organisation visée (`veridian_org`, 13/12) : facultative ; donnée, CETTE organisation doit être vivante, compter la personne et
+    // ouvrir l'app (même règle, bornée par tenantId). Elle est signée dans le jeton ; côté app, l'en-tête standard `X-Veridian-Org`
+    // la désigne, et l'app revérifie l'appartenance (docs/CONTRAT-CLI.md §7.4).
+    let org = p.veridian_org;
+    if (org !== undefined && !UUID.test(org)) throw new OauthErreur('invalid_target', 'veridian_org : l\'identifiant d\'une organisation du Hub');
+    // 16/12 (Builder) : sans --org, une personne dont UNE seule organisation ouvre l'app la reçoit signée ; plusieurs : rien n'est
+    // choisi à sa place (l'app demande --org).
+    if (org === undefined) {
+      const seules = await organisationsOuvrant(db as never, qui.hubUserId, reg.appKey, { sauf: closes });
+      if (seules.length === 1) org = seules[0];
+    }
+    const ouverte = await appAccessible(db as never, qui.hubUserId, reg.appKey, 'action', { sauf: closes, ...(org ? { tenantId: org } : {}) });
+    if (!ouverte) {
+      throw new OauthErreur('invalid_target', org ? 'organisation non ouverte à ce compte pour cette application (non membre, coupée, suspendue ou supprimée)' : 'application non ouverte à ce compte dans ses organisations');
+    }
     const t = await db.oauthToken.findUnique({ where: { tokenHash: empreinte(p.subject_token) }, select: { expiresAt: true } });
     ttlS = Math.min(ECHANGE_TTL_S, Math.floor(((t?.expiresAt.getTime() ?? 0) - maintenant) / 1000));
     scope = portesPersonne(app);
     const role = isPlatformAdminId(qui.hubUserId) ? ('admin_plateforme' as const) : undefined;
-    corps = { sujet: qui.hubUserId, personne: { email: qui.email, orgs: 'orgs' in qui.preuve ? qui.preuve.orgs : [], role }, service: null, clientId: qui.clientId };
+    corps = { sujet: qui.hubUserId, personne: { email: qui.email, orgs: 'orgs' in qui.preuve ? qui.preuve.orgs : [], role }, service: null, clientId: qui.clientId, ...(org ? { organisation: org } : {}) };
   }
   if (ttlS <= 0) throw new OauthErreur('invalid_grant', 'jeton sujet trop proche de son expiration');
   const access = await signerJetonEchange({ ...corps, audience: app, scope, ttlS: Math.min(ttlS, ECHANGE_TTL_S) }, env);

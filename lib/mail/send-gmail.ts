@@ -40,6 +40,7 @@ import { google } from 'googleapis';
 import type { gmail_v1 } from 'googleapis';
 import type { PrismaClient } from '@prisma/client';
 
+import { scellerJeton } from '@/lib/auth/jetons-comptes';
 import { prisma as defaultPrisma } from '@/lib/prisma';
 import { getMailOAuthClient } from './gmail-oauth';
 import {
@@ -66,6 +67,23 @@ export class MailNeedsReauthError extends Error {
   code = 'needs_reauth' as const;
 }
 
+/**
+ * Plafond journalier d'un compte Gmail (VER-296, dossier de vérification Google) : Google limite l'envoi à 500 destinataires par jour pour
+ * un compte gratuit et 2 000 pour Google Workspace ; au-delà, il suspend l'envoi du compte. Le Hub s'arrête à 90 % de ces limites, sur
+ * 24 h glissantes, et refuse net (429) : l'app (Notifuse) étale sa campagne sur les jours suivants.
+ */
+export const PLAFONDS_GMAIL = { gratuit: 450, workspace: 1800 } as const;
+export const plafondGmail = (email: string | null | undefined): number =>
+  /@(gmail|googlemail)\.com$/i.test(email ?? '') ? PLAFONDS_GMAIL.gratuit : PLAFONDS_GMAIL.workspace;
+
+export class MailDailyQuotaError extends Error {
+  status = 429 as const;
+  code = 'quota_gmail_journalier' as const;
+  constructor(public limite: number, public envoyes: number) {
+    super(`plafond Gmail journalier atteint (${envoyes}/${limite} sur 24 h)`);
+  }
+}
+
 export class MailProviderUnreachableError extends Error {
   status = 503 as const;
   code = 'provider_unreachable' as const;
@@ -83,6 +101,7 @@ export type MailAttachment = {
 };
 
 export type MailAppSource =
+  | 'crm'
   | 'notifuse'
   | 'prospection'
   | 'cms'
@@ -107,6 +126,11 @@ export type SendGmailParams = {
    * Si omis, on résout via isDefaultForMail=true puis fallback gmail.send.
    */
   mailAccountId?: string;
+  /**
+   * VER-296 : MIME complet fourni par l'app (Notifuse), déjà lu par `lireMimeBrut` (expéditeur = adresse du compte, un seul destinataire).
+   * Envoyé tel quel ; `to` et `subject` ne servent alors qu'au journal.
+   */
+  rawMime?: string;
 };
 
 export type SendGmailResult = {
@@ -363,6 +387,16 @@ export async function sendGmailAsUser(
     throw new MailUserNotFoundError(`User ${userId} not found`);
   }
 
+  // ─── 2 bis. Plafond journalier Gmail (VER-296) : jamais au-delà de ce que Google tolère pour ce compte ───
+  // VER-296 : l'expéditeur est la boîte reliée (vérifiée par Google au consentement), pas forcément l'adresse du compte.
+  const expediteur = account.mailAddress ?? user.email;
+  const limite = plafondGmail(expediteur);
+  const envoyes = await prisma.mailEvent.count({
+    // Par BOÎTE (VER-296) : une personne qui relie plusieurs boîtes a le plafond de chacune.
+    where: { accountId: account.id, provider: 'google', status: 'sent', sentAt: { gte: new Date(now() - 24 * 60 * 60 * 1000) } },
+  });
+  if (envoyes >= limite) throw new MailDailyQuotaError(limite, envoyes);
+
   if (!account.refresh_token) {
     throw new MailProviderNotLinkedError(
       `User ${userId} Account ${account.id} has no refresh_token`,
@@ -389,7 +423,7 @@ export async function sendGmailAsUser(
       await prisma.account.update({
         where: { id: account.id },
         data: {
-          access_token: refreshed.access_token,
+          access_token: scellerJeton(account, 'access_token', refreshed.access_token),
           expires_at: newExpiresAt,
         },
       });
@@ -415,6 +449,7 @@ export async function sendGmailAsUser(
         await prisma.mailEvent.create({
           data: {
             userId,
+            accountId: account.id,
             appSource: params.appSource,
             provider: 'google',
             recipient: normalizeToList(params.to)[0] ?? '',
@@ -434,6 +469,7 @@ export async function sendGmailAsUser(
       await prisma.mailEvent.create({
         data: {
           userId,
+          accountId: account.id,
           appSource: params.appSource,
           provider: 'google',
           recipient: normalizeToList(params.to)[0] ?? '',
@@ -450,9 +486,9 @@ export async function sendGmailAsUser(
     }
   }
 
-  // ─── 4. Construit MIME ──────────────────────────────────────────────────
-  const mime = buildMimeMessage({
-    from: user.email,
+  // ─── 4. Construit MIME (ou prend celui de l'app, VER-296) ───────────────
+  const mime = params.rawMime ?? buildMimeMessage({
+    from: expediteur,
     to: normalizeToList(params.to),
     subject: params.subject,
     body_text: params.body_text,
@@ -487,6 +523,7 @@ export async function sendGmailAsUser(
     await prisma.mailEvent.create({
       data: {
         userId,
+        accountId: account.id,
         appSource: params.appSource,
         provider: 'google',
         recipient: normalizeToList(params.to)[0] ?? '',

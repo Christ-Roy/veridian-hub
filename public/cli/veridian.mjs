@@ -11,6 +11,7 @@
  *   veridian <app> <outil> --help       décrit un outil et ses paramètres
  *   veridian <app> <outil> --cle val    exécute un outil ; ou un JSON entre apostrophes : '{"limit":2}'
  *   veridian chercher <besoin>          trouve un outil pour un besoin
+ *   veridian docs [<app>]               référence générée par la porte : apps du compte, ou chaque outil d'une app et ses paramètres
  *   veridian kit install | update       installe les skills dans ~/.agents/skills et branche les harnais détectés
  *   veridian --hub <url>                autre Hub (staging) : par défaut https://app.veridian.site
  *
@@ -18,7 +19,7 @@
  * et la sortie des outils. `kit` n'écrit jamais de secret : les harnais s'authentifient eux-mêmes auprès de la porte.
  */
 import { spawn } from 'node:child_process';
-import { chmod, copyFile, lstat, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -31,6 +32,7 @@ const GRANT_DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
 const GRANT_ECHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const TYPE_ACCES = 'urn:ietf:params:oauth:token-type:access_token';
 const RE_APP = /^[a-z0-9_-]{1,64}$/;
+const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MARQUE_KIT = '<!-- genere par `veridian kit` : ne pas éditer à la main, relancer `veridian kit update` -->';
 
 class Erreur extends Error {
@@ -43,13 +45,17 @@ class Erreur extends Error {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function analyser(argv) {
-  const opts = { hub: null };
+  const opts = { hub: null, org: null };
   const reste = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--hub') {
       opts.hub = argv[++i];
     } else if (argv[i].startsWith('--hub=')) {
       opts.hub = argv[i].slice(6);
+    } else if (argv[i] === '--org') {
+      opts.org = argv[++i];
+    } else if (argv[i].startsWith('--org=')) {
+      opts.org = argv[i].slice(6);
     } else {
       reste.push(argv[i]);
     }
@@ -226,20 +232,43 @@ async function logout() {
   console.log('Déconnecté.');
 }
 
+/**
+ * `--org <id|nom|slug>` : une organisation dont la personne est membre, lue par hub.mon_compte (jamais devinée). Rend son id au Hub,
+ * celui que porte l'en-tête standard `X-Veridian-Org` (CONTRAT-CLI §7.4). Inconnue ou ambiguë : refus, avec la liste des siennes.
+ */
+async function resoudreOrg(s, demande) {
+  const r = await rpc(s.hub, s.jeton, 'executer_outil', { nom: 'hub.mon_compte', arguments: {} });
+  if (r.erreur) throw new Erreur(r.texte || 'organisations illisibles');
+  const espaces = JSON.parse(r.texte).espaces ?? [];
+  const d = demande.trim().toLowerCase();
+  // Un préfixe d'identifiant d'au moins 8 caractères vaut s'il ne désigne qu'une organisation (13/12 : « 97bca36b » sortait en code 2).
+  const prefixe = /^[0-9a-f-]{8,35}$/i.test(demande) ? d : null;
+  const trouves = espaces.filter((e) => e.id === demande || e.slug === demande || (e.nom ?? '').trim().toLowerCase() === d || (prefixe !== null && e.id.toLowerCase().startsWith(prefixe)));
+  const liste = espaces.map((e) => `${e.nom} (${e.id})`).join(', ') || 'aucune';
+  if (trouves.length === 0) throw new Erreur(`organisation inconnue ou dont vous n'êtes pas membre : ${demande}. Les vôtres : ${liste}`, 2);
+  if (trouves.length > 1) throw new Erreur(`« ${demande} » est ambigu : préciser l'id parmi ${trouves.map((e) => `${e.nom} (${e.id})`).join(', ')}`, 2);
+  return trouves[0];
+}
+
 async function jeton(opts, app) {
-  if (!app || !RE_APP.test(app)) throw new Erreur('usage : veridian jeton <app>', 2);
+  if (!app || !RE_APP.test(app)) throw new Erreur('usage : veridian jeton <app> [--org <id|nom>]', 2);
   const c = await lireCache();
   if (!c) throw new Erreur('non connecté : lancez « veridian login »');
   const sujet = await jetonValable();
-  const r = await appeler(hubDe(opts, c), '/api/oauth/token', {
+  const hub = hubDe(opts, c);
+  // Un identifiant est envoyé tel quel : le Hub tranche (membre, vivante, app ouverte). Un nom se résout parmi ses organisations.
+  const org = opts.org ? (RE_UUID.test(opts.org) ? opts.org : (await resoudreOrg({ hub, jeton: sujet }, opts.org)).id) : null;
+  const r = await appeler(hub, '/api/oauth/token', {
     grant_type: GRANT_ECHANGE,
     subject_token: sujet,
     subject_token_type: TYPE_ACCES,
     audience: app,
     client_id: CLIENT_ID,
+    ...(org ? { veridian_org: org } : {}),
   });
   if (!r.ok || !r.json.access_token) throw new Erreur(r.json.error_description || `accès à ${app} refusé`);
   process.stdout.write(`${r.json.access_token}\n`);
+  if (org) process.stderr.write(`Organisation signée dans le jeton ; à joindre aux appels : X-Veridian-Org: ${org}\n`);
 }
 
 // ---------------------------------------------------------------- outils des apps (porte MCP)
@@ -252,10 +281,11 @@ async function sessionMcp(opts) {
   return { hub: hubDe(opts, c), jeton: jetonAcces };
 }
 
-/** Lecture seule : `chercher_outils` rend au plus 10 outils (sans besoin, les 10 premiers) et la liste des apps du compte. */
-async function chercherOutils(s, besoin, app) {
+/** Lecture seule : `chercher_outils` rend la liste des apps du compte et au plus 10 outils ; `tous` avec une app : toute sa liste (15/12). */
+async function chercherOutils(s, besoin, app, tous = false) {
   const args = { besoin };
   if (app) args.app = app;
+  if (app && tous) args.tous = true;
   const r = await rpc(s.hub, s.jeton, 'chercher_outils', args);
   if (r.erreur) throw new Erreur(r.texte || 'recherche refusée');
   return JSON.parse(r.texte);
@@ -268,7 +298,7 @@ function imprimerOutils(app, r) {
   } else {
     console.log(`Outils de ${app} :`);
     for (const o of outils) console.log(`  ${o.nom}: ${o.description}`);
-    if (outils.length >= 10) console.log('(10 premiers seulement : précisez avec « veridian chercher <besoin> »)');
+    if (outils.length === 10 && !outils[0].parametres) console.log('(10 premiers seulement : Hub antérieur au 15/12 ; précisez avec « veridian chercher <besoin> »)');
   }
   console.log(`Détail d'un outil : veridian ${app} <outil> --help`);
 }
@@ -351,7 +381,7 @@ async function commandeApp(opts, app, args) {
   const s = await sessionMcp(opts);
   const [outil, ...reste] = args;
   if (!outil || outil === '--help' || outil === '-h') {
-    const r = await chercherOutils(s, '', app);
+    const r = await chercherOutils(s, '', app, true);
     if (!r.apps?.includes(app)) throw new Erreur(`app inconnue ou non ouverte sur ce compte : ${app}. Apps : ${(r.apps ?? []).join(', ')}`, 2);
     imprimerOutils(app, r);
     return;
@@ -364,8 +394,10 @@ async function commandeApp(opts, app, args) {
     return;
   }
   const { params, espace } = analyserArgs(reste);
+  if (espace && opts.org) throw new Erreur('--org et --espace désignent la même chose : un seul des deux', 2);
   const corps = { nom, arguments: params };
   if (espace) corps.espace = espace;
+  else if (opts.org) corps.espace = (await resoudreOrg(s, opts.org)).id;
   const r = await rpc(s.hub, s.jeton, 'executer_outil', corps);
   if (r.erreur) throw new Erreur(r.texte || `échec de ${nom}`);
   console.log(pretty(r.texte));
@@ -547,7 +579,7 @@ async function kit(opts) {
   const apps = [...new Set(racine.apps ?? [])].filter((a) => RE_APP.test(a));
   const parApp = {};
   for (const app of apps) {
-    const r = await chercherOutils(s, '', app);
+    const r = await chercherOutils(s, '', app, true);
     parApp[app] = r.outils ?? [];
   }
 
@@ -619,24 +651,134 @@ async function commandeKit(opts, sous) {
 
 // ---------------------------------------------------------------- aide et répartition
 
+/**
+ * `veridian docs [<app>]` : la référence client, générée à chaque appel depuis ce que sert la porte (ordre de Robert, 15/12/2026 :
+ * « une doc pour les apps »). Sans app : les apps du compte et leurs outils. Avec une app : chaque outil, sa description et ses
+ * paramètres, en Markdown. Rien n'est écrit à la main : la doc ne peut pas retarder sur l'app.
+ */
+async function docs(opts, app) {
+  const s = await sessionMcp(opts);
+  if (!app) {
+    const r = await chercherOutils(s, '', undefined);
+    const lignes = ['# Veridian : apps de votre compte', '', 'Référence d\'une app : `veridian docs <app>`. Exécuter un outil : `veridian <app> <outil> --cle valeur`.', ''];
+    for (const a of r.apps ?? []) {
+      const t = await rpc(s.hub, s.jeton, 'chercher_outils', { besoin: '', app: a, tous: true });
+      const n = t.erreur ? '?' : (JSON.parse(t.texte).outils ?? []).length;
+      lignes.push(`- **${a}** : ${n} outils`);
+    }
+    if (r.injoignables?.length) lignes.push('', `Injoignables pour l'instant : ${r.injoignables.join(', ')}`);
+    console.log(lignes.join('\n'));
+    return;
+  }
+  if (!RE_APP.test(app)) throw new Erreur(`nom d'app illisible : ${app}`, 2);
+  const t = await rpc(s.hub, s.jeton, 'chercher_outils', { besoin: '', app, tous: true });
+  if (t.erreur) throw new Erreur(t.texte || 'référence refusée');
+  const r = JSON.parse(t.texte);
+  if (!r.apps?.includes(app)) throw new Erreur(`app inconnue ou non ouverte sur ce compte : ${app}. Apps : ${(r.apps ?? []).join(', ')}`, 2);
+  const lignes = [`# ${app} : référence des outils`, '', `> Générée par la porte du Hub à partir de ce que sert ${app} (${new Date().toISOString().slice(0, 10)}).`,
+    `> Exécuter : \`veridian ${app} <outil> --cle valeur\` ; \`--org <id|nom>\` pour une de vos organisations.`, ''];
+  for (const o of r.outils ?? []) {
+    const court = o.nom.startsWith(`${app}.`) ? o.nom.slice(app.length + 1) : o.nom;
+    const ecrit = o.annotations?.readOnlyHint === true ? 'lecture' : 'écriture';
+    lignes.push(`## \`${court}\` (${ecrit})`, '', o.description ?? '', '');
+    const props = o.parametres?.properties ?? {};
+    const requis = new Set(o.parametres?.required ?? []);
+    const entrees = Object.entries(props);
+    if (entrees.length) {
+      lignes.push('| Paramètre | Type | Description |', '|---|---|---|');
+      for (const [k, v] of entrees) lignes.push(`| \`--${k}\`${requis.has(k) ? ' (obligatoire)' : ''} | ${v.type ?? (v.enum ? 'choix' : '?')}${v.enum ? ` : ${v.enum.join(', ')}` : ''} | ${String(v.description ?? '').replace(/\|/g, '/')} |`);
+      lignes.push('');
+    }
+  }
+  console.log(lignes.join('\n'));
+}
+
+/**
+ * Registre de couverture du CLI CLIENT (Robert, 15/12/2026 : « bien distinguer le CLI admin Veridian du CLI des clients »).
+ * Chaque commande déclare les routes du Hub qu'elle appelle ; une commande `hub <outil>` passe par la porte MCP et fait le même geste
+ * que la route d'écran citée (même code, mêmes droits). Lu par scripts/ci/api-reference.py (`veridian __couverture`) : une route
+ * d'administration citée ici est une FUITE et refuse le push ; un outil `hub.*` disparu de la porte aussi.
+ */
+const COMMANDES = [
+  { nom: 'login', aide: 'connexion (device flow : un code à saisir dans le navigateur)', routes: [['POST', '/api/oauth/device_authorization'], ['POST', '/api/oauth/token']] },
+  { nom: 'whoami', aide: 'la personne connectée', routes: [['GET', '/api/oauth/userinfo']] },
+  { nom: 'logout', aide: 'révoque la connexion au Hub, puis efface le cache', routes: [['POST', '/api/oauth/revoke']] },
+  { nom: 'jeton', aide: 'JWT d\'app (RFC 8693) pour un script, `--org` pour une de ses organisations', routes: [['POST', '/api/oauth/token']] },
+  { nom: '<app> [<outil>]', aide: 'liste, décrit et exécute les outils d\'une app par la porte MCP (rien de codé par app)', routes: [['POST', '/api/mcp']] },
+  { nom: 'chercher', aide: 'trouve un outil pour un besoin, toutes apps confondues', routes: [['POST', '/api/mcp']] },
+  { nom: 'kit', aide: 'installe ou met à jour les skills et branche les harnais d\'IA détectés', routes: [['POST', '/api/mcp']] },
+  { nom: 'docs', aide: 'référence des apps du compte, ou d\'une app (outils, descriptions, paramètres), générée par la porte', routes: [['POST', '/api/mcp']] },
+  { nom: 'maj', aide: 'se remplace par la version servie par son Hub (/cli/veridian.mjs)', routes: [] },
+  { nom: 'hub integrations_lister', outil: 'hub.integrations_lister', aide: 'liaisons entre les apps de mon organisation, comme /dashboard/liaisons', routes: [] },
+  { nom: 'hub integrations_regler', outil: 'hub.integrations_regler', aide: 'allumer ou éteindre une liaison, même geste que le formulaire de /dashboard/liaisons', routes: [['POST', '/api/integrations/regler']] },
+  { nom: 'hub adresses_lister', outil: 'hub.adresses_lister', aide: 'mes adresses de connexion : principale, prouvée, secondaires (lecture)', routes: [['GET', '/api/account/adresses']] },
+  { nom: 'hub federation_lister', outil: 'hub.federation_lister', aide: 'le fournisseur de connexion de mon organisation relié à mon compte (lecture)', routes: [['GET', '/api/account/federation']] },
+  { nom: 'hub methodes_connexion', outil: 'hub.methodes_connexion', aide: 'mes méthodes de connexion reliées, sans jeton (lecture)', routes: [['GET', '/api/account/connected-providers']] },
+  { nom: 'hub nom_modifier', outil: 'hub.nom_modifier', aide: 'changer le nom affiché de mon compte ; l\'adresse se change à l\'écran', routes: [] },
+  { nom: 'hub coffre_lister', outil: 'hub.coffre_lister', aide: 'les secrets du coffre de mon organisation, sans valeur (lecture)', routes: [['GET', '/api/coffre']] },
+  { nom: 'hub coffre_journal', outil: 'hub.coffre_journal', aide: 'le journal du coffre de mon organisation, sans valeur (propriétaire ou admin)', routes: [['GET', '/api/coffre/audit']] },
+  { nom: 'hub coffre_retirer', outil: 'hub.coffre_retirer', aide: 'retirer un secret du coffre par son identifiant (propriétaire ou admin)', routes: [['DELETE', '/api/coffre/[id]']] },
+  { nom: 'hub ia_branchements', outil: 'hub.ia_branchements', aide: 'les IA branchées à mon compte, sans clé (lecture)', routes: [['GET', '/api/ia/branchement']] },
+  { nom: 'hub gmail_essai', outil: 'hub.gmail_essai', aide: 'envoyer un mail d\'essai par mon Gmail, à mon adresse', routes: [['POST', '/api/gmail/test-send']] },
+  { nom: 'hub mon_compte', outil: 'hub.mon_compte', aide: 'mon compte : adresse, espaces, plans, essai, apps ouvertes', routes: [] },
+  { nom: 'hub organisation_regler', outil: 'hub.organisation_regler', aide: 'régler mon organisation (type, nom affiché, couleurs), comme /dashboard/organisation sans le logo', routes: [['POST', '/api/organisations/regler']] },
+  { nom: 'hub organisation_comptes_service', outil: 'hub.organisation_comptes_service', aide: 'comptes de service de mon organisation, sans secret (propriétaire ou admin)', routes: [['GET', '/api/organisations/comptes-service']] },
+  { nom: 'hub organisation_compte_service_revoquer', outil: 'hub.organisation_compte_service_revoquer', aide: 'révoquer un compte de service de mon organisation (propriétaire ou admin)', routes: [['DELETE', '/api/organisations/comptes-service/[id]']] },
+  { nom: 'hub invitation_revoquer', outil: 'hub.invitation_revoquer', aide: 'révoquer une invitation que j\'ai envoyée à une autre app', routes: [['POST', '/api/invitations/revoke/[id]']] },
+  { nom: 'hub executer_programme', outil: 'hub.executer_programme', aide: 'traitement en masse par un petit programme, quand Mon IA l\'a ouvert', routes: [] },
+];
+
 const AIDE = `veridian : connexion et outils Veridian
 
   veridian login                        connexion (device flow)
   veridian whoami                       la personne connectée
   veridian logout                       déconnexion (révoque au Hub)
   veridian jeton <app>                  JWT d'app pour un script
+  veridian jeton <app> --org <id|nom>   le même, pour UNE de ses organisations (signée ; en-tête X-Veridian-Org)
   veridian <app>                        outils de l'app (notifuse, crm, prospection, analytics, academy, builder, hub)
   veridian <app> <outil> --help         décrit un outil et ses paramètres
   veridian <app> <outil> --cle valeur   exécute un outil (ou un JSON entre apostrophes)
+  veridian <app> <outil> --org <id|nom> l'exécute dans cette organisation (sans --org : l'espace par défaut)
   veridian chercher <besoin>            trouve un outil pour un besoin
+  veridian docs [<app>]                 référence des apps, ou d'une app (outils, paramètres), en Markdown
   veridian kit install                  installe les skills dans ~/.agents/skills et branche les harnais détectés
   veridian kit update                   met à jour le kit (sans effet si rien n'a changé)
+  veridian maj                          se met à jour depuis le Hub
   veridian --hub <url>                  autre Hub (staging)
 `;
+
+/**
+ * `veridian maj` : remplace CE fichier par la version servie par son Hub (`/cli/veridian.mjs`), d'un seul renommage (jamais un fichier
+ * à moitié écrit). 13/12 : la copie du bastion datait d'avant `--org` et l'ignorait en silence. Déjà à jour : rien n'est écrit.
+ */
+async function maj(opts) {
+  const hub = hubDe(opts, await lireCache());
+  let r;
+  try {
+    r = await fetch(`${hub}/cli/veridian.mjs`, { headers: { 'user-agent': 'veridian-cli' } });
+  } catch {
+    throw new Erreur(`Hub injoignable : ${hub}`);
+  }
+  if (!r.ok) throw new Erreur(`mise à jour refusée par le Hub (HTTP ${r.status})`);
+  const neuf = await r.text();
+  if (!neuf.startsWith('#!/usr/bin/env node') || !neuf.includes('async function principal()')) throw new Erreur('version servie illisible : rien n\'est remplacé');
+  const moi = await realpath(process.argv[1]);
+  if ((await readFile(moi, 'utf8')) === neuf) {
+    console.log('veridian est déjà à jour.');
+    return;
+  }
+  const temp = `${moi}.${process.pid}.neuf`;
+  await writeFile(temp, neuf, { mode: 0o755 });
+  await rename(temp, moi);
+  console.log(`veridian mis à jour depuis ${hub} : ${moi}`);
+}
 
 async function principal() {
   const { opts, commande, args } = analyser(process.argv.slice(2));
   switch (commande) {
+    case '__couverture':
+      process.stdout.write(`${JSON.stringify({ cli: 'veridian', mode: 'client', commandes: COMMANDES.map((c) => ({ mode: 'client', ...c })) }, null, 2)}\n`);
+      return;
     case 'login':
       return login(opts);
     case 'whoami':
@@ -649,6 +791,10 @@ async function principal() {
       return commandeChercher(opts, args.join(' '));
     case 'kit':
       return commandeKit(opts, args[0]);
+    case 'maj':
+      return maj(opts);
+    case 'docs':
+      return docs(opts, args[0]);
     case undefined:
     case 'help':
     case '--help':

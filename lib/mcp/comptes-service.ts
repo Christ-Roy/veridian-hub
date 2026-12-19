@@ -12,18 +12,35 @@ import { empreinte, jetonAleatoire } from './crypto';
 import { OauthErreur, type Appelant } from './oauth';
 import { PORTEE_SONDE } from './sonde';
 
-type Db = Pick<PrismaClient, 'oauthServiceAccount' | 'oauthServiceToken' | 'mcpApp' | 'auditLog'>;
+type Db = Pick<PrismaClient, 'oauthServiceAccount' | 'oauthServiceToken' | 'mcpApp' | 'auditLog' | 'tenant'>;
+
+/**
+ * L'organisation d'un compte de service est-elle VIVANTE (présente, non supprimée, non suspendue) ? Un compte plateforme n'en a pas : oui.
+ * 13/12 (faille mesurée par Analytics) : un compte d'organisation survivait à `hub delete-tenant` et l'échange émettait encore un JWT
+ * dont `veridian_org` était un tenant supprimé. Défense à l'émission, sans compter sur les apps. Une lecture ratée : non.
+ */
+export async function organisationVivante(db: Pick<PrismaClient, 'tenant'>, tenantId: string | null): Promise<boolean> {
+  if (tenantId === null) return true;
+  try {
+    const t = await db.tenant.findFirst({ where: { id: tenantId, deletedAt: null, status: { notIn: ['suspended', 'deleted'] } }, select: { id: true } });
+    return t !== null;
+  } catch {
+    return false;
+  }
+}
 
 export const PORTEE_APP = /^apps:(lecture|ecriture):([a-z0-9_-]{1,64})$/;
 /** Portées du coffre clients (VER-284) : réservées à un compte d'organisation (veridian_org obligatoire au jeton). */
 export const PORTEE_COFFRE = /^coffre:(lecture|ecriture|gestion)$/;
+/** Envoi Gmail au nom d'une personne par le Hub (VER-296, Notifuse) : compte plateforme seulement. docs/CONTRAT-MAIL.md §4.1. */
+export const PORTEE_MAIL_ENVOI = 'mail:envoi';
 export const NOM_MAX = 80;
 const MAX_PORTEES = 50;
 
 /** Une portée par app, sous la forme `apps:lecture:<app>` ou `apps:ecriture:<app>`. Doublon ou forme inconnue : refus. */
 export function portesValides(brut: unknown): string[] | null {
   if (!Array.isArray(brut) || brut.length === 0 || brut.length > MAX_PORTEES) return null;
-  if (!brut.every((p) => typeof p === 'string' && (PORTEE_APP.test(p) || PORTEE_COFFRE.test(p) || p === PORTEE_SONDE))) return null;
+  if (!brut.every((p) => typeof p === 'string' && (PORTEE_APP.test(p) || PORTEE_COFFRE.test(p) || p === PORTEE_SONDE || p === PORTEE_MAIL_ENVOI))) return null;
   const uniques = Array.from(new Set(brut as string[]));
   return uniques.length === brut.length ? uniques : null;
 }
@@ -64,6 +81,10 @@ export async function creerCompte(
       if (p.tenantId !== null) throw new OauthErreur('invalid_scope', 'la portée sonde est réservée à un compte plateforme');
       continue;
     }
+    if (s === PORTEE_MAIL_ENVOI) {
+      if (p.tenantId !== null) throw new OauthErreur('invalid_scope', 'la portée mail:envoi est réservée à un compte plateforme');
+      continue;
+    }
     if (PORTEE_COFFRE.test(s)) {
       // Le coffre d'une organisation : jamais pour un compte plateforme, qui n'a aucune organisation à lire.
       if (p.tenantId === null) throw new OauthErreur('invalid_scope', 'les portées du coffre sont réservées à un compte d\'organisation');
@@ -91,6 +112,19 @@ export async function revoquerCompte(db: Db, p: { id: string; tenantId: string |
   return true;
 }
 
+/**
+ * Comptes d'organisation dont l'organisation n'est plus vivante (absente, supprimée, suspendue), révoqués ou non : ce que la liste d'une
+ * organisation ne montre plus (13/12, faille mesurée par Analytics). Lecture pour l'administration, jamais de secret.
+ */
+export async function listerOrphelins(db: Pick<PrismaClient, 'oauthServiceAccount' | 'tenant'>) {
+  const comptes = await db.oauthServiceAccount.findMany({ where: { tenantId: { not: null } }, orderBy: { createdAt: 'desc' } });
+  const ids = Array.from(new Set(comptes.map((c) => c.tenantId as string)));
+  const vivants = new Set((await db.tenant.findMany({ where: { id: { in: ids }, deletedAt: null, status: { notIn: ['suspended', 'deleted'] } }, select: { id: true } })).map((t) => t.id));
+  return comptes
+    .filter((c) => !vivants.has(c.tenantId as string))
+    .map((c) => ({ id: c.id, nom: c.nom, organisation: c.tenantId, scopes: c.scopes, cree_le: c.createdAt, revoque_le: c.revokedAt, revoquer: c.revokedAt ? null : `hub compte-service revoquer ${c.id}` }));
+}
+
 /** Liste sans aucun secret ni empreinte. */
 export async function listerComptes(db: Pick<PrismaClient, 'oauthServiceAccount'>, tenantId: string | null) {
   const lignes = await db.oauthServiceAccount.findMany({ where: { tenantId }, orderBy: { createdAt: 'desc' } });
@@ -105,6 +139,14 @@ export async function listerComptes(db: Pick<PrismaClient, 'oauthServiceAccount'
   }));
 }
 
+/**
+ * Révoque les comptes de service de ces organisations, à joindre à la MÊME transaction que leur suppression (13/12 : un compte survivait
+ * à `hub delete-tenant`). Un jeton `mcps_` déjà émis meurt avec : `verifierJetonService` relit le compte et son organisation.
+ */
+export function revocationDesComptes(db: Pick<PrismaClient, 'oauthServiceAccount'>, tenantIds: string[]) {
+  return db.oauthServiceAccount.updateMany({ where: { tenantId: { in: tenantIds }, revokedAt: null }, data: { revokedAt: new Date() } });
+}
+
 /** Grant client_credentials : `client_id` = identifiant du compte, `client_secret` = son secret. */
 export async function echangerClientCredentials(db: Db, p: Record<string, string | undefined>) {
   if (!p.client_id || !p.client_secret) throw new OauthErreur('invalid_request', 'client_id et client_secret requis');
@@ -113,6 +155,9 @@ export async function echangerClientCredentials(db: Db, p: Record<string, string
   const ok = compte && !compte.revokedAt && egaux(empreinte(p.client_secret), compte.secretHash);
   if (!compte || !ok) {
     throw new OauthErreur('invalid_client', 'identifiants de compte de service refusés', 401);
+  }
+  if (!(await organisationVivante(db, compte.tenantId))) {
+    throw new OauthErreur('invalid_client', 'organisation de ce compte supprimée ou suspendue : aucun jeton', 401);
   }
   // Portées demandées (sous-ensemble) ou toutes celles du compte.
   let scopes = compte.scopes;
@@ -144,6 +189,7 @@ export async function verifierJetonService(db: Db, brut: string): Promise<JetonS
   if (!t || t.expiresAt <= new Date()) return null;
   const compte = await db.oauthServiceAccount.findUnique({ where: { id: t.compteId } });
   if (!compte || compte.revokedAt) return null;
+  if (!(await organisationVivante(db, compte.tenantId))) return null;
   return { compteId: compte.id, tenantId: compte.tenantId, clientId: compte.clientId, scopes: t.scope.split(' ').filter(Boolean), expiresAt: t.expiresAt };
 }
 

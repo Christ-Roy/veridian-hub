@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({ preuve: vi.fn(), relier: vi.fn(), entrer: vi.fn(), secondaire: null as string | null }));
 vi.mock('@/lib/auth/email-proof-provider', () => ({ applyProviderEmailProof: (...a: unknown[]) => m.preuve(...a) }));
 vi.mock('@/lib/adresses', async () => { const { RateLimiter } = await import('@/lib/auth/rate-limit'); return { codesParAdresse: new RateLimiter({ capacity: 4, windowMs: 3_600_000, name: 't' }), titulaireSecondaire: async () => m.secondaire }; });
-vi.mock('@/lib/workspace/provision', () => ({ provisionDefaultWorkspace: async () => ({}) }));
 vi.mock('@/lib/email/send', () => ({ sendMail: vi.fn() }));
 vi.mock('@/lib/federation/identite', () => ({ fournisseur: (i: { id: string }) => `org:${i.id}`, relier: (...a: unknown[]) => m.relier(...a), entrer: (...a: unknown[]) => m.entrer(...a) }));
 

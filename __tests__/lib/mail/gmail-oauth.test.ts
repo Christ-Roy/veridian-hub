@@ -103,7 +103,7 @@ describe('getMailAuthUrl', () => {
 });
 
 describe('normalizeTokens', () => {
-  const baseId = makeIdToken({ email: 'user@example.com', sub: '1234567890' });
+  const baseId = makeIdToken({ email: 'user@example.com', sub: '1234567890', email_verified: true });
 
   it('returns normalized shape with email and sub from id_token', () => {
     const out = normalizeTokens({
@@ -155,6 +155,11 @@ describe('normalizeTokens', () => {
     expect(() =>
       normalizeTokens({ access_token: 'a', refresh_token: 'r', id_token: 'not-a-jwt' }),
     ).toThrowError(/id_token/);
+  });
+
+  it('VER-296 : refuse une adresse que Google n\'a pas vérifiée (elle servirait d\'expéditeur)', () => {
+    const tok = makeIdToken({ email: 'x@exemple.fr', sub: '1', email_verified: false });
+    expect(() => normalizeTokens({ access_token: 'a', refresh_token: 'r', id_token: tok })).toThrowError(/not verified/);
   });
 
   it('throws if id_token missing email claim', () => {

@@ -1,0 +1,1929 @@
+#!/usr/bin/env python3
+"""
+hub — CLI unifié pour l'API admin du Veridian Hub (orchestrateur SaaS).
+
+Un agent (ou Robert) administre les tenants Hub et orchestre le provisioning
+cross-app SANS deviner les paths d'API ni reconstruire des curl à la main.
+Toutes les commandes tapent l'API admin du Hub :
+  https://app.veridian.site/api/admin/*           (prod, défaut)
+  https://hub.staging.veridian.site/api/admin/*   (staging, --env staging, Tailscale)
+gated par le header `x-admin-secret: <ADMIN_SECRET>` (timing-safe côté serveur,
+accepté par requireAdmin ET authenticateAdmin).
+
+Le Hub est l'ORCHESTRATEUR : il crée/gère les tenants et provisionne les apps
+downstream (Notifuse, Prospection, CRM Twenty, Analytics, CMS). Ce CLI expose
+cette surface : voir/créer des tenants, poser des plans, suspendre/reprendre
+Notifuse, provisionner un workspace CRM, lier/délier une app, impersonate,
+gérer les users, lire les logs d'audit.
+
+CREDENTIALS — jamais hardcodés, lus depuis ~/credentials/.all-creds.env :
+  ADMIN_SECRET           (production)
+  ADMIN_SECRET_STAGING   (staging)
+Les anciens noms `HUB_ADMIN_SECRET[_STAGING]` restent acceptés localement comme
+fallbacks legacy pendant la migration.
+
+⚠️  UNE route n'est PAS pilotable au header admin : `notifuse-admin magic-link`
+    (admin/notifuse/magic-link) exige une SESSION Auth.js (pas x-admin-secret).
+    Pour un magic-link Notifuse en CLI, passe par `hub impersonate <email>` qui
+    renvoie les liens autologin cross-app (dont Notifuse).
+
+USAGE
+=====
+  hub doctor [--env prod|staging]
+        Self-test : Hub up (health 200) + secret admin valide (round-trip réel).
+        À lancer EN PREMIER quand un agent doute que tout est branché.
+
+  ── Tenants (vue d'ensemble) ───────────────────────────────────────────────
+  hub tenants                              # liste tous les tenants + état cross-app
+  hub tenant <email>                       # détail d'un user/tenant (alias: user)
+  hub user <email>                         # idem (lookup par email)
+  hub users:orphans [--min-age-days N] [--limit N]   # users sans tenant/session
+  hub users:create <email> [--name X] [--uuid <supabaseUserId>] [--freemium]
+  hub compte-service creer --nom N --scope apps:ecriture:<app> --variable PREFIXE [--org <tenant de batterie marqué>]   (secret rangé au coffre)
+  hub compte-service lister | revoquer <id> | run --variable PREFIXE --audience <app> -- <cmd>   (VERIDIAN_JETON dans son env, jamais écrit)
+        Crée un user Hub (idempotent sur l'email). Un compte CRÉÉ ainsi est provisionné en `provisionne_max`
+        (VER-279, Robert 29/11 : « si je demande de provisionner un compte c'est qu'il doit etre en max ») :
+        toutes les apps cochées, plan offert immunisé contre Stripe et l'essai, aucun geste après.
+        --freemium : le créer comme un curieux (refus explicite). Compte de batterie : freemium sauf --max.
+  hub invite <email> [--apps notifuse,prospection] [--no-email]
+        Génère ou renouvelle un lien durable de première connexion. Sans --apps : toutes les apps pour un
+        compte provisionné (l'activation les crée), le Hub seul sinon.
+  hub comptes provisionnes [--adresses]
+        LECTURE SEULE : comptes créés par un admin ou le CLI (ni inscription publique, ni batterie), plan par app,
+        source du plan, plan offert, abonnement Stripe en cours. Identifiants seuls ; --adresses pour la parente.
+  hub comptes provisionnes --migrer --sauf-stripe [--exclure <hub_user_id,…>] [--exclure-domaine <domaine,…>] [--appliquer]
+        Migration vers `provisionne_max` : simulation par défaut (rien n'est écrit), --appliquer l'exécute.
+        Tout compte avec un abonnement Stripe en cours, ou un autre plan offert (internal, lifetime_*), est sauté.
+
+  ── Plans / billing ────────────────────────────────────────────────────────
+  hub plan <tenant_id> --app notifuse|prospection|analytics|crm|academy|builder --plan X [--trial-ends ISO|null] [--reason X]
+        --plan none (analytics, crm, academy) : le Hub oublie le plan choisi, l'app garde le sien.
+        Pose le plan d'une app pour un tenant (route moderne, gère trial).
+  hub grant-plan <email> --plan freemium|pro|enterprise
+        Alias legacy (prospection uniquement, par email).
+  hub billing-state <tenant_id> --app notifuse|prospection
+        Lit l'état billing consolidé d'une app (read-only).
+
+  ── Notifuse (downstream) ──────────────────────────────────────────────────
+  hub notifuse:status <tenant_id>
+  hub notifuse:suspend <tenant_id> --reason "<motif>"
+  hub notifuse:resume <tenant_id>
+  hub notifuse:delete <tenant_id> --confirm           # soft-delete 30j (exige --confirm)
+  hub notifuse:plan <tenant_id> --plan X [--reason X] [--source manual|stripe|...]
+
+  ── CRM (Twenty) ─────────────────────────────────────────────────────────
+  hub app-access <email> --app twenty --enabled true   # crée l'espace tout de suite (sinon : première ouverture)
+  hub app-access <email> --app academy --enabled false # Academy est ouverte à tous (29/11) : seule la coupure sert
+        Accès agent par API : skill twenty-cli (`twenty-admin`).
+
+  ── Mon IA (coffre des clés, docs/MON-IA.md du Hub) ───────────────────────
+  hub ia brancher <email> --fournisseur anthropic|openai|mistral|openrouter \
+                  --depuis <NOM_DE_VARIABLE> [--modele M] [--sans-verifier]
+        Range au coffre du Hub (chiffré) la clé lue dans ~/credentials/.all-creds.env
+        sous ce NOM. La clé ne passe ni en argument, ni à l'écran, ni dans un log :
+        seul le nom de la variable est tapé. Vérifiée d'abord chez le fournisseur
+        (liste des modèles : gratuit) ; une clé refusée n'est pas rangée.
+        ex: hub ia brancher robert.brunon@veridian.site --fournisseur anthropic \
+                --depuis ANTHROPIC_BASTION_AGENTS_KEY
+  hub ia branchements <email>                          # fournisseur, modèle, 4 derniers caractères
+  hub ia revoquer <email> --fournisseur <f>            # efface le branchement
+  hub ia atelier ouvrir|fermer <tenant_id>             # abonnement par tenant (fermé par défaut, plafond de capacité)
+  hub ia atelier liste                                 # tenants ouverts et capacité
+
+  ── Liaison d'apps (cross-app) ─────────────────────────────────────────────
+  hub link <email> --app cms|analytics|notifuse|prospection \
+           --ext-id <id> --ext-slug <slug> --name "<nom>" \
+           [--plan X] [--fallback-url <url>] [--magic-link-capable] [--source X] [--notes X]
+        Lie un tenant externe (déjà provisionné ailleurs) au user Hub.
+  hub unlink <email> --app cms|analytics|notifuse|prospection [--reason X]
+  hub app-access <email> --app twenty|analytics|cms|academy --enabled true|false
+        CRM, Analytics, Academy : ouverts à tout compte par défaut (29/11) ; --enabled false les coupe, et la
+        coupure tient. CMS : réservé (il s'éteint), --enabled true l'ouvre. Vocabulaire 'twenty', pas 'crm'.
+
+  ── Accès / sécurité ───────────────────────────────────────────────────────
+  hub impersonate <email>                  # liens autologin cross-app + session 10min
+  hub espace-vide <email> [--appliquer]    # retire l'espace PERSONNEL vide (le compte et ses organisations restent)
+  hub delete-tenant <email> --confirm      # supprime le tenant Hub (exige --confirm)
+
+  ── Observabilité ──────────────────────────────────────────────────────────
+  hub audit [--actor X] [--limit N] [--since ISO]      # journal d'audit admin
+  hub relier --app prospection|analytics [--tenant <uuid>] [--appliquer]   # lien hub_tenant_id (simulation par défaut)
+  hub mcp-app list|add <cle> <url_mcp> [--label L] [--acces tous|tenant_app]|remove <cle>
+  hub oidc-client list                                 # clients OIDC du Hub (VER-275), jamais le secret
+  hub oidc-client add --app <app> --redirect <uri> [--redirect <uri>…] [--post-logout <uri>…] \
+                  [--backchannel <uri>] [--ranger NOM]
+  hub oidc-client rotate <client_id> [--ranger NOM]    # secret neuf, l'ancien ne vaut plus
+  hub oidc-client disable|enable|remove <client_id>    # remove : client jetable (batterie) seulement
+        Le secret n'existe en clair qu'à add/rotate. --ranger NOM : écrit dans ~/credentials/oidc-clients.env
+        (600) sous NOM, n'affiche que ses 4 derniers caractères. Sans --ranger : affiché une fois, à copier.
+  hub oauth-events [--provider P] [--event success|failure] [--email E] [--limit N]
+  hub mail-stats                                       # rate-limit mail 24h
+  hub reconcile                                        # trigger reconcile cross-app (dry-run)
+  hub membre ajouter|retirer <tenant_id> <adresse> [--role R]   # appartenance (VER-245)
+  hub suspension poser|lever <tenant_id> [--motif M]
+  hub org regler|etat <tenant_id> [--type T --nom N --primaire C --accent C --modules academy --reglages JSON]   # VER-252
+  hub test-organisation poser|retirer <tenant_id>   # organisation de batterie marquée 24 h (VER-245)
+  hub reconcile --appartenance [--app X] [--json]      # membres par app et par espace vs Hub (lecture seule)
+
+  ── Échappatoire ───────────────────────────────────────────────────────────
+  hub raw <method> <path> [--data '<json>']
+        Tape n'importe quelle route admin directement.
+        ex: hub raw GET list-tenants
+            hub raw POST grant-plan --data '{"email":"x@y.z","plan":"pro"}'
+
+Toute commande sort un JSON lisible (jq-friendly) + exit code != 0 si l'API
+renvoie une erreur (401/404/400/409/5xx) — donc scriptable/testable par un agent.
+Exit codes : 0 ok · 2 erreur API (4xx/5xx) · 3 ressource inexistante (404).
+"""
+import argparse
+import json
+import os
+import re
+import socket
+import sys
+import urllib.request
+import urllib.error
+import urllib.parse
+from pathlib import Path
+
+ENV_PATH = Path.home() / "credentials" / ".all-creds.env"
+
+BASES = {
+    "prod": "https://app.veridian.site",
+    "staging": "https://hub.staging.veridian.site",
+}
+# Chaque runtime Hub consomme ADMIN_SECRET, mais les valeurs prod/staging sont
+# distinctes. Les anciens noms locaux restent des fallbacks de compatibilité.
+SECRET_VARS = {
+    "prod": ("ADMIN_SECRET", "HUB_ADMIN_SECRET"),
+    "staging": ("ADMIN_SECRET_STAGING", "HUB_ADMIN_SECRET_STAGING"),
+}
+ADMIN_PREFIX = "/api/admin"
+USER_AGENT = "Veridian-Hub-CLI/1.0"
+
+
+def die(msg, code=1):
+    print(f"✗ {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+# ---------------------------------------------------------------- env parsing
+def load_env():
+    if not ENV_PATH.exists():
+        die(f"Fichier credentials introuvable : {ENV_PATH}")
+    creds = {}
+    for line in ENV_PATH.read_text().splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in line:
+            continue
+        k, _, v = line.partition("=")
+        v = v.strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+            v = v[1:-1]
+        creds[k.strip()] = v
+    # 12/12 : les clés de TRAVAIL servies par le coffre (ops materialiser, lien vers le tmpfs) complètent le fichier
+    # principal, ex. coffre/anthropic-agents.env pour `hub ia brancher --depuis ANTHROPIC_BASTION_AGENTS_KEY`.
+    for f in sorted((ENV_PATH.parent / "coffre").glob("*.env")):
+        if not f.is_symlink():
+            continue
+        try:
+            lignes = f.read_text().splitlines()
+        except OSError:
+            continue  # tmpfs pas rempli (redémarrage) : ops materialiser --remplir
+        for line in lignes:
+            if line.strip() and not line.lstrip().startswith("#") and "=" in line:
+                k, _, v = line.partition("=")
+                v = v.strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                    v = v[1:-1]
+                creds.setdefault(k.strip().removeprefix("export ").strip(), v)
+    return creds
+
+
+def get_secret(env):
+    creds = load_env()
+    for name in SECRET_VARS[env]:
+        key = creds.get(name)
+        if key:
+            return key
+    expected = " ou ".join(SECRET_VARS[env])
+    die(f"Secret admin {env} absent : {expected} introuvable dans {ENV_PATH}.")
+
+
+# ---------------------------------------------------------------- HTTP
+def call(env, method, route, body=None, query=None, timeout=20, raw=None, ctype=None):
+    """Tape l'API admin Hub. route = 'list-tenants' ou un path '/api/...' complet. raw : octets bruts (logo), au lieu du JSON."""
+    base = BASES[env]
+    if route.startswith("/"):
+        url = base + route
+    else:
+        url = f"{base}{ADMIN_PREFIX}/{route}"
+    if query:
+        # filtre les None, encode
+        from urllib.parse import urlencode
+        qs = urlencode({k: v for k, v in query.items() if v is not None})
+        if qs:
+            url += ("&" if "?" in url else "?") + qs
+    secret = get_secret(env)
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("x-admin-secret", secret)
+    req.add_header("Content-Type", ctype or "application/json")
+    req.add_header("User-Agent", USER_AGENT)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read().decode()
+            if not raw.strip():
+                return r.status, {}
+            try:
+                return r.status, json.loads(raw)
+            except json.JSONDecodeError:
+                return r.status, {
+                    "error": "non_json_response",
+                    "body_preview": raw[:500],
+                }
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode()
+        try:
+            payload = json.loads(raw)
+        except Exception:
+            payload = {"error": raw[:500]}
+        return e.code, payload
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, (TimeoutError, socket.timeout)):
+            die(f"NON ABOUTI : pas de réponse en {timeout} s ({url}). Le Hub a peut-être fait le geste : vérifier l'état "
+                f"(hub tenant <email>, hub audit) avant de rejouer ou de nettoyer.", 2)
+        die(f"Hub injoignable ({url}) : {e.reason}. "
+            f"{'Staging est derrière Tailscale — vérifier la connexion.' if env == 'staging' else ''}")
+    except (TimeoutError, socket.timeout) as e:
+        # Expiration côté CLIENT : le serveur a peut-être abouti. Jamais présenté comme un échec (code 2 = non abouti).
+        die(f"NON ABOUTI : pas de réponse en {timeout} s ({url}). Le Hub a peut-être fait le geste : vérifier l'état "
+            f"(hub tenant <email>, hub audit) avant de rejouer ou de nettoyer.", 2)
+    except Exception as e:
+        die(f"Erreur réseau ({url}) : {e}")
+
+
+def health(env):
+    base = BASES[env]
+    req = urllib.request.Request(base + "/api/health")
+    req.add_header("User-Agent", USER_AGENT)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except Exception:
+        return None
+
+
+def out(status, payload, ok_codes=(200, 201)):
+    """Affiche le JSON, exit code selon le status HTTP. 404 → exit 3."""
+    print(json.dumps(payload, indent=2, ensure_ascii=False))
+    if status == 404:
+        sys.exit(3)
+    if status not in ok_codes:
+        sys.exit(2)
+
+
+
+# ---------------------------------------------------------------- comptes de service (VER-283)
+RUN_COMMANDE: list = []
+VAR_NOM = __import__("re").compile(r"^[A-Z][A-Z0-9_]{2,60}$")
+
+
+def _ranger_au_coffre(prefixe, client_id, secret):
+    """Ajoute <PREFIXE>_CLIENT_ID et <PREFIXE>_CLIENT_SECRET au coffre, sous verrou, sans rien afficher. Refuse d'écraser."""
+    import fcntl
+    noms = (f"{prefixe}_CLIENT_ID", f"{prefixe}_CLIENT_SECRET")
+    with open(ENV_PATH, "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        deja = [l.split("=", 1)[0].strip() for l in f.read().splitlines() if "=" in l]
+        if any(n in deja for n in noms):
+            return False
+        f.seek(0, 2)
+        f.write(f"\n# Compte de service Hub (VER-283), créé par hub compte-service le {__import__('datetime').date.today().isoformat()}\n")
+        f.write(f"{noms[0]}={client_id}\n{noms[1]}={secret}\n")
+    return True
+
+
+def cmd_compte_service(a):
+    if a.action == "lister":
+        # Aussi les comptes d'organisation dont l'organisation est morte (13/12), chacun avec sa commande de révocation.
+        return out(*call(a.env, "GET", "comptes-service", query={"orphelins": "1"}))
+    if a.action == "revoquer":
+        if not a.id:
+            die("revoquer <id>")
+        return out(*call(a.env, "DELETE", f"comptes-service/{a.id}"))
+    if a.action == "creer":
+        if not a.nom or not a.scope or not a.variable:
+            die("creer --nom <nom> --scope apps:ecriture:<app> [--scope …] --variable <PREFIXE>")
+        if not VAR_NOM.match(a.variable):
+            die("--variable : majuscules, chiffres et _ (ex. OPERATEUR_BASTION)")
+        creds = load_env()
+        if f"{a.variable}_CLIENT_SECRET" in creds or f"{a.variable}_CLIENT_ID" in creds:
+            die(f"{a.variable}_CLIENT_ID ou _CLIENT_SECRET existe déjà au coffre : rien n'est créé")
+        # --org : compte d'ORGANISATION, accepté par le Hub pour une organisation de batterie marquée seulement (403 sinon).
+        status, j = call(a.env, "POST", "comptes-service", {"nom": a.nom, "scopes": a.scope, **({"tenant_id": a.org} if getattr(a, "org", None) else {})})
+        if status != 201 or not j.get("client_secret"):
+            return out(status, j)
+        if not _ranger_au_coffre(a.variable, j["client_id"], j["client_secret"]):
+            die(f"compte {j['id']} créé mais NON rangé (clé apparue entre-temps) : le révoquer (hub compte-service revoquer {j['id']})", 2)
+        print(json.dumps({"id": j["id"], "nom": j["nom"], "scopes": j["scopes"], "client_id": j["client_id"],
+                          "secret": f"rangé au coffre sous {a.variable}_CLIENT_SECRET (jamais affiché)"}, indent=2, ensure_ascii=False))
+        return
+    if a.action == "run":
+        # Le jeton d'app (15 min) ne s'écrit JAMAIS : il passe à la commande par VERIDIAN_JETON. Un garde « terminal » ne protège
+        # pas un agent (sa sortie est un tube relu dans sa transcription : jeton exposé le 12/12, d'où ce mode seul).
+        cmd = RUN_COMMANDE
+        if not a.variable or not a.audience or not cmd:
+            die("run --variable <PREFIXE> --audience <app> -- <commande…>")
+        creds = load_env()
+        cid, sec = creds.get(f"{a.variable}_CLIENT_ID"), creds.get(f"{a.variable}_CLIENT_SECRET")
+        if not cid or not sec:
+            die(f"{a.variable}_CLIENT_ID / _CLIENT_SECRET absents du coffre", 2)
+        from urllib.parse import urlencode
+        def token(champs):
+            req = urllib.request.Request(BASES[a.env] + "/api/oauth/token", data=urlencode(champs).encode(), method="POST")
+            req.add_header("Content-Type", "application/x-www-form-urlencoded")
+            req.add_header("User-Agent", USER_AGENT)
+            try:
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    return json.loads(r.read().decode())
+            except urllib.error.HTTPError as e:
+                try:
+                    err = json.loads(e.read().decode()).get("error", "")
+                except Exception:
+                    err = ""
+                die(f"jeton refusé par le Hub (HTTP {e.code} {err})", 1)
+        svc = token({"grant_type": "client_credentials", "client_id": cid, "client_secret": sec})
+        app = token({"grant_type": "urn:ietf:params:oauth:grant-type:token-exchange", "subject_token": svc["access_token"],
+                     "subject_token_type": "urn:ietf:params:oauth:token-type:access_token", "audience": a.audience})
+        import os, subprocess
+        env = dict(os.environ, VERIDIAN_JETON=app["access_token"], VERIDIAN_JETON_AUDIENCE=a.audience)
+        sys.exit(subprocess.call(cmd, env=env))
+    die("action : creer | lister | revoquer | run")
+
+# ---------------------------------------------------------------- commandes
+def cmd_doctor(a):
+    env = a.env
+    print(f"# hub doctor — env={env} ({BASES[env]})", file=sys.stderr)
+    hc = health(env)
+    print(f"  health      : {hc} {'✓' if hc == 200 else '✗'}", file=sys.stderr)
+    try:
+        get_secret(env)
+        print("  secret admin: présent ✓", file=sys.stderr)
+    except SystemExit:
+        raise
+    # Round-trip réel : 200 + payload list-tenants attendu prouvent l'auth.
+    # Une page HTML d'edge/proxy peut aussi répondre 200 et ne doit jamais être
+    # interprétée comme une authentification admin réussie.
+    st, p = call(env, "GET", "list-tenants")
+    auth_ok = (
+        st == 200
+        and isinstance(p, dict)
+        and ("tenants" in p or "total" in p)
+    )
+    n = p.get("total") if isinstance(p, dict) else None
+    auth_detail = (
+        "✓ (secret accepté" + (f", {n} tenants)" if n is not None else ")")
+        if auth_ok
+        else "✗ (auth ou route admin indisponible)"
+    )
+    print(f"  auth admin  : HTTP {st} {auth_detail}",
+          file=sys.stderr)
+    result = {
+        "env": env, "base": BASES[env],
+        "health": hc, "health_ok": hc == 200,
+        "secret_present": True, "auth_ok": auth_ok,
+        "tenant_count": n,
+        "verdict": "ok" if (hc == 200 and auth_ok) else "degraded",
+    }
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    sys.exit(0 if result["verdict"] == "ok" else 2)
+
+
+# ----- Tenants ---------------------------------------------------------------
+def cmd_tenants(a):
+    out(*call(a.env, "GET", "list-tenants"))
+
+
+def cmd_user(a):
+    # lookup par email via le POST users-lookup (shape identique à GET users/[email])
+    out(*call(a.env, "POST", "users-lookup", {"email": a.email}))
+
+
+def cmd_users_orphans(a):
+    q = {}
+    if a.min_age_days is not None:
+        q["minAgeDays"] = a.min_age_days
+    if a.limit is not None:
+        q["limit"] = a.limit
+    out(*call(a.env, "GET", "users/orphans", query=q))
+
+
+def cmd_users_create(a):
+    body = {"email": a.email}
+    if a.name:
+        body["name"] = a.name
+    if a.uuid:
+        body["supabaseUserId"] = a.uuid
+    if a.freemium and a.max:
+        die("--freemium et --max s'excluent")
+    if a.freemium:
+        body["provisionne"] = False
+    elif a.max:
+        body["provisionne"] = True
+    if a.organisation:
+        body["organisation"] = True
+    if a.adresse_de_test_prouvee:
+        body["adresse_de_test_prouvee"] = True
+    out(*call(a.env, "POST", "users/create", body, timeout=60))
+
+
+def cmd_invite(a):
+    apps = [x.strip() for x in (a.apps or "").split(",") if x.strip()]
+    body = {
+        "email": a.email,
+        "sendEmail": not a.no_email,
+    }
+    # Sans --apps : le Hub choisit (toutes les apps pour un compte provisionné, le Hub seul sinon).
+    if apps:
+        body["apps"] = apps
+    if a.invited_by:
+        body["invitedBy"] = a.invited_by
+    out(*call(a.env, "POST", "onboarding/invite", body))
+
+
+def cmd_jetons(a):
+    """Jetons OAuth au repos (VER-290) : etat (0 rien en clair, 1 il en reste, 2 mesure non aboutie) ; tourner = rechiffrer les comptes."""
+    status, corps = call(a.env, "POST" if a.quoi == "tourner" else "GET", "jetons")
+    out(status, corps)
+    etat = corps.get("etat", corps) if isinstance(corps, dict) else {}
+    clair = sum(int((etat.get(k) or {}).get("en_clair", 0)) for k in ("comptes", "oidc")) if etat.get("cle_active") else None
+    if clair is None:
+        print("NON ABOUTI : état des jetons illisible", file=sys.stderr)
+        sys.exit(2)
+    if clair:
+        print(f"ÉCART : {clair} jeton(s) encore en clair (comptes : hub jetons tourner ; OIDC : converti par hub-oidc au démarrage et chaque heure)", file=sys.stderr)
+        sys.exit(1)
+
+
+def cmd_comptes(a):
+    if a.quoi == "sans-preuve":
+        # Comptes à l'adresse non prouvée (VER-228) : lecture seule, chaque cas se tranche à la main (données clients).
+        out(*call(a.env, "GET", "comptes-sans-preuve"))
+        return
+    if a.quoi != "provisionnes":
+        die("usage : hub comptes provisionnes [--adresses] | hub comptes sans-preuve | --migrer --sauf-stripe [--exclure <id,…>] [--exclure-domaine <domaine,…>] [--appliquer]")
+    if a.migrer:
+        if not a.sauf_stripe:
+            die("--sauf-stripe requis : un compte avec un abonnement Stripe en cours n'est jamais migré")
+        exclure = [x.strip() for x in (a.exclure or "").split(",") if x.strip()]
+        domaines = [d.strip().lower().lstrip("@") for d in (a.exclure_domaine or "").split(",") if d.strip()]
+        if domaines:
+            # Les adresses ne servent qu'à trouver les comptes du domaine : elles ne sont jamais affichées.
+            st, lu = call(a.env, "GET", "comptes-provisionnes", query={"adresses": "1"})
+            if st != 200 or not isinstance(lu, dict):
+                die(f"relevé illisible (HTTP {st}) : rien n'est migré")
+            for c in lu.get("comptes", []):
+                adr = (c.get("email") or "").lower()
+                if any(adr.endswith("@" + d) for d in domaines):
+                    exclure.append(c["hub_user_id"])
+            print(f"exclus par domaine ({', '.join(domaines)}) : {len(exclure)} compte(s) au total", file=sys.stderr)
+        body = {"migrer": True, "sauf_stripe": True, "appliquer": bool(a.appliquer), "exclure": sorted(set(exclure))}
+        out(*call(a.env, "POST", "comptes-provisionnes", body, timeout=300))
+        return
+    if a.appliquer or a.sauf_stripe:
+        die("--appliquer et --sauf-stripe ne servent qu'avec --migrer")
+    out(*call(a.env, "GET", "comptes-provisionnes", query={"adresses": "1" if a.adresses else None}))
+
+
+# ----- Plans / billing -------------------------------------------------------
+def cmd_plan(a):
+    # `--plan none` (analytics, crm, academy) : le Hub oublie le plan choisi, rien n'est poussé à l'app.
+    plan = None if a.plan.lower() == "none" and a.app in ("analytics", "crm", "academy", "builder") else a.plan
+    body = {"app": a.app, "plan": plan}
+    if a.trial_ends is not None:
+        # 'null' littéral → JSON null (pas d'expiration) ; sinon ISO string.
+        body["trialEndsAt"] = None if a.trial_ends.lower() == "null" else a.trial_ends
+    if a.reason:
+        body["reason"] = a.reason
+    out(*call(a.env, "POST", f"tenants/{a.tenant_id}/plan", body))
+
+
+def cmd_grant_plan(a):
+    out(*call(a.env, "POST", "grant-plan", {"email": a.email, "plan": a.plan}))
+
+
+def cmd_billing_state(a):
+    out(*call(a.env, "POST", "tenant-billing-state",
+              {"tenantId": a.tenant_id, "app": a.app}))
+
+
+# ----- Notifuse downstream ---------------------------------------------------
+def cmd_notifuse_status(a):
+    out(*call(a.env, "GET", "notifuse/status", query={"tenantId": a.tenant_id}))
+
+
+def cmd_notifuse_suspend(a):
+    out(*call(a.env, "POST", "notifuse/suspend",
+              {"tenantId": a.tenant_id, "reason": a.reason}))
+
+
+def cmd_notifuse_resume(a):
+    out(*call(a.env, "POST", "notifuse/resume", {"tenantId": a.tenant_id}))
+
+
+def cmd_notifuse_delete(a):
+    if not a.confirm:
+        die("--confirm requis (soft-delete du workspace Notifuse, 30j de rétention)")
+    out(*call(a.env, "DELETE", "notifuse/delete",
+              {"tenantId": a.tenant_id, "confirm": True}))
+
+
+def cmd_notifuse_plan(a):
+    body = {"tenantId": a.tenant_id, "plan": a.plan}
+    if a.reason:
+        body["reason"] = a.reason
+    if a.source:
+        body["planSource"] = a.source
+    out(*call(a.env, "POST", "notifuse/update-plan", body))
+
+
+# ----- Liaison d'apps --------------------------------------------------------
+def cmd_link(a):
+    body = {
+        "user_email": a.email, "app": a.app,
+        "external_tenant_id": a.ext_id, "external_tenant_slug": a.ext_slug,
+        "tenant_name": a.name,
+    }
+    if a.plan:
+        body["plan"] = a.plan
+    if a.fallback_url:
+        body["fallback_url"] = a.fallback_url
+    if a.magic_link_capable:
+        body["magic_link_capable"] = True
+    if a.source:
+        body["provisioning_source"] = a.source
+    if a.notes:
+        body["notes"] = a.notes
+    out(*call(a.env, "POST", "tenants/link-app", body))
+
+
+def cmd_unlink(a):
+    body = {"user_email": a.email, "app": a.app}
+    if a.reason:
+        body["reason"] = a.reason
+    out(*call(a.env, "DELETE", "tenants/unlink-app", body))
+
+
+def cmd_app_access(a):
+    enabled = a.enabled.lower() in ("true", "1", "yes", "on")
+    # 180 s (12/12, CRM) : créer un espace CRM dépasse 20 s ; à 20 s, le client expirait alors que le serveur aboutissait
+    # (comptes orphelins laissés par l'appelant qui croyait à un échec).
+    out(*call(a.env, "POST", "tenants/app-access",
+              {"user_email": a.email, "app": a.app, "enabled": enabled}, timeout=180))
+
+
+# ----- Mon IA ----------------------------------------------------------------
+def cmd_ia(a):
+    if a.action == "atelier":
+        # hub ia atelier ouvrir|fermer <tenant_id> · hub ia atelier liste
+        if a.email == "liste":
+            out(*call(a.env, "GET", "ia/atelier"))
+            return
+        if a.email not in ("ouvrir", "fermer") or not a.tenant:
+            die("usage : hub ia atelier ouvrir|fermer <tenant_id> | hub ia atelier liste")
+        out(*call(a.env, "POST", "ia/atelier", {"tenant_id": a.tenant, "ouvert": a.email == "ouvrir"}))
+        return
+    if a.action == "branchements":
+        out(*call(a.env, "GET", "ia/branchement", query={"email": a.email}))
+        return
+    if not a.fournisseur:
+        die("--fournisseur requis")
+    if a.action == "revoquer":
+        out(*call(a.env, "DELETE", "ia/branchement", query={"email": a.email, "fournisseur": a.fournisseur}))
+        return
+    # brancher : la clé est lue dans le fichier de credentials, jamais tapée ni affichée.
+    if not a.depuis:
+        die("--depuis <NOM_DE_VARIABLE> requis (la clé se lit dans ~/credentials, jamais en argument)")
+    cle = load_env().get(a.depuis, "").strip()
+    if not cle:
+        die(f"{a.depuis} absente ou vide dans {ENV_PATH}")
+    body = {"email": a.email, "fournisseur": a.fournisseur, "cle": cle, "verifier": not a.sans_verifier}
+    if a.modele:
+        body["modele"] = a.modele
+    status, payload = call(a.env, "POST", "ia/branchement", body, timeout=30)
+    del cle, body
+    out(status, payload)
+
+
+# ----- Accès / sécurité ------------------------------------------------------
+def cmd_impersonate(a):
+    out(*call(a.env, "POST", "impersonate", {"email": a.email}))
+
+
+def _copy_clipboard(text):
+    """Copie dans le presse-papier (Wayland wl-copy OU X11 xclip). Best-effort :
+    renvoie le nom de l'outil utilisé, ou None si aucun dispo / échec.
+
+    PIÈGE X11 : xclip garde la sélection DANS son propre process. S'il meurt
+    aussitôt (subprocess.run qui rend la main), KDE/X11 vide le presse-papier.
+    Il faut donc le DÉTACHER et le laisser vivre en arrière-plan jusqu'à ce que
+    la sélection soit consommée (paste). wl-copy (Wayland) n'a pas ce souci."""
+    import os
+    import shutil
+    import subprocess
+    data = text.encode()
+    # Pas de serveur graphique accessible (contexte headless / agent détaché) →
+    # inutile de tenter, on ne ment pas en annonçant un "copié" qui n'a pas pris.
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return None
+    # 1. Wayland : wl-copy fork tout seul, simple.
+    if shutil.which("wl-copy"):
+        try:
+            subprocess.run(["wl-copy"], input=data, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return "wl-copy"
+        except Exception:
+            pass
+    # 2. X11 : xclip détaché (Popen sans wait) — il reste vivant pour détenir la
+    #    sélection jusqu'à ce qu'un autre process la remplace. PAS de -loops :
+    #    chaque `xclip -o` compterait comme un paste et libérerait la sélection
+    #    (un -loops 1 se fait consommer par la 1ère lecture, presse-papier vidé).
+    if shutil.which("xclip"):
+        try:
+            proc = subprocess.Popen(
+                ["xclip", "-selection", "clipboard"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            proc.stdin.write(data)
+            proc.stdin.close()
+            # On NE wait PAS : xclip doit rester en vie pour servir la sélection.
+            return "xclip"
+        except Exception:
+            pass
+    return None
+
+
+def cmd_open(a):
+    """Entrer chez un client (VER-263) : les mêmes apps, le même jugement que l'écran
+    /dashboard/admin/clients du Hub. Un lien à usage unique, dix minutes ; la session
+    ouverte dure une heure, ne fait aucun geste au Hub, et laisse une trace au journal.
+
+    Sans --app : l'état de chaque app et les liens. UN seul jeton : ouvrir un lien
+    consomme les autres. Avec --app : uniquement ce lien (copié si possible)."""
+    corps = {"email": a.email}
+    if a.raison:
+        corps["raison"] = a.raison
+    st, p = call(a.env, "POST", "impersonate", corps, timeout=45)
+    if st == 404:
+        die(f"user introuvable : {a.email}", 3)
+    if st not in (200, 201):
+        print(json.dumps(p, indent=2, ensure_ascii=False))
+        sys.exit(2)
+    links = p.get("links") or {}
+    apps = p.get("apps") or [{"app": k, "libelle": k, "etat": "ouverte" if v else "fermée", "detail": ""} for k, v in links.items()]
+    expires = (p.get("session") or {}).get("expires")
+
+    if a.app:
+        url = links.get(a.app)
+        if not url:
+            e = next((x for x in apps if x["app"] == a.app), None)
+            die(f"{e['libelle']} ne s'ouvrirait pas ({e['etat']}) : {e['detail']}" if e
+                else f"app inconnue : {a.app}", 3)
+        print(url)  # stdout = juste l'URL (pipeable)
+        tool = _copy_clipboard(url)
+        msg = f"# {a.app} chez {a.email}."
+        if tool:
+            msg += f" ✓ copié dans le presse-papier ({tool})."
+        msg += f" Usage unique, expire {expires}. Depuis l'écran, pas de ligne de commande : /dashboard/admin/clients."
+        print(msg, file=sys.stderr)
+        return
+
+    print(f"# Chez {a.email} (env={a.env}), un seul lien à usage unique, expire {expires} :", file=sys.stderr)
+    for x in apps:
+        url = links.get(x["app"])
+        print(f"\n  ▸ {x['libelle']} : {x['etat']}" + (f" · {x['detail']}" if x["detail"] else "")
+              + (f"\n    {url}" if url else ""))
+    if not any(links.values()):
+        die("aucune app ne s'ouvrirait pour ce client.", 3)
+
+
+
+def cmd_admin_partout(a):
+    """Pose les administrateurs de plateforme ADMIN dans les espaces d'un client (ou de tous). Jamais propriétaire ; un retrait par le client
+    n'est jamais défait. Sans --oui sur --tous : simulation (liste des organisations visées)."""
+    if a.tous:
+        st, p = call(a.env, "GET", "list-tenants", timeout=60)
+        if st != 200:
+            die(f"liste illisible : HTTP {st}", 2)
+        cibles = [t.get("tenant_id") for t in (p.get("tenants") or []) if ((t.get("services") or {}).get("notifuse") or {}).get("provisioned")]
+    else:
+        st, p = call(a.env, "POST", "users-lookup", {"email": a.email})
+        if st != 200:
+            die(f"compte introuvable : {a.email}", 3)
+        cibles = [t["id"] for t in p.get("tenants") or [] if t.get("notifuseWorkspaceSlug") and not t.get("deletedAt")]
+    if not cibles:
+        die("aucune organisation avec un espace Mail.", 3)
+    if a.tous and not a.oui:
+        print(f"# {len(cibles)} organisation(s) visée(s). Relancer avec --oui pour poser.", file=sys.stderr)
+        return
+    compte, pire = {}, 0
+    for tid in cibles:
+        st, r = call(a.env, "POST", f"tenants/{tid}/admins-plateforme", {"raison": a.raison} if a.raison else {}, timeout=60)
+        for d in (r.get("designations") or []) if isinstance(r, dict) else []:
+            compte[d["etat"]] = compte.get(d["etat"], 0) + 1
+            if d["etat"] == "echec" or not a.tous:
+                print(f"{tid} {d['app']} {d['etat']}" + (f" · {d['detail']}" if d.get("detail") else ""))
+        if st == 404:
+            continue  # organisation supprimée : rien à poser
+        if st not in (200, 207):
+            pire = 2
+            print(f"{tid} NON ABOUTI HTTP {st}", file=sys.stderr)
+        elif st == 207:
+            pire = max(pire, 1)
+    print(json.dumps(compte, ensure_ascii=False))
+    sys.exit(pire)
+
+def cmd_espace_vide(a):
+    """Retire l'espace PERSONNEL resté vide d'un compte qui vit dans une organisation (09/12, SSO d'ASD fermé par
+    l'espace créé par la migration VER-279). Le serveur décide du « vide » et refuse avec ses motifs (409)."""
+    st, d = call(a.env, "POST", "users-lookup", {"email": a.email})
+    if st != 200 or "user" not in d:
+        print(f"NON ABOUTI : compte illisible ({st}) {json.dumps(d)[:160]}", file=sys.stderr)
+        sys.exit(2)
+    espaces = d.get("tenants") or []
+    if not espaces:
+        print(f"{a.email} : aucun espace personnel")
+        sys.exit(0)
+    pire = 0
+    for t in espaces:
+        if not a.appliquer:
+            print(f"{t['id']} {t.get('name')} : espace personnel, à retirer s'il est vide (--appliquer)")
+            continue
+        s, r = call(a.env, "DELETE", f"tenants/{t['id']}", {"confirm": True, "espace_vide": True})
+        if s == 200:
+            print(f"{t['id']} {t.get('name')} : RETIRÉ" + (" (déjà)" if r.get("already_deleted") else ""))
+        elif s == 409:
+            pire = max(pire, 1)
+            print(f"{t['id']} {t.get('name')} : GARDÉ, {', '.join(r.get('motifs') or [r.get('error', '?')])}")
+        else:
+            pire = 2
+            print(f"{t['id']} NON ABOUTI HTTP {s} {json.dumps(r)[:160]}", file=sys.stderr)
+    sys.exit(pire)
+
+
+def cmd_delete_tenant(a):
+    if not a.confirm:
+        die("--confirm requis (suppression du tenant Hub — irréversible côté Hub)")
+    corps = {"email": a.email, "confirm": True}
+    if a.motif:
+        corps["motif"] = a.motif
+    out(*call(a.env, "DELETE", "delete-tenant", corps))
+
+
+# ----- Observabilité ---------------------------------------------------------
+def cmd_audit(a):
+    q = {}
+    if a.actor:
+        q["actor"] = a.actor
+    if a.limit is not None:
+        q["limit"] = a.limit
+    if a.since:
+        q["since"] = a.since
+    if a.action:
+        q["action"] = a.action
+    if a.apres:
+        q["apres"] = a.apres
+    out(*call(a.env, "GET", "audit-log", query=q))
+
+
+def cmd_oauth_events(a):
+    q = {}
+    for k, v in (("provider", a.provider), ("event", a.event),
+                 ("email", a.email), ("limit", a.limit), ("cursor", a.cursor)):
+        if v is not None:
+            q[k] = v
+    out(*call(a.env, "GET", "oauth-events", query=q))
+
+
+def cmd_mcp_app(a):
+    """Registre des MCP d'apps (porte MCP du Hub, docs/CONTRAT-MCP.md)."""
+    if a.action == "list":
+        out(*call(a.env, "GET", "mcp-apps"))
+    elif a.action == "add":
+        if not (a.app_key and a.mcp_url):
+            sys.exit("hub mcp-app add <cle> <url_mcp> [--label L] [--acces tous|tenant_app]")
+        out(*call(a.env, "POST", "mcp-apps", {
+            "app_key": a.app_key, "mcp_url": a.mcp_url, "label": a.label or a.app_key,
+            "acces": a.acces, "enabled": not a.disabled}))
+    elif a.action == "remove":
+        out(*call(a.env, "DELETE", "mcp-apps", query={"app_key": a.app_key}))
+
+
+OIDC_CREDS = Path.home() / "credentials" / "oidc-clients.env"
+
+
+def _ranger_secret(nom, secret):
+    """Range le secret sous NOM dans ~/credentials/oidc-clients.env (600), remplace une ligne existante. Rien à l'écran."""
+    import os, re
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{2,63}", nom or ""):
+        die("--ranger : NOM en MAJUSCULES_SOULIGNÉES (ex. OIDC_ANALYTICS_CLIENT_SECRET)")
+    lignes = OIDC_CREDS.read_text().splitlines() if OIDC_CREDS.exists() else []
+    lignes = [l for l in lignes if not l.startswith(nom + "=")] + [f"{nom}={secret}"]
+    fd = os.open(OIDC_CREDS, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("\n".join(lignes) + "\n")
+    os.chmod(OIDC_CREDS, 0o600)
+
+
+def _sortie_secret(a, status, payload):
+    secret = payload.get("client_secret") if isinstance(payload, dict) else None
+    if secret and a.ranger:
+        _ranger_secret(a.ranger, secret)
+        payload["client_secret"] = f"rangé dans {OIDC_CREDS} sous {a.ranger} (…{secret[-4:]})"
+    out(status, payload, ok_codes=(200, 201))
+
+
+def cmd_oidc_client(a):
+    """Clients du fournisseur OIDC du Hub (docs/OIDC-FOURNISSEUR.md). Le secret n'est rendu qu'à add/rotate, jamais relu."""
+    if a.action == "list":
+        out(*call(a.env, "GET", "oidc-clients"))
+    elif a.action == "add":
+        if not (a.app and a.redirect):
+            sys.exit("hub oidc-client add --app <app> --redirect <uri> [--redirect …] [--post-logout <uri>] [--backchannel <uri>] [--ranger NOM]")
+        corps = {"app": a.app, "redirect_uris": a.redirect, "post_logout_redirect_uris": a.post_logout or []}
+        if a.backchannel:
+            corps["backchannel_logout_uri"] = a.backchannel
+        _sortie_secret(a, *call(a.env, "POST", "oidc-clients", corps))
+    else:
+        if not a.client_id:
+            sys.exit(f"hub oidc-client {a.action} <client_id>")
+        if a.action == "remove":
+            out(*call(a.env, "DELETE", "oidc-clients", query={"client_id": a.client_id}))
+            return
+        geste = {"disable": "desactiver", "enable": "activer", "rotate": "tourner"}[a.action]
+        _sortie_secret(a, *call(a.env, "PATCH", "oidc-clients", {"client_id": a.client_id, "action": geste}))
+
+
+def cmd_crm_retraits(a):
+    """Retraits CRM retenus par le fusible (VER-203) : liste, ou rejeu d'un compte (--rejouer), fusible levé seulement."""
+    if a.rejouer:
+        out(*call(a.env, "POST", "crm-retraits", {"hub_user_id": a.rejouer}))
+    else:
+        out(*call(a.env, "GET", "crm-retraits"))
+
+
+def cmd_relier(a):
+    """Relie les espaces existants d'une app à leur tenant Hub (link-hub, lien seul). Simulation sauf --appliquer."""
+    corps = {"app": a.app, "appliquer": a.appliquer}
+    if a.tenant:
+        corps["tenant_id"] = a.tenant
+    out(*call(a.env, "POST", "relier", corps, timeout=300), ok_codes=(200, 207))
+
+
+def cmd_mail_stats(a):
+    out(*call(a.env, "GET", "mail-rate-limit/stats"))
+
+
+def cmd_appartenance(a):
+    # Qui est membre de quoi, dans chaque app et au Hub (lecture seule, VER-245). Sortie : 0 aucun écart, 1 écarts, 2 non abouti.
+    apps = [a.app] if a.app else ["notifuse", "prospection", "analytics", "crm", "academy"]
+    rapports, rate, ecarts = [], False, 0
+    for app in apps:
+        status, r = call(a.env, "GET", "appartenance", query={"app": app}, timeout=95)
+        if status != 200 or not isinstance(r, dict) or "etat" not in r:
+            r = {"app": app, "etat": "non_abouti", "raison": f"HTTP {status}", "comptes": {}, "espaces": [], "absents": 0}
+        # Rien ne s'écarte en silence : le compte doit se refermer, ici aussi.
+        if r["etat"] == "ok" and r.get("rendus") != r.get("humains", 0) + len(r.get("exclus") or []):
+            r["etat"], r["raison"] = "non_abouti", f"compte incohérent : {r.get('rendus')} rendus, {r.get('humains')} relevés, {len(r.get('exclus') or [])} écartés"
+        rapports.append(r)
+        rate = rate or r["etat"] != "ok"
+        c = r.get("comptes") or {}
+        ecarts += sum(v for k, v in c.items() if k != "dans_les_deux") + (r.get("absents") or 0)
+    if a.json:
+        print(json.dumps(rapports, ensure_ascii=False, indent=2))
+    else:
+        for r in rapports:
+            marque = "⚪ NON ABOUTI" if r["etat"] != "ok" else "#"
+            c = " ".join(f"{k}={v}" for k, v in (r.get("comptes") or {}).items())
+            print(f"{marque} {r['app']} : {r.get('rendus', '?')} rendu(s), {r.get('humains', 0)} relevé(s), {len(r.get('exclus') or [])} écarté(s), {len(r['espaces'])} espace(s), {r.get('sansEspace', 0)} sans espace, "
+                  f"absents de l'app={r.get('absents', 0)} | {c}" + (f" | {r['raison']}" if r.get("raison") else ""))
+            for x in r.get("exclus") or []:
+                print(f"  écarté : {x.get('email') or '(sans adresse)'} ({x.get('motif')})")
+            for e in r["espaces"]:
+                autres = [m for m in e["membres"] if m["cas"] != "dans_les_deux"]
+                if not autres and not e["absents"] and e["lien"] != "divergent":
+                    continue
+                print(f"  {e['espace']} « {e.get('nom') or ''} » tenant={e['hubTenantId'] or '-'} lien={e['lien']}"
+                      + (" SUSPENDU" if e["tenantSuspendu"] else "") + (" PARTIELLE" if e["partielle"] else ""))
+                for m in autres:
+                    print(f"    {m['cas']:<20} {m['email']:<44} rôle={m.get('role') or '?'}" + (f"  ({m['raison']})" if m.get("raison") else ""))
+                for h in e["absents"]:
+                    print(f"    absent_de_l_app      hub_user_id={h}")
+    sys.exit(2 if rate else 1 if ecarts else 0)
+
+
+def _tenant_et_compte(a):
+    corps = {"hub_user_id": a.compte} if "@" not in a.compte else {"email": a.compte}
+    return corps
+
+
+def cmd_membre(a):
+    # Ajoute ou retire un membre d'une organisation (VER-245). Sortie : 0 fait et relu partout, 1 une app n'a pas suivi, 2 erreur.
+    if a.geste == "ajouter":
+        status, r = call(a.env, "POST", f"tenants/{a.tenant}/members", {**_tenant_et_compte(a), "role": a.role})
+    else:
+        status, r = call(a.env, "POST", f"tenants/{a.tenant}/remove-member", _tenant_et_compte(a), timeout=95)
+    print(json.dumps(r, ensure_ascii=False, indent=2))
+    sys.exit(0 if status == 200 else 1 if status == 207 else 2)
+
+
+def _lire_membres_csv(chemin):
+    # CSV à colonnes email,role (rôle optionnel). Refus net avant l'appel : fichier illisible, sans colonne email, ou plus de 500 lignes.
+    import csv
+    try:
+        with open(chemin, newline="", encoding="utf-8-sig") as f:
+            lecteur = csv.DictReader(f)
+            colonnes = {c.strip().lower() for c in (lecteur.fieldnames or [])}
+            if "email" not in colonnes:
+                print("CSV sans colonne email (en-tête attendu : email,role)", file=sys.stderr)
+                sys.exit(2)
+            membres = []
+            for ligne in lecteur:
+                champs = {(k or "").strip().lower(): (v or "").strip() for k, v in ligne.items()}
+                if not champs.get("email"):
+                    continue
+                membre = {"email": champs["email"]}
+                if champs.get("role"):
+                    membre["role"] = champs["role"]
+                membres.append(membre)
+    except OSError as e:
+        print(f"CSV illisible : {e}", file=sys.stderr)
+        sys.exit(2)
+    if not membres or len(membres) > 500:
+        print(f"CSV : {len(membres)} ligne(s), attendu entre 1 et 500", file=sys.stderr)
+        sys.exit(2)
+    return membres
+
+
+ORG_ESSAI = ("importer", "regler", "etat", "preinscrits")  # gestes qui savent faire un essai, ou qui ne font que lire
+
+
+def _regler_a_blanc(a, corps):
+    """Essai de `regler` (13/12 : `--a-blanc` était ignoré et le réglage APPLIQUÉ). Lit l'organisation, dit ce qui changerait, n'écrit rien."""
+    status, r = call(a.env, "GET", f"organisations/{a.tenant}")
+    if status != 200 or not isinstance(r, dict):
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        sys.exit(2)
+    # 15/12 (Academy) : une organisation neuve n'a pas de document (le Hub rend `document: null`) : tout ce qui est demandé serait posé.
+    premier = r.get("document") is None
+    doc = r.get("document") or {}
+    lu = {"type": doc.get("type"), "nom_affiche": doc.get("nom", doc.get("nom_affiche")), "modules": doc.get("modules"), "reglages": doc.get("reglages"),
+          "couleur_primaire": (doc.get("marque") or {}).get("couleur_primaire"), "couleur_accent": (doc.get("marque") or {}).get("couleur_accent")}
+    changerait = {k: {"avant": lu.get(k), "apres": v} for k, v in corps.items() if lu.get(k) != v}
+    print(json.dumps({"a_blanc": True, "ecrit": False, "premier_reglage": premier, "changerait": changerait}, ensure_ascii=False, indent=2))
+    sys.exit(0)
+
+
+def cmd_org(a):
+    # Organisation réglée une fois au Hub (VER-252). Sortie : 0 tout appliqué et relu, 1 une app n'a pas suivi, 2 refus ou erreur.
+    if getattr(a, "a_blanc", False) and a.geste not in ORG_ESSAI:
+        print(f"--a-blanc ne vaut que pour {' et '.join(ORG_ESSAI)} : « {a.geste} » n'a pas d'essai, rien n'est fait", file=sys.stderr)
+        sys.exit(2)
+    if a.geste == "logo":
+        # Logo de l'organisation (VER-252) : réencodé par le Hub, puis émis. Pose : un fichier image ; retrait : --retirer.
+        # Sortie : 0 fait, 1 une app n'a pas suivi, 2 refus. Pas d'essai (--a-blanc refusé plus haut).
+        if a.retirer == bool(a.fichier):
+            print("hub org logo <tenant> <fichier.png|.jpg|.webp>   ou   hub org logo <tenant> --retirer", file=sys.stderr)
+            sys.exit(2)
+        if a.retirer:
+            status, r = call(a.env, "DELETE", f"organisations/{a.tenant}/logo")
+        else:
+            octets = Path(a.fichier).read_bytes()
+            ctype = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(Path(a.fichier).suffix.lower(), "application/octet-stream")
+            status, r = call(a.env, "PUT", f"organisations/{a.tenant}/logo", raw=octets, ctype=ctype, timeout=95)
+        _sortie_statut(status, r, ok=(200,), partiel=(207,))
+    if a.geste == "importer":
+        # Import de membres (VER-252) : 0 tout joint ou déjà, 1 des lignes non jointes ou une app en retard, 2 erreur.
+        if not a.fichier:
+            print("hub org importer <tenant> <fichier.csv> [--a-blanc]", file=sys.stderr)
+            sys.exit(2)
+        status, r = call(a.env, "POST", f"organisations/{a.tenant}/membres", {"membres": _lire_membres_csv(a.fichier), "a_blanc": a.a_blanc, **({"exempter": True} if a.exempter else {})}, timeout=95)
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        if status not in (200, 207) or not isinstance(r, dict) or "lignes" not in r:
+            sys.exit(2)
+        ok = all(l["etat"] in ("joint", "deja", "preinscrit") for l in r["lignes"]) and all(e["etat"] == "applique" for e in r.get("organisation", []))
+        sys.exit(0 if ok else 1)
+    if a.geste == "idp":
+        # Fournisseur d'identité OIDC (VER-227 S2). Le secret se lit sur l'entrée standard, jamais en argument. 0 fait, 1 rien à retirer, 2 refus.
+        geste = a.fichier or "voir"
+        if geste == "poser":
+            if not (a.issuer and (a.client_id or a.saml_sso)):
+                print("hub org idp <tenant> poser --issuer ENTITE --saml-sso URL [--alias nom] < certificat.pem  (SAML : n'affirme aucune adresse)", file=sys.stderr)
+                print("hub org idp <tenant> poser --issuer URL --client-id ID [--alias nom] [--domaines a.fr,b.fr] [--creation-auto] < secret  (sans domaine : chacun relie son identité lui-même, aucune adresse n'est crue)", file=sys.stderr)
+                sys.exit(2)
+            if a.saml_sso:
+                corps = {"protocole": "saml", "issuer": a.issuer, "sso_url": a.saml_sso, "certificat": sys.stdin.read().strip()}
+            else:
+                corps = {"issuer": a.issuer, "client_id": a.client_id, "client_secret": sys.stdin.readline().strip(), "domaines": [d for d in (a.domaines or "").split(",") if d], "creation_auto": a.creation_auto}
+            if a.alias:
+                corps["alias"] = a.alias
+            if a.session_jours:
+                corps["session_jours"] = a.session_jours
+            status, r = call(a.env, "PUT", f"organisations/{a.tenant}/idp", corps)
+        else:
+            status, r = call(a.env, "DELETE" if geste == "retirer" else "GET", f"organisations/{a.tenant}/idp")
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        sys.exit(2 if status != 200 else 1 if geste == "retirer" and not r.get("retires") else 0)
+    if a.geste == "liens":
+        # Outils de l'organisation hors Veridian (ERP, Stripe, webmail…), dans son menu et son tableau de bord. 0 fait, 2 refus.
+        # hub org liens <tenant>                 la liste
+        # hub org liens <tenant> fichier.json    la remplace : [{"nom","url","description"?,"icone"?,"acces"?}] ou {"liens":[...]}
+        #   icone : stripe|erp|mail|drive|agenda|site|autre ; acces : tous|admins. [] vide la liste.
+        chemin = f"organisations/{a.tenant}/liens"
+        if a.fichier:
+            with open(a.fichier, encoding="utf-8") as f:
+                lu = json.load(f)
+            status, r = call(a.env, "PUT", chemin, lu if isinstance(lu, dict) else {"liens": lu})
+        else:
+            status, r = call(a.env, "GET", chemin)
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        sys.exit(0 if status == 200 else 2)
+    if a.geste == "connexion":
+        # Connexion libre ou obligatoire par le fournisseur (VER-261). 0 fait, 1 quelqu'un n'entrerait pas, 2 refus.
+        geste = a.fichier or "voir"
+        chemin = f"organisations/{a.tenant}/connexion"
+        if geste in ("obligatoire", "libre"):
+            corps = {"obligatoire": geste == "obligatoire"}
+            if a.domaines is not None:
+                corps["aiguillage"] = [d for d in a.domaines.split(",") if d]
+            status, r = call(a.env, "PUT", chemin, corps, timeout=95)
+        elif geste == "domaines":
+            status, r = call(a.env, "PUT", chemin, {"aiguillage": [d for d in (a.domaines or "").split(",") if d]})
+        elif geste in ("exempter", "secours", "lever"):
+            if not a.personne:
+                print("hub org connexion <tenant> exempter|secours|lever --personne <hub_user_id>", file=sys.stderr)
+                sys.exit(2)
+            corps = {"hub_user_id": a.personne}
+            if geste != "lever":
+                corps["nature"] = "secours" if geste == "secours" else "rattachement"
+            status, r = call(a.env, "DELETE" if geste == "lever" else "POST", chemin, corps, timeout=95)
+        elif geste == "voir":
+            status, r = call(a.env, "GET", chemin)
+        else:
+            print("hub org connexion <tenant> [voir|obligatoire|libre|domaines|exempter|secours|lever]", file=sys.stderr)
+            sys.exit(2)
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        if status != 200 or not isinstance(r, dict) or "personnes" not in r:
+            sys.exit(2)
+        sys.exit(1 if any(p["acces"] == "ferme" for p in r["personnes"]) else 0)
+    if a.geste in ("preinscrits", "annuler"):
+        # Adresses pré-inscrites (VER-227) : 0 fait, 1 rien à annuler, 2 erreur.
+        if a.geste == "annuler" and not a.fichier:
+            print("hub org annuler <tenant> <adresse>", file=sys.stderr)
+            sys.exit(2)
+        status, r = call(a.env, "GET", f"organisations/{a.tenant}/membres") if a.geste == "preinscrits" else call(a.env, "DELETE", f"organisations/{a.tenant}/membres", {"email": a.fichier})
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        sys.exit(2 if status != 200 else 1 if a.geste == "annuler" and not r.get("annulees") else 0)
+    if a.geste == "etat":
+        status, r = call(a.env, "GET", f"organisations/{a.tenant}")
+    else:
+        corps = {}
+        for cle, v in (("type", a.type), ("nom_affiche", a.nom), ("couleur_primaire", a.primaire), ("couleur_accent", a.accent)):
+            if v is not None:
+                corps[cle] = v
+        if a.modules is not None:
+            corps["modules"] = [m for m in a.modules.split(",") if m]
+        if a.reglages is not None:
+            corps["reglages"] = json.loads(a.reglages)
+        if a.a_blanc:
+            _regler_a_blanc(a, corps)
+        status, r = call(a.env, "PUT", f"organisations/{a.tenant}", corps, timeout=95)
+    print(json.dumps(r, ensure_ascii=False, indent=2))
+    if a.geste == "etat":
+        sys.exit(2 if status != 200 else 0 if r["emissions"] and all(e["a_jour"] for e in r["emissions"]) else 1)
+    sys.exit(0 if status == 200 else 1 if status == 207 else 2)
+
+
+def cmd_test_organisation(a):
+    # Marque une organisation de batterie (24 h) : ce qui est fermé aux clients s'y ouvre (VER-245). Sortie : 0 fait, 2 refusé.
+    status, r = call(a.env, "POST", f"tenants/{a.tenant}/test", {"poser": a.geste == "poser"})
+    print(json.dumps(r, ensure_ascii=False, indent=2))
+    sys.exit(0 if status == 200 else 2)
+
+
+def cmd_suspension(a):
+    status, r = call(a.env, "POST", f"tenants/{a.tenant}/suspension", {"suspendre": a.geste == "poser", "motif": a.motif}, timeout=95)
+    print(json.dumps(r, ensure_ascii=False, indent=2))
+    sys.exit(0 if status == 200 else 1 if status == 207 else 2)
+
+
+def cmd_reconcile(a):
+    if getattr(a, "appartenance", False):
+        return cmd_appartenance(a)
+    status, payload = call(a.env, "POST", "reconcile-trigger", timeout=180)
+    if not getattr(a, "ecarts", False):
+        return out(status, payload)
+    # Vue « ce qui manque » : chaque écart avec sa marche à suivre, puis ce qui n'est pas câblé.
+    # Sortie : 0 aucun écart, 1 au moins un écart, 2 relevé non abouti.
+    if status != 200 or not isinstance(payload, dict):
+        print(f"✗ NON ABOUTI : reconcile HTTP {status}", file=sys.stderr)
+        sys.exit(2)
+    drifts = payload.get("drifts") or []
+    print(f"# hub reconcile — {payload.get('usersScanned')} tenant(s), {len(drifts)} écart(s), "
+          f"{payload.get('appsUnreachable', 0)} app(s) injoignable(s)")
+    for d in drifts:
+        print(f"✗ {d.get('hubTenantId')}  {d.get('app'):<12} {d.get('kind'):<20} "
+              f"Hub={json.dumps(d.get('hubValue'), ensure_ascii=False)} app={json.dumps(d.get('appValue'), ensure_ascii=False)}")
+        print(f"    → {d.get('remediation') or '(pas de marche à suivre)'}")
+    # Comptes des apps comparés au Hub : chaque catégorie avec ce qu'il faut faire, ou ce qu'on attend.
+    sens = {
+        "awaitingProof": "en attente de preuve à la prochaine visite (le Hub envoie la preuve, le rebond relie)",
+        "unlinked": "adresse prouvée, reliée au prochain rebond",
+        "withoutHub": "compte d'app sans compte Hub : créer au Hub (hub users:create) ou retirer de l'app",
+        "emailMismatch": "adresse divergente : le Hub fait foi, repousser l'identité",
+        "nameMismatch": "nom divergent : le Hub fait foi, repousser l'identité",
+    }
+    for app, a in (payload.get("identity") or {}).items():
+        if a.get("status") != "ok":
+            print(f"⚪ identité {app} : {a.get('status')}")
+            continue
+        for cle, texte in sens.items():
+            liste = a.get(cle) or []
+            if liste:
+                print(f"{'○' if cle in ('awaitingProof', 'unlinked') else '✗'} identité {app} : {len(liste)} {texte}")
+                for e in liste:
+                    print(f"    · {e}")
+    nw = payload.get("notWired")
+    if nw is None:
+        print("⚪ non câblé : le Hub servi ne le mesure pas encore")
+    else:
+        print(f"# non câblé ({len(nw)})")
+        for l in nw:
+            print(f"○ {l}")
+    for e in payload.get("errors") or []:
+        print(f"⚠ {e.get('tenantId') or ''} {e.get('message')}")
+    if payload.get("errors"):
+        sys.exit(2)
+    sys.exit(1 if drifts else 0)
+
+
+# ----- Échappatoire ----------------------------------------------------------
+def cmd_raw(a):
+    body = json.loads(a.data) if a.data else None
+    out(*call(a.env, a.method.upper(), a.route, body), ok_codes=(200, 201))
+
+
+# ---------------------------------------------------------------- argparse
+# ── Organisation as code, multi-apps (Robert, 15/12/2026 : « le CLI ou des templates as code doivent nous permettre de configurer
+# chaque organisation ou tenant […] c'est censé être à peu près la même chose pour les autres apps »). docs/ORGANISATION-AS-CODE.md.
+APPS_ORG = ("academy", "notifuse", "prospection", "analytics", "crm", "cms", "builder")
+CLES_ORG = {"nom", "responsable", "tenant", "type", "marque", "membres", "apps"}
+
+
+def _lire_organisation(chemin):
+    """Le fichier, validé ENTIER avant le premier appel : un fichier faux ne fait rien à moitié (sortie 1)."""
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            if chemin.endswith((".yaml", ".yml")):
+                try:
+                    import yaml
+                except ImportError:
+                    die("NON ABOUTI : PyYAML absent ; écrire le fichier en JSON", 2)
+                d = yaml.safe_load(f) or {}
+            else:
+                d = json.load(f)
+    except (OSError, ValueError) as e:
+        die(f"fichier illisible : {e}", 1)
+    fautes = []
+    if not isinstance(d, dict):
+        die("le fichier doit décrire UNE organisation (un objet)", 1)
+    if set(d) - CLES_ORG:
+        fautes.append(f"clés inconnues : {sorted(set(d) - CLES_ORG)} (connues : {sorted(CLES_ORG)})")
+    if not d.get("nom"):
+        fautes.append("« nom » exigé")
+    resp = d.get("responsable") or {}
+    if not isinstance(resp, dict) or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", str(resp.get("email", ""))):
+        fautes.append("« responsable.email » exigé (une adresse)")
+    if d.get("type", "organisation") not in ("organisation", "individuel"):
+        fautes.append("« type » : organisation ou individuel")
+    marque = d.get("marque") or {}
+    for k, v in marque.items():
+        if k not in ("primaire", "accent") or not re.match(r"^#[0-9a-fA-F]{6}$", str(v)):
+            fautes.append(f"marque.{k} : primaire ou accent, couleur #RRGGBB")
+    apps = d.get("apps") or {}
+    if isinstance(apps, list):
+        apps = {x: None for x in apps}
+    if not isinstance(apps, dict) or set(apps) - set(APPS_ORG):
+        fautes.append(f"« apps » : une section par app parmi {', '.join(APPS_ORG)}")
+        apps = {}
+    membres = []
+    for i, m in enumerate(d.get("membres") or []):
+        m = {"email": m} if isinstance(m, str) else m
+        if not isinstance(m, dict) or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", str(m.get("email", ""))) or m.get("role", "member") not in ("member", "admin"):
+            fautes.append(f"membres[{i}] : email, et role member ou admin")
+        else:
+            membres.append({"email": m["email"].strip().lower(), "role": m.get("role", "member")})
+    if fautes:
+        print(json.dumps({"refuse": True, "fautes": fautes}, ensure_ascii=False, indent=2))
+        sys.exit(1)
+    d["apps"], d["membres"] = apps, membres
+    return d
+
+
+# La commande d'administration de chaque app et son dépôt (le CRM est Twenty, Analytics est Rybbit, Mail est Notifuse).
+ADMIN_DES_APPS = {"crm": ("twenty-admin", "veridian-crm-repo"), "analytics": ("analytics-admin", "veridian-analytics-rybbit"),
+                  "notifuse": ("notifuse-admin", "notifuse-veridian")}
+
+
+def _admin_de(app):
+    """`<app>-admin` qui sait `appliquer` : dans le PATH, sinon dans son dépôt à côté de celui du Hub. Sans `appliquer` : None."""
+    import shutil
+    import subprocess
+    nom, depot = ADMIN_DES_APPS.get(app, (f"{app}-admin", f"veridian-{app}"))
+    voisin = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), depot, "cli", nom)
+    for outil in (shutil.which(nom), voisin if os.access(voisin, os.X_OK) else None):
+        if outil and subprocess.run([outil, "appliquer", "--help"], capture_output=True, timeout=30).returncode == 0:
+            return outil
+    return None
+
+
+def _cli_admin(app):
+    """La commande d'administration d'une app, qu'elle sache `appliquer` ou non : PATH, sinon le dépôt voisin."""
+    import shutil
+    nom, depot = ADMIN_DES_APPS.get(app, (f"{app}-admin", f"veridian-{app}"))
+    voisin = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), depot, "cli", nom)
+    return shutil.which(nom) or (voisin if os.access(voisin, os.X_OK) else None)
+
+
+# ----- Routes admin sans commande (15/12/2026 : « le CLI doit intégrer toute l'API obligatoirement ») ---------------------
+def _sortie_statut(status, r, ok=(200,), partiel=()):
+    """0 si ok, 1 si partiel (207 ou « rien à effacer » 404 selon la commande), 2 sinon. Affiche la réponse."""
+    print(json.dumps(r, ensure_ascii=False, indent=2))
+    sys.exit(0 if status in ok else 1 if status in partiel else 2)
+
+
+def cmd_alerte_test(a):
+    # Éprouve le chemin d'alerte du Hub (Grafana, 27/11). « info » ne réveille personne ; « critique » envoie un mail d'urgence
+    # libellé ESSAI à la règle vrd-hub-alerte-critique : exige --confirm.
+    if a.critique and not a.confirm:
+        print("hub alerte-test --critique --confirm : fait envoyer un mail d'urgence libellé ESSAI (règle vrd-hub-alerte-critique)", file=sys.stderr)
+        sys.exit(2)
+    out(*call(a.env, "POST", "alerte-test", {"gravite": "critique"} if a.critique else {}))
+
+
+def cmd_connecteur(a):
+    # Connexions extérieures (docs/CONNECTEURS.md). lister : lecture. sonder : inscrit Veridian chez le service et l'éprouve jusqu'à son
+    # écran de consentement. desinscrire : efface notre inscription chez lui. Les deux écrivent chez un tiers : --confirm.
+    # Sortie : 0 fait, 1 rien à effacer (desinscrire), 2 refus ou erreur.
+    if a.action == "lister":
+        out(*call(a.env, "GET", "connecteurs"))
+        return
+    if not a.cible or (a.action == "desinscrire" and not a.retour):
+        print("hub connecteur lister | sonder <clé> --confirm | desinscrire <clé> <adresse de retour> --confirm", file=sys.stderr)
+        sys.exit(2)
+    if not a.confirm:
+        print(f"hub connecteur {a.action} {a.cible} --confirm : écrit chez le service « {a.cible} » (docs/CONNECTEURS.md)", file=sys.stderr)
+        sys.exit(2)
+    if a.action == "sonder":
+        status, r = call(a.env, "POST", "connecteurs", {"connecteur": a.cible}, timeout=95)
+        _sortie_statut(status, r, ok=(200,))
+    status, r = call(a.env, "DELETE", "connecteurs", {"connecteur": a.cible, "retour": a.retour, "confirm": True})
+    _sortie_statut(status, r, ok=(200,), partiel=(404,))
+
+
+def cmd_ip_vue(a):
+    # L'adresse que le Hub retient pour cet appel (lecture seule).
+    out(*call(a.env, "GET", "ip-vue"))
+
+
+def cmd_programmes(a):
+    # Programmes de la porte MCP (lecture seule). Fenêtre : 24 h, ou depuis une date ISO.
+    out(*call(a.env, "GET", "programmes", query={"depuis": a.depuis} if a.depuis else None))
+
+
+def cmd_liaisons(a):
+    # Liaisons entre apps d'une organisation : qui a réglé, oui ou non. Lecture seule.
+    out(*call(a.env, "GET", f"tenants/{a.tenant}/liaisons"))
+
+
+def cmd_ouvrir(a):
+    # Ouvre l'organisation dans ces apps et relit chacune. Sortie : 0 complet, 1 en partie, 2 refus.
+    apps = [x.strip() for x in (a.apps or "").split(",") if x.strip()]
+    if not apps:
+        print("hub ouvrir <tenant> --apps academy,notifuse", file=sys.stderr)
+        sys.exit(2)
+    status, r = call(a.env, "POST", f"tenants/{a.tenant}/ouvrir", {"apps": apps}, timeout=95)
+    _sortie_statut(status, r, ok=(200,), partiel=(207,))
+
+
+def cmd_sites_propres(a):
+    # Domaines propres d'une organisation (Analytics, parente 30/11). Lecture sans --definir ; --definir remplace la liste
+    # (vide : plus aucune visite relayée) et exige --confirm.
+    if a.definir is None:
+        out(*call(a.env, "GET", f"tenants/{a.tenant}/sites-propres"))
+        return
+    if not a.confirm:
+        print("hub sites-propres <tenant> --definir a.fr,b.fr --confirm : remplace la liste (vide : plus aucune visite relayée)", file=sys.stderr)
+        sys.exit(2)
+    domaines = [d.strip() for d in a.definir.split(",") if d.strip()]
+    out(*call(a.env, "POST", f"tenants/{a.tenant}/sites-propres", {"domaines": domaines}))
+
+
+def cmd_user_fiche(a):
+    # Fiche d'un compte par adresse (GET users/[email]) : lecture seule.
+    out(*call(a.env, "GET", "users/" + urllib.parse.quote(a.email.strip().lower(), safe="")))
+
+
+def cmd_users_identity(a):
+    # Nom ou adresse d'un compte au Hub (CONTRAT-HUB §3.8), poussés aux apps. Écriture : --confirm. L'adresse change pour de bon.
+    if not (a.nouvel_email or a.nom is not None):
+        print("hub users:identity <email> [--nouvel-email X] [--nom Y] --confirm", file=sys.stderr)
+        sys.exit(2)
+    if not a.confirm:
+        print(f"hub users:identity {a.email} --confirm : écrit au Hub et pousse aux apps", file=sys.stderr)
+        sys.exit(2)
+    corps = {"email": a.email.strip().lower()}
+    if a.nouvel_email:
+        corps["new_email"] = a.nouvel_email.strip().lower()
+    if a.nom is not None:
+        corps["name"] = a.nom
+    out(*call(a.env, "POST", "users/identity", corps))
+
+
+def cmd_couverture(a):
+    """La doc des apps centralisée au Hub (ordre de Robert, 15/12) : le registre de chaque app (`<app>-admin __couverture`), agrégé.
+    Sortie 0 : toutes les apps ont un registre ; 1 : une app n'en a pas encore (nommée) ; 2 : un registre illisible."""
+    import subprocess
+    lignes, manque, illisible = [], [], []
+    hub_reg = couverture(build_parser())
+    lignes.append({"app": "hub", "cli": "hub + veridian", "admin": len(hub_reg["commandes"]), "client": "porte MCP (veridian)", "registre": "cli/hub"})
+    for app in APPS_ORG:
+        outil = _cli_admin(app)
+        if not outil:
+            manque.append(app)
+            lignes.append({"app": app, "registre": None, "manque": "aucune commande d'administration trouvée"})
+            continue
+        p = subprocess.run([outil, "__couverture"], capture_output=True, text=True, timeout=60)
+        try:
+            r = json.loads(p.stdout)
+        except ValueError:
+            manque.append(app)
+            lignes.append({"app": app, "cli": os.path.basename(outil), "registre": None, "manque": "pas de `__couverture` (registre de couverture)"})
+            continue
+        if not isinstance(r, dict) or not isinstance(r.get("commandes"), list):
+            illisible.append(app)
+            continue
+        modes = {}
+        for c in r["commandes"]:
+            modes[c.get("mode", "?")] = modes.get(c.get("mode", "?"), 0) + 1
+        routes = {tuple(x) for c in r["commandes"] for x in (c.get("routes") or [])}
+        lignes.append({"app": app, "cli": os.path.basename(outil), "commandes": len(r["commandes"]), "par_mode": modes, "routes_couvertes": len(routes),
+                       "exemptions": len(r.get("exemptions") or []), "registre": outil})
+    print(json.dumps({"apps": lignes, **({"sans_registre": manque} if manque else {}), **({"illisibles": illisible} if illisible else {})}, ensure_ascii=False, indent=2))
+    sys.exit(2 if illisible else 1 if manque else 0)
+
+
+def _non_suivies(r):
+    """Les apps qui n'ont pas encore reçu le document (app, raison) : ce qui reste à faire, en clair."""
+    if not isinstance(r, dict):
+        return r
+    return [[e.get("app"), e.get("detail") or e.get("etat")] for e in r.get("emissions", []) if e.get("etat") != "applique"] or r
+
+
+def cmd_appliquer(a):
+    import csv
+    import subprocess
+    import tempfile
+    d = _lire_organisation(a.fichier)
+    plan = []
+
+    def etape(quoi, etat, detail=None):
+        plan.append({"etape": quoi, "etat": etat, **({"detail": detail} if detail not in (None, "", [], {}) else {})})
+
+    resp, T = d["responsable"], d.get("tenant")
+    # 1. Responsable et organisation : le Hub seul crée une identité.
+    if not T:
+        if a.a_blanc:
+            st, r = call(a.env, "POST", "users-lookup", {"email": resp["email"]})
+            tenants = (r.get("tenants") or []) if st == 200 and isinstance(r, dict) else []
+            T = tenants[0]["id"] if tenants else None
+            etape("responsable et organisation", "deja" if T else "a_faire", None if T else {"email": resp["email"]})
+        else:
+            st, r = call(a.env, "POST", "users/create", {"email": resp["email"], "organisation": True, **({"name": resp["nom"]} if resp.get("nom") else {})}, timeout=60)
+            T = ((r.get("organisation") or {}).get("tenant_id")) if isinstance(r, dict) else None
+            etape("responsable et organisation", ("deja" if r.get("already_existed") else "fait") if T else "echec", None if T else r)
+    # 2. Organisation réglée : type, nom, apps cochées, marque. Elle part vers chaque app cochée.
+    corps = {"type": d.get("type", "organisation"), "nom_affiche": d["nom"], "modules": sorted(d["apps"])}
+    if d.get("marque", {}).get("primaire"):
+        corps["couleur_primaire"] = d["marque"]["primaire"]
+    if d.get("marque", {}).get("accent"):
+        corps["couleur_accent"] = d["marque"]["accent"]
+    if T and a.a_blanc:
+        st, r = call(a.env, "GET", f"organisations/{T}")
+        doc = (r.get("document") or {}) if st == 200 and isinstance(r, dict) else {}
+        lu = {"type": doc.get("type"), "nom_affiche": doc.get("nom"), "modules": doc.get("modules"),
+              "couleur_primaire": (doc.get("marque") or {}).get("couleur_primaire"), "couleur_accent": (doc.get("marque") or {}).get("couleur_accent")}
+        change = {k: {"avant": lu.get(k), "apres": v} for k, v in corps.items() if lu.get(k) != v}
+        etape("organisation réglée", "a_faire" if change else "deja", change)
+    elif a.a_blanc:
+        etape("organisation réglée", "a_faire", corps)
+    elif T:
+        # 207 : réglée au Hub, une app cochée ne l'a pas encore reçue (espace pas encore relié) : en attente, pas un échec (16/12).
+        st, r = call(a.env, "PUT", f"organisations/{T}", corps, timeout=95)
+        etape("organisation réglée", "fait" if st == 200 else "en_attente" if st == 207 else "echec",
+              None if st == 200 else _non_suivies(r) if st == 207 else r)
+    # 3. Membres : pré-inscrits (sans compte) ou rattachés ; ils entrent avec leur adresse prouvée.
+    if d["membres"] and T:
+        st, r = call(a.env, "POST", f"organisations/{T}/membres", {"membres": d["membres"], "a_blanc": a.a_blanc}, timeout=95)
+        lignes = r.get("lignes", []) if isinstance(r, dict) else []
+        bonnes = all(x.get("etat") in ("joint", "deja", "preinscrit") for x in lignes)
+        etat = ("a_faire" if a.a_blanc else "fait") if st == 200 else "en_attente" if st == 207 and bonnes else "echec"
+        etape("membres", etat, [[x.get("email"), x.get("etat")] for x in lignes] or r)
+    elif d["membres"]:
+        etape("membres", "a_faire", [[m["email"], m["role"]] for m in d["membres"]])
+    # 4. Chaque app : sa section passe à SON `<app>-admin appliquer`, avec l'organisation déjà connue du Hub.
+    for app, section in sorted(d["apps"].items()):
+        if not section:
+            continue
+        outil = _admin_de(app)
+        if not outil:
+            etape(f"app {app}", "en_attente", f"{ADMIN_DES_APPS.get(app, (app + '-admin',))[0]} appliquer n'existe pas encore : section gardée, à rejouer quand l'app l'aura")
+            continue
+        fichier = {"nom": d["nom"], "responsable": resp, **({"tenant": T} if T else {}), "type": d.get("type", "organisation"),
+                   "apps": sorted(d["apps"]), **section}
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+            json.dump(fichier, f, ensure_ascii=False)
+        try:
+            p = subprocess.run([outil, "appliquer", f.name, *(["--a-blanc"] if a.a_blanc else [])], capture_output=True, text=True, timeout=600,
+                               env={**os.environ, "HUB_ENV": a.env})
+        finally:
+            os.unlink(f.name)
+        try:
+            rendu = json.loads(p.stdout)
+        except ValueError:
+            rendu = (p.stdout + p.stderr).strip()[-400:]
+        # Le contrat de `<app>-admin appliquer` : 0 tout fait, 1 en partie (une étape attend), 2 erreur.
+        etat = ("a_faire" if a.a_blanc else "fait") if p.returncode == 0 else "en_attente" if p.returncode == 1 else "echec"
+        etape(f"app {app}", etat, rendu.get("plan", rendu) if isinstance(rendu, dict) else rendu)
+    # 16/12 : une app qui pose son espace dans sa section (Builder) reçoit le document APRÈS le réglage : l'état final se relit.
+    reglee = next((e for e in plan if e["etape"] == "organisation réglée" and e["etat"] == "en_attente"), None)
+    if reglee and T and not a.a_blanc:
+        st, r = call(a.env, "GET", f"organisations/{T}")
+        restent = [[x.get("app"), x.get("etat")] for x in (r.get("emissions") or [])] if st == 200 and isinstance(r, dict) else None
+        if restent is not None:
+            pas_a_jour = [x for x in (r.get("emissions") or []) if not x.get("a_jour")]
+            reglee["etat"] = "fait" if not pas_a_jour else "en_attente"
+            reglee["detail"] = {"relu_apres_les_apps": restent}
+    echecs = [e for e in plan if e["etat"] == "echec"]
+    attente = [e["etape"] for e in plan if e["etat"] == "en_attente"]
+    print(json.dumps({"organisation": T, "a_blanc": a.a_blanc, "plan": plan,
+                      **({"en_attente": attente} if attente else {})}, ensure_ascii=False, indent=2))
+    sys.exit(2 if echecs and len(echecs) == len(plan) else 1 if echecs else 0)
+
+
+# ── Registre de couverture (Robert, 15/12/2026 : « le CLI doit intégrer toute l'API obligatoirement, et bien distinguer le CLI
+# admin Veridian du CLI des clients »). Chaque sous-commande déclare les routes du Hub qu'elle appelle. Le garde
+# scripts/ci/api-reference.py le lit par `hub __couverture` (pre-push et CI) : une route sans commande ni exemption motivée,
+# une commande qui cite une route disparue ou une sous-commande absente d'ici refusent le push. `raw` ne couvre rien.
+A = "/api/admin/"
+COUVERTURE = {
+    "doctor": [("GET", "/api/health"), ("GET", A + "list-tenants")],
+    "tenants": [("GET", A + "list-tenants")],
+    "tenant": [("POST", A + "users-lookup")],
+    "user": [("GET", A + "users/[email]")],
+    "alerte-test": [("POST", A + "alerte-test")],
+    "connecteur": [("GET", A + "connecteurs"), ("POST", A + "connecteurs"), ("DELETE", A + "connecteurs")],
+    "ip-vue": [("GET", A + "ip-vue")],
+    "programmes": [("GET", A + "programmes")],
+    "liaisons": [("GET", A + "tenants/[id]/liaisons")],
+    "ouvrir": [("POST", A + "tenants/[id]/ouvrir")],
+    "sites-propres": [("GET", A + "tenants/[id]/sites-propres"), ("POST", A + "tenants/[id]/sites-propres")],
+    "users:identity": [("POST", A + "users/identity")],
+    "users:orphans": [("GET", A + "users/orphans")],
+    "users:create": [("POST", A + "users/create")],
+    "compte-service": [("GET", A + "comptes-service"), ("POST", A + "comptes-service"), ("DELETE", A + "comptes-service/[id]"), ("POST", "/api/oauth/token")],
+    "jetons": [("GET", A + "jetons"), ("POST", A + "jetons")],
+    "comptes": [("GET", A + "comptes-provisionnes"), ("POST", A + "comptes-provisionnes"), ("GET", A + "comptes-sans-preuve")],
+    "invite": [("POST", A + "onboarding/invite")],
+    "plan": [("POST", A + "tenants/[id]/plan")],
+    "grant-plan": [("POST", A + "grant-plan")],
+    "billing-state": [("POST", A + "tenant-billing-state")],
+    "notifuse:status": [("GET", A + "notifuse/status")],
+    "notifuse:suspend": [("POST", A + "notifuse/suspend")],
+    "notifuse:resume": [("POST", A + "notifuse/resume")],
+    "notifuse:delete": [("DELETE", A + "notifuse/delete")],
+    "notifuse:plan": [("POST", A + "notifuse/update-plan")],
+    "link": [("POST", A + "tenants/link-app")],
+    "unlink": [("DELETE", A + "tenants/unlink-app")],
+    "app-access": [("POST", A + "tenants/app-access")],
+    "impersonate": [("POST", A + "impersonate")],
+    "open": [("POST", A + "impersonate")],
+    "admin-partout": [("GET", A + "list-tenants"), ("POST", A + "users-lookup"), ("POST", A + "tenants/[id]/admins-plateforme")],
+    "espace-vide": [("POST", A + "users-lookup"), ("DELETE", A + "tenants/[id]")],
+    "delete-tenant": [("DELETE", A + "delete-tenant")],
+    "audit": [("GET", A + "audit-log")],
+    "oauth-events": [("GET", A + "oauth-events")],
+    "crm-retraits": [("GET", A + "crm-retraits"), ("POST", A + "crm-retraits")],
+    "mcp-app": [("GET", A + "mcp-apps"), ("POST", A + "mcp-apps"), ("DELETE", A + "mcp-apps")],
+    "oidc-client": [("GET", A + "oidc-clients"), ("POST", A + "oidc-clients"), ("DELETE", A + "oidc-clients"), ("PATCH", A + "oidc-clients")],
+    "relier": [("POST", A + "relier")],
+    "ia": [("GET", A + "ia/atelier"), ("POST", A + "ia/atelier"), ("GET", A + "ia/branchement"), ("POST", A + "ia/branchement"), ("DELETE", A + "ia/branchement")],
+    "mail-stats": [("GET", A + "mail-rate-limit/stats")],
+    "reconcile": [("POST", A + "reconcile-trigger"), ("GET", A + "appartenance")],
+    "membre": [("POST", A + "tenants/[id]/members"), ("POST", A + "tenants/[id]/remove-member")],
+    "suspension": [("POST", A + "tenants/[id]/suspension")],
+    "org": [("GET", A + "organisations/[id]"), ("PUT", A + "organisations/[id]"),
+            ("GET", A + "organisations/[id]/membres"), ("POST", A + "organisations/[id]/membres"), ("DELETE", A + "organisations/[id]/membres"),
+            ("GET", A + "organisations/[id]/idp"), ("PUT", A + "organisations/[id]/idp"), ("DELETE", A + "organisations/[id]/idp"),
+            ("GET", A + "organisations/[id]/liens"), ("PUT", A + "organisations/[id]/liens"),
+            ("GET", A + "organisations/[id]/connexion"), ("PUT", A + "organisations/[id]/connexion"),
+            ("POST", A + "organisations/[id]/connexion"), ("DELETE", A + "organisations/[id]/connexion"),
+            ("PUT", A + "organisations/[id]/logo"), ("DELETE", A + "organisations/[id]/logo")],
+    "test-organisation": [("POST", A + "tenants/[id]/test")],
+    "couverture": [],
+    "appliquer": [("POST", A + "users-lookup"), ("POST", A + "users/create"), ("GET", A + "organisations/[id]"), ("PUT", A + "organisations/[id]"),
+                  ("POST", A + "organisations/[id]/membres")],
+    "raw": [],
+}
+
+
+def couverture(parser):
+    """`hub __couverture` : le registre en JSON, avec l'aide de chaque sous-commande lue dans argparse (jamais recopiée)."""
+    sub = next(x for x in parser._actions if isinstance(x, argparse._SubParsersAction))
+    aides = {c.dest: c.help or "" for c in sub._choices_actions}
+    return {"cli": "hub", "mode": "admin",
+            "sous_commandes": sorted(sub.choices),
+            "commandes": [{"nom": n, "mode": "admin", "aide": aides.get(n, ""), "routes": [list(r) for r in COUVERTURE[n]]}
+                          for n in sorted(COUVERTURE) if n in sub.choices],
+            "registre_sans_commande": sorted(set(COUVERTURE) - set(sub.choices))}
+
+
+def build_parser():
+    p = argparse.ArgumentParser(
+        prog="hub",
+        description="CLI admin du Veridian Hub (tenants + provisioning cross-app).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Détail des endpoints : ~/.claude/skills/hub-admin/SKILL.md",
+    )
+    p.add_argument("--env", choices=["prod", "staging"], default="prod",
+                   help="cible (défaut: prod)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sp = sub.add_parser("doctor", help="self-test Hub + secret admin")
+    sp.set_defaults(func=cmd_doctor)
+
+    # Tenants
+    sp = sub.add_parser("tenants", help="liste tous les tenants + état cross-app")
+    sp.set_defaults(func=cmd_tenants)
+
+    sp = sub.add_parser("tenant", help="détail d'un user/tenant (lookup par email)")
+    sp.add_argument("email")
+    sp.set_defaults(func=cmd_user)
+
+    sp = sub.add_parser("user", help="fiche d'un compte par adresse (lecture seule)")
+    sp.add_argument("email")
+    sp.set_defaults(func=cmd_user_fiche)
+
+    sp = sub.add_parser("users:orphans", help="users sans tenant/session")
+    sp.add_argument("--min-age-days", type=int, dest="min_age_days")
+    sp.add_argument("--limit", type=int)
+    sp.set_defaults(func=cmd_users_orphans)
+
+    sp = sub.add_parser("users:create", help="crée un user Hub (idempotent sur email) ; --organisation : son organisation Hub aussi")
+    sp.add_argument("email")
+    sp.add_argument("--name")
+    sp.add_argument("--uuid", help="supabaseUserId (UUID bridge), optionnel")
+    sp.add_argument("--freemium", action="store_true", help="créer comme un curieux, pas en provisionne_max")
+    sp.add_argument("--max", action="store_true", help="provisionne_max même pour un compte de batterie")
+    sp.add_argument("--organisation", action="store_true", help="crée aussi son organisation Hub si elle manque (compte de test : grant-plan, plan, membre)")
+    sp.add_argument("--adresse-de-test-prouvee", action="store_true", dest="adresse_de_test_prouvee", help="adresse e2e-…@test.veridian.site prouvée d'office (espaces jetables, VER-283) ; toute autre adresse est refusée")
+    sp.set_defaults(func=cmd_users_create)
+
+    sp = sub.add_parser("compte-service", help="comptes de service PLATEFORME (VER-283) : creer (secret rangé au coffre, jamais affiché), lister, revoquer, run (jeton passé à une commande, jamais écrit)")
+    sp.add_argument("action", choices=["creer", "lister", "revoquer", "run"])
+    sp.add_argument("id", nargs="?", help="revoquer : identifiant du compte (plateforme, ou orphelin d'une organisation morte)")
+    sp.add_argument("--nom")
+    sp.add_argument("--scope", action="append", help="apps:lecture:<app> ou apps:ecriture:<app>, répétable")
+    sp.add_argument("--variable", help="préfixe au coffre : <PREFIXE>_CLIENT_ID et <PREFIXE>_CLIENT_SECRET")
+    sp.add_argument("--audience", help="run : l'app visée (notifuse, crm…)")
+    sp.add_argument("--org", help="creer : tenant_id d'une organisation de BATTERIE marquée (hub test-organisation poser) ; une vraie organisation est refusée")
+    sp.set_defaults(func=cmd_compte_service)
+
+    sp = sub.add_parser("comptes", help="comptes provisionnés : liste (lecture seule) et migration vers provisionne_max")
+    sp.add_argument("quoi", choices=["provisionnes", "sans-preuve"])
+    sp.add_argument("--adresses", action="store_true", help="afficher les adresses (parente seulement)")
+    sp.add_argument("--migrer", action="store_true", help="plan de migration vers provisionne_max (simulation sauf --appliquer)")
+    sp.add_argument("--sauf-stripe", dest="sauf_stripe", action="store_true", help="obligatoire avec --migrer : saute tout abonné Stripe")
+    sp.add_argument("--appliquer", action="store_true", help="avec --migrer : écrire pour de vrai")
+    sp.add_argument("--exclure", help="avec --migrer : hub_user_id jamais touchés, séparés par des virgules")
+    sp.add_argument("--exclure-domaine", dest="exclure_domaine", help="avec --migrer : domaines d'adresse jamais touchés (ex. une organisation hors chantier)")
+    sp.set_defaults(func=cmd_comptes)
+
+    sp = sub.add_parser("jetons", help="jetons OAuth chiffrés au repos (VER-290) : etat (0/1/2) ou tourner (rechiffrer sous la clé en tête)")
+    sp.add_argument("quoi", choices=["etat", "tourner"])
+    sp.set_defaults(func=cmd_jetons)
+
+    sp = sub.add_parser("invite", help="génère/renouvelle un lien durable de première connexion")
+    sp.add_argument("email")
+    sp.add_argument("--apps", default=None,
+                    help="liste CSV : hub,notifuse,prospection,analytics,cms,crm (absent : toutes pour un compte provisionné)")
+    sp.add_argument("--invited-by", dest="invited_by",
+                    help="nom affiché dans l'email d'onboarding")
+    sp.add_argument("--no-email", action="store_true",
+                    help="ne pas envoyer le mail Brevo, afficher seulement invite_url")
+    sp.set_defaults(func=cmd_invite)
+
+    # Plans / billing
+    sp = sub.add_parser("plan", help="pose le plan d'une app pour un tenant (route moderne ; analytics, crm et builder : free|pro|business|enterprise ; academy : free|entreprise|internal|lifetime_partner|lifetime_site_vitrine)")
+    sp.add_argument("tenant_id")
+    sp.add_argument("--app", required=True, choices=["notifuse", "prospection", "analytics", "crm", "academy", "builder"])
+    sp.add_argument("--plan", required=True)
+    sp.add_argument("--trial-ends", dest="trial_ends",
+                    help="ISO 8601, ou 'null' pour pas d'expiration (absent = inchangé)")
+    sp.add_argument("--reason")
+    sp.set_defaults(func=cmd_plan)
+
+    sp = sub.add_parser("grant-plan", help="alias legacy (prospection, par email)")
+    sp.add_argument("email")
+    sp.add_argument("--plan", required=True, choices=["freemium", "pro", "enterprise"])
+    sp.set_defaults(func=cmd_grant_plan)
+
+    sp = sub.add_parser("billing-state", help="état billing consolidé d'une app (read-only)")
+    sp.add_argument("tenant_id")
+    sp.add_argument("--app", required=True, choices=["notifuse", "prospection"])
+    sp.set_defaults(func=cmd_billing_state)
+
+    # Notifuse
+    sp = sub.add_parser("notifuse:status", help="état du workspace Notifuse")
+    sp.add_argument("tenant_id")
+    sp.set_defaults(func=cmd_notifuse_status)
+
+    sp = sub.add_parser("notifuse:suspend", help="suspend le workspace Notifuse")
+    sp.add_argument("tenant_id")
+    sp.add_argument("--reason", required=True)
+    sp.set_defaults(func=cmd_notifuse_suspend)
+
+    sp = sub.add_parser("notifuse:resume", help="reprend le workspace Notifuse")
+    sp.add_argument("tenant_id")
+    sp.set_defaults(func=cmd_notifuse_resume)
+
+    sp = sub.add_parser("notifuse:delete", help="soft-delete le workspace Notifuse (30j)")
+    sp.add_argument("tenant_id")
+    sp.add_argument("--confirm", action="store_true")
+    sp.set_defaults(func=cmd_notifuse_delete)
+
+    sp = sub.add_parser("notifuse:plan", help="pose le plan Notifuse d'un tenant")
+    sp.add_argument("tenant_id")
+    sp.add_argument("--plan", required=True)
+    sp.add_argument("--reason")
+    sp.add_argument("--source", choices=["stripe", "manual", "lifetime_site_vitrine",
+                                         "lifetime_partner", "internal"])
+    sp.set_defaults(func=cmd_notifuse_plan)
+
+    # Liaison apps
+    sp = sub.add_parser("link", help="lie un tenant externe au user Hub")
+    sp.add_argument("email")
+    sp.add_argument("--app", required=True,
+                    choices=["cms", "analytics", "notifuse", "prospection"])
+    sp.add_argument("--ext-id", dest="ext_id", required=True)
+    sp.add_argument("--ext-slug", dest="ext_slug", required=True)
+    sp.add_argument("--name", required=True, help="tenant_name")
+    sp.add_argument("--plan")
+    sp.add_argument("--fallback-url", dest="fallback_url")
+    sp.add_argument("--magic-link-capable", action="store_true", dest="magic_link_capable")
+    sp.add_argument("--source", dest="source", help="provisioning_source")
+    sp.add_argument("--notes")
+    sp.set_defaults(func=cmd_link)
+
+    sp = sub.add_parser("unlink", help="délie une app d'un user Hub")
+    sp.add_argument("email")
+    sp.add_argument("--app", required=True,
+                    choices=["cms", "analytics", "notifuse", "prospection"])
+    sp.add_argument("--reason")
+    sp.set_defaults(func=cmd_unlink)
+
+    sp = sub.add_parser("app-access", help="active/coupe l'accès UI à une app gated")
+    sp.add_argument("email")
+    sp.add_argument("--app", required=True, choices=["twenty", "analytics", "cms", "academy"],
+                    help="vocabulaire gated : 'twenty' (pas 'crm')")
+    sp.add_argument("--enabled", required=True, help="true|false")
+    sp.set_defaults(func=cmd_app_access)
+
+    # Accès / sécurité
+    sp = sub.add_parser("impersonate", help="liens autologin cross-app (JSON brut, scripting)")
+    sp.add_argument("email")
+    sp.set_defaults(func=cmd_impersonate)
+
+    sp = sub.add_parser("open", help="entrer chez un client : état des six apps et lien(s)")
+    sp.add_argument("email")
+    sp.add_argument("--app", choices=["hub", "notifuse", "prospection", "crm", "analytics", "academy"],
+                    help="un seul lien, celui de cette app")
+    sp.add_argument("--raison", help="pourquoi, gardé au journal du Hub")
+    sp.set_defaults(func=cmd_open)
+
+    sp = sub.add_parser("admin-partout", help="administrateurs de plateforme posés ADMIN dans les espaces Mail d'un client (jamais propriétaire)")
+    sp.add_argument("email", nargs="?")
+    sp.add_argument("--tous", action="store_true", help="toutes les organisations ayant un espace Mail")
+    sp.add_argument("--oui", action="store_true", help="avec --tous : poser vraiment (sinon simulation)")
+    sp.add_argument("--raison")
+    sp.set_defaults(func=cmd_admin_partout)
+
+    sp = sub.add_parser("espace-vide", help="retire l'espace personnel VIDE d'un compte d'organisation (essai sans --appliquer ; 0/1/2)")
+    sp.add_argument("email")
+    sp.add_argument("--appliquer", action="store_true")
+    sp.set_defaults(func=cmd_espace_vide)
+
+    sp = sub.add_parser("delete-tenant", help="supprime le tenant Hub (exige --confirm)")
+    sp.add_argument("email")
+    sp.add_argument("--confirm", action="store_true")
+    sp.add_argument("--motif", help="raison gardée au journal d'audit")
+    sp.set_defaults(func=cmd_delete_tenant)
+
+    # Observabilité
+    sp = sub.add_parser("audit", help="journal d'audit admin")
+    sp.add_argument("--actor")
+    sp.add_argument("--limit", type=int)
+    sp.add_argument("--since", help="ISO date")
+    sp.add_argument("--action", help="une ou plusieurs actions exactes, séparées par des virgules")
+    sp.add_argument("--apres", help="id rendu par « suivant » : la page d'après")
+    sp.set_defaults(func=cmd_audit)
+
+    sp = sub.add_parser("oauth-events", help="événements de connexion OAuth")
+    sp.add_argument("--provider")
+    sp.add_argument("--event", choices=["success", "failure"])
+    sp.add_argument("--email")
+    sp.add_argument("--limit", type=int)
+    sp.add_argument("--cursor")
+    sp.set_defaults(func=cmd_oauth_events)
+
+    sp = sub.add_parser("crm-retraits", help="retraits du CRM retenus par le fusible (VER-203) : liste ou --rejouer <hub_user_id>")
+    sp.add_argument("--rejouer", metavar="HUB_USER_ID")
+    sp.set_defaults(func=cmd_crm_retraits)
+
+    sp = sub.add_parser("mcp-app", help="registre des MCP d'apps de la porte MCP (list|add|remove)")
+    sp.add_argument("action", choices=["list", "add", "remove"])
+    sp.add_argument("app_key", nargs="?")
+    sp.add_argument("mcp_url", nargs="?")
+    sp.add_argument("--label")
+    sp.add_argument("--acces", choices=["tous", "tenant_app"], default="tenant_app")
+    sp.add_argument("--disabled", action="store_true")
+    sp.set_defaults(func=cmd_mcp_app)
+
+    sp = sub.add_parser("oidc-client", help="clients du fournisseur OIDC du Hub (list|add|rotate|disable|enable|remove) ; secret montré à add/rotate seulement")
+    sp.add_argument("action", choices=["list", "add", "rotate", "disable", "enable", "remove"])
+    sp.add_argument("client_id", nargs="?")
+    sp.add_argument("--app")
+    sp.add_argument("--redirect", action="append", metavar="URI")
+    sp.add_argument("--post-logout", action="append", metavar="URI", dest="post_logout")
+    sp.add_argument("--backchannel", metavar="URI")
+    sp.add_argument("--ranger", metavar="NOM", help="range le secret dans ~/credentials/oidc-clients.env sous NOM, sans l'afficher")
+    sp.set_defaults(func=cmd_oidc_client)
+
+    sp = sub.add_parser("relier", help="relie les espaces d'une app à leur tenant Hub (simulation sauf --appliquer)")
+    sp.add_argument("--app", choices=["prospection", "analytics"], required=True)
+    sp.add_argument("--tenant", help="un seul tenant Hub (uuid)")
+    sp.add_argument("--appliquer", action="store_true")
+    sp.set_defaults(func=cmd_relier)
+
+    sp = sub.add_parser("ia", help="Mon IA : ranger une clé d'IA au coffre du Hub (lue dans ~/credentials, jamais en argument)")
+    sp.add_argument("action", choices=["brancher", "branchements", "revoquer", "atelier"])
+    sp.add_argument("email", help="adresse du compte ; pour `atelier` : ouvrir|fermer|liste")
+    sp.add_argument("tenant", nargs="?", help="pour `atelier ouvrir|fermer` : l'identifiant du tenant")
+    sp.add_argument("--fournisseur", choices=["anthropic", "openai", "mistral", "openrouter"])
+    sp.add_argument("--depuis", metavar="NOM_DE_VARIABLE", help="nom de la variable de ~/credentials/.all-creds.env qui porte la clé")
+    sp.add_argument("--modele")
+    sp.add_argument("--sans-verifier", action="store_true", help="ne pas demander au fournisseur si la clé est reconnue")
+    sp.set_defaults(func=cmd_ia)
+
+    sp = sub.add_parser("mail-stats", help="rate-limit mail 24h")
+    sp.set_defaults(func=cmd_mail_stats)
+
+    sp = sub.add_parser("reconcile", help="trigger reconcile cross-app (dry-run) ; --ecarts : chaque écart, sa marche à suivre, et ce qui n'est pas câblé")
+    sp.add_argument("--ecarts", action="store_true", help="vue lisible : écarts + marche à suivre + non câblé (sortie 0/1/2)")
+    sp.add_argument("--appartenance", action="store_true", help="membres par app et par espace, comparés au Hub, lecture seule (sortie 0/1/2)")
+    sp.add_argument("--app", choices=["notifuse", "prospection", "analytics", "crm", "academy"], help="avec --appartenance : une seule app")
+    sp.add_argument("--json", action="store_true", help="avec --appartenance : relevé complet")
+    sp.set_defaults(func=cmd_reconcile)
+
+    sp = sub.add_parser("membre", help="ajouter ou retirer un membre d'une organisation ; un retrait coupe le Hub puis chaque app, relue (0/1/2)")
+    sp.add_argument("geste", choices=["ajouter", "retirer"])
+    sp.add_argument("tenant", help="tenant_id du Hub")
+    sp.add_argument("compte", help="adresse ou hub_user_id")
+    sp.add_argument("--role", choices=["member", "admin", "owner"], default="member")
+    sp.set_defaults(func=cmd_membre)
+
+    sp = sub.add_parser("suspension", help="poser ou lever la suspension d'une organisation (0/1/2)")
+    sp.add_argument("geste", choices=["poser", "lever"])
+    sp.add_argument("tenant", help="tenant_id du Hub")
+    sp.add_argument("--motif", default="")
+    sp.set_defaults(func=cmd_suspension)
+
+    sp = sub.add_parser("org", help="organisation réglée une fois au Hub, reçue par les apps ; importer des membres depuis un CSV (0/1/2)")
+    sp.add_argument("geste", choices=["regler", "etat", "importer", "preinscrits", "annuler", "idp", "connexion", "liens", "logo"])
+    sp.add_argument("--retirer", action="store_true", help="avec logo : retire le logo (sans fichier)")
+    sp.add_argument("tenant", help="tenant_id du Hub")
+    sp.add_argument("fichier", nargs="?", help="avec importer : CSV à colonnes email,role (sans compte : pré-inscrit, sans mail) ; avec annuler : l'adresse")
+    sp.add_argument("--a-blanc", dest="a_blanc", action="store_true", help="avec importer ou regler : essai, rien n'est écrit ni émis (regler : dit ce qui changerait) ; ailleurs refusé")
+    sp.add_argument("--exempter", action="store_true", help="avec importer : les pré-inscrits gardent leur accès habituel jusqu'au rattachement")
+    sp.add_argument("--personne", help="avec connexion exempter|secours|lever : hub_user_id")
+    sp.add_argument("--issuer", help="avec idp poser : adresse du fournisseur OIDC")
+    sp.add_argument("--client-id", dest="client_id")
+    sp.add_argument("--saml-sso", dest="saml_sso", help="avec idp poser : adresse de connexion SAML (certificat sur l'entrée standard)")
+    sp.add_argument("--session-jours", dest="session_jours", type=int, help="avec idp poser : session glissante de 2 à 30 jours (sinon 24 h)")
+    sp.add_argument("--alias", help="avec idp poser : porte lisible, /connexion/<alias>")
+    sp.add_argument("--domaines", help="avec idp poser : domaines que ce fournisseur peut affirmer ; avec connexion : domaines qui envoient vers lui depuis la page de connexion (ne prouvent rien)")
+    sp.add_argument("--creation-auto", dest="creation_auto", action="store_true", help="avec idp poser : crée les comptes du domaine (sinon : pré-inscrits seulement)")
+    sp.add_argument("--type", choices=["individuel", "organisation"])
+    sp.add_argument("--nom")
+    sp.add_argument("--primaire", help="couleur principale, #RRGGBB")
+    sp.add_argument("--accent", help="couleur d'accent, #RRGGBB")
+    sp.add_argument("--modules", help="apps séparées par une virgule : academy, notifuse (Mail : RENOMME l'espace au nom affiché)")
+    sp.add_argument("--reglages", help="JSON par app")
+    sp.set_defaults(func=cmd_org)
+
+    sp = sub.add_parser("couverture", help="doc des apps centralisée au Hub : le registre de couverture de chaque app (<app>-admin __couverture), agrégé ; 0 toutes, 1 une app sans registre (nommée), 2 illisible")
+    sp.set_defaults(func=cmd_couverture)
+
+    sp = sub.add_parser("appliquer", help="organisation as code : un fichier YAML ou JSON par client (responsable, organisation, marque, membres, une section par app passée à <app>-admin appliquer) ; rejouable ; 0 fait, 1 en partie ou refusé, 2 erreur")
+    sp.add_argument("fichier", help="docs/ORGANISATION-AS-CODE.md ; modèle : exemples/organisation.exemple.yaml")
+    sp.add_argument("--a-blanc", dest="a_blanc", action="store_true", help="le plan seul : rien n'est écrit, chaque app reçoit --a-blanc")
+    sp.set_defaults(func=cmd_appliquer)
+
+    sp = sub.add_parser("test-organisation", help="marquer (24 h) ou démarquer une organisation de batterie (0/2)")
+    sp.add_argument("geste", choices=["poser", "retirer"])
+    sp.add_argument("tenant", help="tenant_id du Hub")
+    sp.set_defaults(func=cmd_test_organisation)
+
+    sp = sub.add_parser("alerte-test", help="éprouve le chemin d'alerte du Hub (info : ne réveille personne ; --critique --confirm : mail d'urgence libellé ESSAI)")
+    sp.add_argument("--critique", action="store_true", help="gravité critique : fait rougir la règle d'alerte critique")
+    sp.add_argument("--confirm", action="store_true", help="avec --critique : oui, envoyer le mail d'urgence ESSAI")
+    sp.set_defaults(func=cmd_alerte_test)
+
+    sp = sub.add_parser("connecteur", help="connexions extérieures (docs/CONNECTEURS.md) : lister ; sonder ou desinscrire (--confirm, écrit chez le service)")
+    sp.add_argument("action", choices=["lister", "sonder", "desinscrire"])
+    sp.add_argument("cible", nargs="?", help="clé du connecteur (registre ou candidat)")
+    sp.add_argument("retour", nargs="?", help="desinscrire : l'adresse de retour de notre inscription")
+    sp.add_argument("--confirm", action="store_true", help="sonder et desinscrire écrivent chez le service : oui")
+    sp.set_defaults(func=cmd_connecteur)
+
+    sp = sub.add_parser("ip-vue", help="l'adresse IP que le Hub retient pour cet appel (lecture seule)")
+    sp.set_defaults(func=cmd_ip_vue)
+
+    sp = sub.add_parser("programmes", help="programmes de la porte MCP : en cours, perdus, terminés (lecture seule)")
+    sp.add_argument("--depuis", help="date ISO de début (défaut : 24 h)")
+    sp.set_defaults(func=cmd_programmes)
+
+    sp = sub.add_parser("liaisons", help="liaisons entre apps d'une organisation : qui a réglé (lecture seule)")
+    sp.add_argument("tenant", help="tenant_id du Hub")
+    sp.set_defaults(func=cmd_liaisons)
+
+    sp = sub.add_parser("ouvrir", help="ouvre une organisation dans ses apps et relit chacune (0 complet, 1 en partie, 2 refus)")
+    sp.add_argument("tenant", help="tenant_id du Hub")
+    sp.add_argument("--apps", required=True, help="apps séparées par une virgule, ex. academy,notifuse")
+    sp.set_defaults(func=cmd_ouvrir)
+
+    sp = sub.add_parser("sites-propres", help="domaines propres d'une organisation (Analytics) : lire ; --definir remplace la liste (--confirm)")
+    sp.add_argument("tenant", help="tenant_id du Hub")
+    sp.add_argument("--definir", help="liste séparée par une virgule (vide : plus aucune visite relayée)")
+    sp.add_argument("--confirm", action="store_true", help="avec --definir : oui, remplacer")
+    sp.set_defaults(func=cmd_sites_propres)
+
+    sp = sub.add_parser("users:identity", help="change le nom ou l'adresse d'un compte au Hub, poussé aux apps (--confirm)")
+    sp.add_argument("email", help="adresse actuelle du compte")
+    sp.add_argument("--nouvel-email", dest="nouvel_email", help="nouvelle adresse (prouvée par l'admin qui agit)")
+    sp.add_argument("--nom", help="nouveau nom affiché")
+    sp.add_argument("--confirm", action="store_true", help="oui, écrire")
+    sp.set_defaults(func=cmd_users_identity)
+
+    # Raw
+    sp = sub.add_parser("raw", help="tape n'importe quelle route admin")
+    sp.add_argument("method")
+    sp.add_argument("route", help="path court (ex: list-tenants) ou /api/... complet")
+    sp.add_argument("--data")
+    sp.set_defaults(func=cmd_raw)
+
+    return p
+
+
+def main():
+    # `hub compte-service run … -- <commande>` : ce qui suit `--` est la commande, jamais analysé par argparse.
+    global RUN_COMMANDE
+    argv = sys.argv[1:]
+    if argv == ["__couverture"]:
+        print(json.dumps(couverture(build_parser()), ensure_ascii=False, indent=2))
+        return
+    if "--" in argv:
+        i = argv.index("--")
+        argv, RUN_COMMANDE = argv[:i], argv[i + 1:]
+    args = build_parser().parse_args(argv)
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

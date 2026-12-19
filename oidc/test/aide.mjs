@@ -11,7 +11,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import EmbeddedPostgres from 'embedded-postgres';
+// 16/12 : embedded-postgres pose `exit-hook` à son import. Ce crochet intercepte beforeExit, exit, SIGINT, SIGTERM et `message`, et
+// appelle process.exit avec le code qu'il lit AVANT que node:test ait posé le sien : 9 tests rouges sortaient en code 0 en direct, et
+// sous `node --test` le fichier sortait au hasard en code 1, ses sous-tests verts (12/12 au 15/12). Le banc arrête lui-même PostgreSQL
+// (after → arreter) : ses crochets sont retirés, le code de sortie redevient celui de node:test.
+const SORTIES = ['beforeExit', 'exit', 'SIGINT', 'SIGTERM', 'message'];
+const avantImport = new Map(SORTIES.map((e) => [e, process.listeners(e)]));
+const { default: EmbeddedPostgres } = await import('embedded-postgres');
+for (const [e, avant] of avantImport) for (const f of process.listeners(e)) if (!avant.includes(f)) process.removeListener(e, f);
 import pg from 'pg';
 
 import { chiffrerSecret, deriver, INFO_CLIENTS, INFO_INTERNE, signer, verifier } from '../cles.mjs';
@@ -21,6 +28,8 @@ const ICI = path.dirname(fileURLToPath(import.meta.url));
 export const EMETTEUR = 'https://app.veridian.site/oidc';
 export const PUBLIC = 'https://app.veridian.site';
 export const SECRET = 'secret-de-test-hub-oidc-0123456789abcdef';
+/** Trousseau de test des jetons au repos (VER-290) : une clé fixe, jamais celle d'un environnement. */
+export const JETONS_CLES = `t1:${Buffer.alloc(32, 7).toString('base64url')}`;
 
 const ecouter = (serveur) => new Promise((ok) => serveur.listen(0, '127.0.0.1', () => ok(serveur.address().port)));
 const fermer = (serveur) => new Promise((ok) => { serveur.closeAllConnections?.(); serveur.close(() => ok()); });
@@ -62,6 +71,7 @@ export async function demarrerPg() {
       return await finirPg(moteur, dir, port);
     } catch (err) {
       dernier = err;
+      process.stderr.write(`[banc] PostgreSQL, essai ${essai + 1} sur 3 : ${err instanceof Error ? err.message : String(err)}\n`);
       await moteur.stop().catch(() => {});
       rmSync(dir, { recursive: true, force: true });
     }
@@ -72,8 +82,18 @@ export async function demarrerPg() {
 async function finirPg(moteur, dir, port) {
   await moteur.createDatabase('hub');
   const pool = new pg.Pool({ host: '127.0.0.1', port, user: 'hub', password: 'hub', database: 'hub', max: 5 });
-  await pool.query('CREATE SCHEMA IF NOT EXISTS hub_app');
-  await pool.query(migrationOidc());
+  // 16/12, cause du rouge sans message de « Tests hub-oidc » (lue en CI une fois exit-hook retiré) : « Test hook "before" generated
+  // asynchronous activity after the test ended […] terminating connection due to administrator command ». Un essai raté laissait son
+  // pool ouvert ; l'arrêt de SON PostgreSQL envoyait 57P01 à une connexion que personne n'écoutait : exception non rattrapée, fichier
+  // en code 1, sous-tests verts. Le pool écoute ses erreurs, et un essai raté le ferme avant de réessayer.
+  pool.on('error', (e) => { if (e.code !== '57P01') process.stderr.write(`[banc][pg] ${e.message}\n`); });
+  try {
+    await pool.query('CREATE SCHEMA IF NOT EXISTS hub_app');
+    await pool.query(migrationOidc());
+  } catch (err) {
+    await pool.end().catch(() => {});
+    throw err;
+  }
   return {
     pool,
     async arreter() {
@@ -142,7 +162,7 @@ export async function demarrerRecepteur() {
 export async function demarrerOidc({ pool, hubUrl, jwk, secret = SECRET }) {
   const bavard = process.env.OIDC_TEST_JOURNAL === '1';
   const journal = { info: (m) => bavard && process.stderr.write(`${m}\n`), warn: (m) => bavard && process.stderr.write(`${m}\n`), error: (m) => process.stderr.write(`${m}\n`) };
-  const env = { AUTH_SECRET: secret, MCP_SIGNING_JWK: JSON.stringify(jwk), OIDC_EMETTEUR: EMETTEUR, OIDC_HUB_URL: hubUrl, OIDC_HUB_PUBLIC: PUBLIC };
+  const env = { AUTH_SECRET: secret, JETONS_CLES, MCP_SIGNING_JWK: JSON.stringify(jwk), OIDC_EMETTEUR: EMETTEUR, OIDC_HUB_URL: hubUrl, OIDC_HUB_PUBLIC: PUBLIC };
   // Le récepteur back-channel est sur 127.0.0.1 : la protection SSRF d'oidc-provider (son dispatcher) est retirée ici seulement.
   const fetchSortant = (url, { dispatcher: _d, ...options }) => fetch(url, options);
   const { serveur, provider } = creerServeur({ env, pool, schema: 'hub_app', journal, fetchSortant });
