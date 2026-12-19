@@ -38,6 +38,12 @@ describe('POST /api/mail/gmail/envoyer', () => {
     expect(await r.json()).toMatchObject({ message_id: 'gm-1', idempotent_replay: false });
     expect(m.envoi).toHaveBeenCalledWith('u1', expect.objectContaining({ to: 'bob@client.fr', subject: 'Campagne', rawMime: expect.stringContaining('From: alice@gmail.com'), appSource: 'notifuse' }));
   });
+  it('le CRM envoie sous son propre nom d\'app (journal fidèle)', async () => {
+    const r = await POST(req({ ...corps(), app_source: 'crm' }));
+    expect(r.status).toBe(200);
+    expect(m.envoi).toHaveBeenCalledWith('u1', expect.objectContaining({ appSource: 'crm' }));
+  });
+
   it('plafond Gmail atteint : 429 qui dit la limite', async () => {
     m.envoi.mockRejectedValueOnce(new MailDailyQuotaError(450, 450));
     const r = await POST(req(corps()));

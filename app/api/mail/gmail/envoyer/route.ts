@@ -23,7 +23,8 @@ const Corps = z.object({
   account_id: z.string().min(1).max(64),
   raw_mime_base64: z.string().min(16),
   idempotency_key: z.string().uuid(),
-  app_source: z.enum(['notifuse', 'prospection']),
+  // VER-296 : le CRM est la vitrine du dossier Google ; Notifuse en complément.
+  app_source: z.enum(['crm', 'notifuse', 'prospection']),
 });
 
 const non = (error: string, status: number, extra: Record<string, unknown> = {}) =>

@@ -101,6 +101,7 @@ export type MailAttachment = {
 };
 
 export type MailAppSource =
+  | 'crm'
   | 'notifuse'
   | 'prospection'
   | 'cms'
