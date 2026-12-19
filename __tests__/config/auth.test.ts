@@ -39,8 +39,8 @@ describe('auth.ts — exports NextAuth complets', () => {
 });
 
 describe('auth.ts — invariants de config critiques', () => {
-  it('câble adapter PrismaAdapter (sinon pas de persistence users/sessions)', () => {
-    expect(authSource).toMatch(/adapter:\s*PrismaAdapter\(/);
+  it('câble adapter PrismaAdapter (sinon pas de persistence users/sessions), sans jetons du fournisseur (VER-290)', () => {
+    expect(authSource).toMatch(/adapter:\s*adaptateurSansJetons\(PrismaAdapter\(/);
   });
 
   it('câble le callback signIn (sinon MFA + scénarios OAuth A→F cassent)', () => {

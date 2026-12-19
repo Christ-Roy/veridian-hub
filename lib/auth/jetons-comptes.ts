@@ -41,6 +41,13 @@ export function sansJetons<T extends { type?: string; refresh_token?: unknown; a
   return { ...compte, refresh_token: undefined, access_token: undefined, id_token: undefined };
 }
 
+/** L'adaptateur Auth.js dont `linkAccount` n'écrit que l'identité (`sansJetons`). */
+export function adaptateurSansJetons<A extends { linkAccount?: (compte: never) => unknown }>(base: A): A {
+  const lier = base.linkAccount;
+  if (!lier) return base;
+  return { ...base, linkAccount: ((compte: Parameters<typeof lier>[0]) => lier(sansJetons(compte as never) as never)) as A['linkAccount'] };
+}
+
 type Db = Pick<PrismaClient, 'account' | '$queryRawUnsafe'>;
 
 /** Convertit les jetons des comptes : rend le nombre de lignes modifiées. Chaque écriture compare la valeur lue (une course gagne). */

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { ouvrirJeton, rechiffrerComptes, sansJetons, scellerJeton, trousseauJetons } from '@/lib/auth/jetons-comptes';
+import { adaptateurSansJetons, ouvrirJeton, rechiffrerComptes, sansJetons, scellerJeton, trousseauJetons } from '@/lib/auth/jetons-comptes';
 import { cleNeuve, lireTrousseau } from '@/oidc/jetons.mjs';
 
 type Ligne = { id: string; provider: string; providerAccountId: string; refresh_token: string | null; access_token: string | null; id_token: string | null };
@@ -29,6 +29,14 @@ describe('jetons des comptes', () => {
   it('une connexion OAuth ne garde aucun jeton ; un mot de passe reste intact', () => {
     expect(sansJetons({ type: 'oidc', provider: 'google', access_token: 'a', id_token: 'i', refresh_token: 'r' })).toEqual({ type: 'oidc', provider: 'google', access_token: undefined, id_token: undefined, refresh_token: undefined });
     expect(sansJetons({ type: 'credentials', access_token: '$2b$hash' }).access_token).toBe('$2b$hash');
+  });
+
+  it('l\'adaptateur Auth.js branché ne transmet à la base que l\'identité', async () => {
+    const recu: unknown[] = [];
+    const a = adaptateurSansJetons({ linkAccount: async (c: unknown) => void recu.push(c), getUser: async () => null });
+    await a.linkAccount!({ type: 'oidc', provider: 'google', providerAccountId: 's', userId: 'u', access_token: 'ya29', id_token: 'eyJ', refresh_token: '1//r' } as never);
+    expect(JSON.stringify(recu)).not.toMatch(/ya29|eyJ|1\/\/r/);
+    expect(recu[0]).toMatchObject({ provider: 'google', providerAccountId: 's', userId: 'u' });
   });
 
   it('conversion : connexion seule vidée, Gmail scellé, rien en clair ; une seconde passe ne touche rien', async () => {
