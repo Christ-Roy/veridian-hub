@@ -52,8 +52,8 @@ Verdicts : **Vrai, corrigé** (correction et test rouge puis vert) · **Faux pos
 
 ## Ce qui n'est pas mesuré
 
-- `tsc --noEmit -p .` : lancé via lourd sur rise, pas encore rendu (la file de lourd est saturée). **Non vérifié.**
-- ESLint : le premier passage a levé une erreur de règle absente dans ma propre fenêtre de test (commentaire `eslint-disable` qui cite une règle non chargée). Corrigé en supprimant le commentaire. Le second passage n'est pas encore rendu.
+- `tsc --noEmit -p .` (lourd, rise) : 4 erreurs, toutes `@veridian/shared` introuvable (`shared/shared/index.ts` absent : sous-module git non extrait dans ce worktree) et `lib/pricing/plans.ts`. Aucune dans les fichiers touchés. Environnemental, pas introduit ici. **À relancer dans un worktree avec le sous-module.**
+- ESLint : le premier passage a levé une erreur de règle absente (commentaire `eslint-disable` qui cite une règle non chargée, copié du test voisin). Corrigé en supprimant le commentaire. Le second passage n'a pas pu tourner (fusible disque de rise, 15 %) : **à relancer**.
 - Vitest des trois garde-fous : vert (rise, `vitest-2.log`).
 - Staging DAST actif : non abouti (voir ci-dessus).
 - Version servie en staging : inconnue (`version: "unknown"`).
