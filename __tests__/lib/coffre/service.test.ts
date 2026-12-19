@@ -98,6 +98,16 @@ describe('Hub : droits et valeur jamais en liste', () => {
     expect((m.sql.prepare('SELECT COUNT(*) AS n FROM secrets').get() as { n: number }).n).toBe(1);
   });
 
+  it('CASA 3.1.4 (IDOR) : l\'identifiant d\'un secret d\'une organisation, présenté avec une AUTRE organisation, ne change rien', async () => {
+    const p = ports();
+    await poser(p, { tenantId: ORG, hubUserId: PROPRIO, nom: 'Clé ORG', genre: 'autre', valeur: VALEUR });
+    const id = (m.sql.prepare('SELECT id FROM secrets').get() as { id: string }).id;
+    // Le propriétaire d'ORG a bien le droit sur ORG2 ? Non : il n'a aucun rôle là-bas. L'id d'ORG ne sert donc à rien ailleurs.
+    expect((await erreurDe(tourner(p, { tenantId: ORG2, hubUserId: PROPRIO, id, valeur: 'valeur-piratee-9876' }))).statut).toBeGreaterThanOrEqual(400);
+    expect((await erreurDe(supprimer(p, { tenantId: ORG2, hubUserId: PROPRIO, id }))).statut).toBeGreaterThanOrEqual(400);
+    expect((m.sql.prepare('SELECT COUNT(*) AS n FROM secrets').get() as { n: number }).n).toBe(1);
+  });
+
   it('un admin écrit, un non-membre ne voit rien (espace introuvable)', async () => {
     const p = ports();
     await poser(p, { tenantId: ORG, hubUserId: ADMIN, nom: 'Clé admin', genre: 'autre', valeur: VALEUR });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { MESSAGE_DECHIFFREMENT } from '@/lib/coffre/chiffre';
 import { chiffrer, CoffreIndisponible, dechiffrer, empreinteCle, finDeCle, masquer } from '@/lib/ia/coffre';
 
 const env = { FLUX_COOKIE_KEY: 'k'.repeat(43) } as NodeJS.ProcessEnv;
@@ -64,8 +65,8 @@ describe('retrait de VAULT_ENC_KEY (12/12, docs/COFFRE.md)', () => {
 
   it('un scellé v1 est REFUSÉ, même avec l\'ancienne clé posée à côté : aucune lecture', () => {
     const avecAncienne = { FLUX_COOKIE_KEY: 'k'.repeat(43), VAULT_ENC_KEY: 'v'.repeat(43) } as NodeJS.ProcessEnv;
-    expect(() => dechiffrer(ANCIEN_V1, avecAncienne)).toThrow(/v1 refusé/);
-    expect(() => dechiffrer(ANCIEN_V1, env)).toThrow(/v1 refusé/);
+    expect(() => dechiffrer(ANCIEN_V1, avecAncienne)).toThrow(MESSAGE_DECHIFFREMENT);
+    expect(() => dechiffrer(ANCIEN_V1, env)).toThrow(MESSAGE_DECHIFFREMENT);
   });
 
   it('VAULT_ENC_KEY posée seule ne scelle rien : refus net, aucun repli', () => {
@@ -81,6 +82,28 @@ describe('retrait de VAULT_ENC_KEY (12/12, docs/COFFRE.md)', () => {
 
   it('un préfixe inconnu est refusé', () => {
     const s = chiffrer(CLE, env).replace(/^f1\./, 'f9.');
-    expect(() => dechiffrer(s, env)).toThrow('format inconnu');
+    expect(() => dechiffrer(s, env)).toThrow(MESSAGE_DECHIFFREMENT);
+  });
+
+  it('CASA 4.1.4 : tout échec de déchiffrement rend le même message, sans détail', () => {
+    const bon = chiffrer(CLE, env);
+    const p = bon.split('.');
+    const cas: string[] = [
+      bon.replace(/^f1\./, 'f9.'), // version inconnue
+      bon.replace(/^f1\./, 'v1.'), // ancien scellé
+      [p[0], p[1], Buffer.alloc(16, 1).toString('base64url'), p[3]].join('.'), // étiquette fausse
+      [p[0], p[1], p[2], Buffer.from('altere').toString('base64url')].join('.'), // chiffré altéré
+      'pas.un.scelle', // forme
+      '', // vide
+    ];
+    const messages = cas.map((s) => {
+      try {
+        dechiffrer(s, env);
+        return 'ouvert';
+      } catch (e) {
+        return (e as Error).message;
+      }
+    });
+    expect(new Set(messages)).toEqual(new Set([MESSAGE_DECHIFFREMENT]));
   });
 });

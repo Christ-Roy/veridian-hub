@@ -54,4 +54,22 @@ describe('verifierIdToken', () => {
   it('sans la portée veridian : aucune organisation, donc aucune poignée', async () => {
     expect(await verifier(await jeton())).toEqual({ hubUserId: PERSONNE, orgs: [] });
   });
+  it('CASA 2.3.4 : alg none (jeton sans signature) refusé', async () => {
+    const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const exp = Math.floor(NOW / 1000) + 3600;
+    const forge = `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ iss: ISS, aud: 'prospection-abc', sub: PERSONNE, iat: Math.floor(NOW / 1000) - 30, exp, veridian_orgs: [] })}.`;
+    expect(await verifier(forge)).toEqual({ refus: 'id_token_invalide' });
+  });
+  it('CASA 2.3.4 : charge utile modifiée sous une signature valide d\'origine refusée', async () => {
+    const t = await jeton({ orgs: [] });
+    const [h, , s] = t.split('.');
+    const charge = Buffer.from(JSON.stringify({ iss: ISS, aud: 'prospection-abc', sub: 'autre-personne', iat: Math.floor(NOW / 1000) - 30, exp: Math.floor(NOW / 1000) + 3600, veridian_orgs: [] })).toString('base64url');
+    expect(await verifier(`${h}.${charge}.${s}`)).toEqual({ refus: 'id_token_invalide' });
+  });
+  it('CASA 2.3.4 : signature d\'un seul caractère altérée refusée', async () => {
+    const t = await jeton({ orgs: [] });
+    const i = t.lastIndexOf('.') + 5;
+    const altere = t.slice(0, i) + (t[i] === 'A' ? 'B' : 'A') + t.slice(i + 1);
+    expect(await verifier(altere)).toEqual({ refus: 'id_token_invalide' });
+  });
 });

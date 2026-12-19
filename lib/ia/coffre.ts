@@ -34,9 +34,7 @@ export function chiffrer(clair: string, env: NodeJS.ProcessEnv = process.env): s
 }
 
 export function dechiffrer(scelle: string, env: NodeJS.ProcessEnv = process.env): string {
-  const version = scelle.split('.', 1)[0];
-  if (version === 'v1') throw new Error('coffre : scellé v1 refusé');
-  if (version !== VERSION_FLUX) throw new Error('coffre : format inconnu');
+  // Même message pour toute forme refusée (CASA 4.1.4) : la version lue n'est pas révélée.
   return ouvrirAvec(fluxCle(env), scelle, CONTEXTE_FLUX, VERSION_FLUX);
 }
 

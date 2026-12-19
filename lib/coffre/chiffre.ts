@@ -36,12 +36,22 @@ export function scellerAvec(master: string, clair: string, contexte: string, ver
   return [version, iv.toString('base64url'), c.getAuthTag().toString('base64url'), chiffre.toString('base64url')].join('.');
 }
 
+/**
+ * Message unique de tout échec de déchiffrement (format, version, étiquette, clé, contexte) : CASA 4.1.4. Aucun détail
+ * ne sort (ni la nature de l'erreur de la bibliothèque, ni la version lue), pour qu'un appelant ne serve pas d'oracle.
+ */
+export const MESSAGE_DECHIFFREMENT = 'coffre : déchiffrement impossible';
+
 export function ouvrirAvec(master: string, scelle: string, contexte: string, version: string): string {
-  const [v, iv, etiquette, chiffre] = scelle.split('.');
-  if (v !== version || !iv || !etiquette || chiffre === undefined) throw new Error('coffre : format inconnu');
-  const d = createDecipheriv('aes-256-gcm', cleDerivee(master, contexte), Buffer.from(iv, 'base64url'));
-  d.setAuthTag(Buffer.from(etiquette, 'base64url'));
-  return Buffer.concat([d.update(Buffer.from(chiffre, 'base64url')), d.final()]).toString('utf8');
+  try {
+    const [v, iv, etiquette, chiffre] = scelle.split('.');
+    if (v !== version || !iv || !etiquette || chiffre === undefined) throw new Error('format');
+    const d = createDecipheriv('aes-256-gcm', cleDerivee(master, contexte), Buffer.from(iv, 'base64url'));
+    d.setAuthTag(Buffer.from(etiquette, 'base64url'));
+    return Buffer.concat([d.update(Buffer.from(chiffre, 'base64url')), d.final()]).toString('utf8');
+  } catch {
+    throw new Error(MESSAGE_DECHIFFREMENT);
+  }
 }
 
 /** Ce qui peut s'afficher d'une valeur : ses 4 derniers caractères. */

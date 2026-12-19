@@ -58,6 +58,18 @@ describe('terminerSaml', () => {
   it('trop gros : refusé avant d\'être lu', async () => {
     await expect(terminerSaml(i, (await aller()).t, 'A'.repeat(400_000), BASE)).rejects.toThrow('trop_gros');
   });
+
+  it('CASA 5.1.6 : une réponse SAML avec entité externe (XXE) est refusée avant l\'analyseur', async () => {
+    const xxe = '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"><x>&xxe;</x></samlp:Response>';
+    const a = await aller();
+    await expect(terminerSaml(i, a.t, Buffer.from(xxe, 'utf8').toString('base64'), BASE)).rejects.toThrow('xml_refuse');
+  });
+
+  it('CASA 5.1.6 : la même entité, encodée en base64 avec commentaire interne, reste refusée', async () => {
+    const xxe = '<!DOCTYPE r [<!ENTITY a "x">]><r><!-- c -->&a;</r>';
+    const a = await aller();
+    await expect(terminerSaml(i, a.t, Buffer.from(xxe, 'utf8').toString('base64'), BASE)).rejects.toThrow('xml_refuse');
+  });
 });
 
 it('refusXml : entités, commentaires, plusieurs assertions, chiffrement, SHA-1', () => {
