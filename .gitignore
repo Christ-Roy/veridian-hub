@@ -61,6 +61,7 @@ playwright-report-mega/
 
 # batterie système SSO
 e2e/systeme-sso/.run/
+/.run/
 e2e/systeme-sso/node_modules
 
 # Scripts compilés à la construction de l image
