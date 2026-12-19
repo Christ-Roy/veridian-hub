@@ -23,12 +23,23 @@ l'administration ; `calendar.readonly` remplacée par `calendar.events.readonly`
 
 ## Exigences déjà tenues
 
+- Pages publiques (VER-291) : https://app.veridian.site/privacy (clause Limited Use en anglais et en français, section
+  `#supprimer`), /terms, /legal. Parcours réel : Paramètres, Zone de danger, « Supprimer mon compte » (révocation chez Google et
+  Microsoft comprise, `lib/comptes/supprimer.ts`), cas 83 de la batterie.
+
 - Jetons chiffrés au repos : docs/JETONS-AU-REPOS.md (VER-290), docs/COFFRE.md (clé hors de la base).
 - Aucun jeton journalisé ; TLS partout ; CSP bloquante avec nonce (VER-265) ; aucune donnée Google transmise à un modèle d'IA tiers
   pour l'entraîner (clause Limited Use : page de confidentialité, VER-291).
 
 ## Reste à faire
 
-- VER-291 : pages publiques (confidentialité avec la clause Limited Use, CGU, parcours « supprimer mes données et révoquer l'accès »).
 - VER-292 : auto-évaluation CASA (OWASP ASVS) sur le Hub et correction des écarts.
 - Écran de consentement du projet : déclarer exactement la liste ci-dessus, domaines vérifiés, vidéo de démonstration par portée.
+
+## Microsoft : éditeur vérifié (VER-295)
+
+Gratuit. `scripts/microsoft-editeur.sh etat` (19/12 : aucune des deux applications du Hub n'a d'éditeur vérifié, domaine
+`robertbrunonveridian.onmicrosoft.com`). Trois pas : `domaine` (veridian.site ajouté au locataire Entra et prouvé par TXT chez
+Cloudflare), un compte Microsoft AI Cloud Partner Program ouvert par Robert avec une adresse `@veridian.site` (vérification de
+l'entreprise, il en sort un identifiant MPN), puis `publier <MPN_ID>`. Portées Microsoft demandées : `Mail.Read`, `Mail.ReadWrite`,
+`Mail.Send`, `Calendars.ReadWrite`, `Contacts.Read`, `Files.Read` (pas d'évaluation payante côté Microsoft).

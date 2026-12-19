@@ -16,6 +16,7 @@ import { demarrer, ErreurFournisseur } from '@/lib/fournisseurs/connexion';
 import { essai, lancerEssai } from '@/lib/fournisseurs/essais';
 import { APP_ADMIN, fournisseur } from '@/lib/fournisseurs/registre';
 import { getHubBaseUrl } from '@/lib/mail/oauth-cookies';
+import { couperFournisseur } from '@/lib/fournisseurs/couper';
 import { prisma } from '@/lib/prisma';
 
 export const runtime = 'nodejs';
@@ -66,7 +67,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(r, { headers: sans });
   }
 
-  const n = await prisma.fournisseurConnexion.deleteMany({ where: { tenantId: t.id, fournisseur: f.cle } });
-  await writeAuditLog(prisma, { action: 'fournisseur.deconnecte', actor: acteur, targetType: 'tenant', targetId: t.id, payload: { fournisseur: f.cle, effacees: n.count } });
-  return NextResponse.json({ effacees: n.count }, { headers: sans });
+  // VER-291 : révoqué chez le fournisseur quand il le permet, ligne et secret du coffre effacés (avant : la ligne seule).
+  const n = await couperFournisseur(prisma, t.id, f.cle);
+  await writeAuditLog(prisma, { action: 'fournisseur.deconnecte', actor: acteur, targetType: 'tenant', targetId: t.id, payload: { fournisseur: f.cle, ...n } });
+  return NextResponse.json(n, { headers: sans });
 }

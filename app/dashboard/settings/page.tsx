@@ -17,6 +17,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { DashboardPageHeader } from '@/components/dashboard/PageHeader';
 import { NomOrganisationForm } from "./NomOrganisationForm";
+import { SupprimerCompte } from "./SupprimerCompte";
 import { espaceDuCompte } from "@/lib/tenants/espace-du-compte";
 import { Settings } from 'lucide-react';
 import { getCurrentUser, userUuid } from '@/lib/auth/get-user';
@@ -183,8 +184,8 @@ export default async function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Danger Zone */}
-        <Card className="border-destructive">
+        {/* Danger Zone (VER-291 : ancre publique /dashboard/settings#supprimer, citée par la politique de confidentialité) */}
+        <Card className="border-destructive" id="supprimer">
           <CardHeader>
             <CardTitle className="text-destructive">Zone de danger</CardTitle>
             <CardDescription>
@@ -193,8 +194,20 @@ export default async function SettingsPage() {
           </CardHeader>
           <CardContent>
             <p className="text-sm text-muted-foreground mb-4">
-              Pour supprimer votre compte, contactez notre support.
+              Supprime votre compte et vos organisations, et révoque chaque
+              accès que vous avez donné (Google, Microsoft, Gmail, services
+              reliés). Vous pouvez aussi retirer l&apos;accès de Veridian
+              depuis{' '}
+              <a href="https://myaccount.google.com/permissions" className="text-primary underline" target="_blank" rel="noopener noreferrer">
+                votre compte Google
+              </a>{' '}
+              ou{' '}
+              <a href="https://myapps.microsoft.com" className="text-primary underline" target="_blank" rel="noopener noreferrer">
+                votre compte Microsoft
+              </a>
+              .
             </p>
+            <SupprimerCompte email={user.email ?? ''} />
           </CardContent>
         </Card>
       </div>

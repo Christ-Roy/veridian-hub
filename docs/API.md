@@ -3,7 +3,7 @@
 > Généré par `python3 scripts/ci/api-reference.py --ecrire` depuis le code (routes, registres des deux CLI, outils de la porte MCP,
 > `cli/exemptions.tsv`). Ne pas éditer à la main : le push est refusé si ce fichier diffère de ce que l'on régénère.
 
-**230 routes** : 99 par une commande, 78 écran, 53 machine, **0 à couvrir** (dette du 15/12/2026, ne fait que baisser).
+**231 routes** : 99 par une commande, 79 écran, 53 machine, **0 à couvrir** (dette du 15/12/2026, ne fait que baisser).
 
 ## Deux CLI
 
@@ -123,6 +123,7 @@ Codes de sortie des deux : 0 fait, 1 refusé, 2 erreur ou non abouti.
 | PATCH | `/api/account/profile` | `app/api/account/profile/route.ts` | écran : nom : outil hub.nom_modifier (veridian hub nom_modifier) ; adresse : écran, preuve récente (24 h) exigée, que la porte n'a pas |
 | GET | `/api/account/recent-subscription` | `app/api/account/recent-subscription/route.ts` | écran : retour de paiement Stripe affiché après le Checkout |
 | POST | `/api/account/sessions/revoke-all` | `app/api/account/sessions/revoke-all/route.ts` | écran : se déconnecter partout : geste à l'écran ; coupe aussi la session de l'appelant, sans preuve récente côté porte |
+| POST | `/api/account/supprimer` | `app/api/account/supprimer/route.ts` | écran : supprimer son compte : geste irréversible de la personne, adresse retapée et preuve récente, jamais par un CLI ni une IA |
 | POST | `/api/admin/alerte-test` | `app/api/admin/alerte-test/route.ts` | `hub alerte-test` |
 | GET | `/api/admin/appartenance` | `app/api/admin/appartenance/route.ts` | `hub reconcile` |
 | GET | `/api/admin/audit-log` | `app/api/admin/audit-log/route.ts` | `hub audit` |

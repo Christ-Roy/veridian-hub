@@ -32,7 +32,7 @@ export const metadata: Metadata = {
  */
 export default function PrivacyPage() {
   const currentYear = new Date().getFullYear();
-  const lastUpdated = new Date('2026-12-06').toLocaleDateString('fr-FR');
+  const lastUpdated = new Date('2026-12-19').toLocaleDateString('fr-FR');
 
   return (
     <div className="container max-w-4xl py-12 px-4">
@@ -63,8 +63,8 @@ export default function PrivacyPage() {
                     <strong>Veridian</strong> (Entreprise individuelle)
                   </li>
                   <li>SIREN : 980 837 660</li>
-                  <li>SIRET : 980 837 660 00011</li>
-                  <li>Adresse : 29 Rue Lanterne, 69001 Lyon, France</li>
+                  <li>SIRET : 980 837 660 00029</li>
+                  <li>Adresse : 20 route de Brindas, 69630 Chaponost, France</li>
                   <li>
                     Contact :{' '}
                     <a
@@ -112,65 +112,122 @@ export default function PrivacyPage() {
 
                 <div>
                   <h3 className="font-semibold mb-2 text-foreground">
-                    2.2. Données collectées via OAuth Google
+                    2.2. Connexion avec Google ou Microsoft
                   </h3>
                   <p>
-                    Lorsque vous vous connectez avec votre compte Google,
-                    Veridian collecte uniquement :
-                  </p>
-                  <ul className="list-disc pl-6 space-y-1 mt-2">
-                    <li>
-                      Votre <strong>email vérifié</strong> Google (scope{' '}
-                      <code>email</code>)
-                    </li>
-                    <li>
-                      Votre <strong>nom et prénom</strong> (scope{' '}
-                      <code>profile</code>)
-                    </li>
-                    <li>
-                      Votre <strong>photo de profil publique</strong> (scope{' '}
-                      <code>profile</code>)
-                    </li>
-                    <li>
-                      Votre <strong>identifiant Google unique</strong> (scope{' '}
-                      <code>openid</code>) pour reconnecter votre compte aux
-                      futures sessions
-                    </li>
-                  </ul>
-                  <p className="mt-2">
-                    Veridian <strong>n'accède PAS</strong> à votre Gmail, Drive,
-                    Calendar, Contacts ou tout autre service Google. Les scopes
-                    demandés sont strictement limités aux informations
-                    d'identification publiques (
-                    <code>openid email profile</code>).
+                    Lorsque vous vous connectez à Veridian avec votre compte
+                    Google ou Microsoft, nous recevons uniquement votre{' '}
+                    <strong>adresse email vérifiée</strong>, votre{' '}
+                    <strong>nom</strong> et l&apos;<strong>identifiant
+                    unique</strong> de votre compte (portées{' '}
+                    <code>openid email profile</code>), pour vous reconnaître
+                    aux connexions suivantes. Aucun jeton d&apos;accès de cette
+                    connexion n&apos;est conservé.
                   </p>
                 </div>
 
-                <div>
+                <div id="services-relies">
                   <h3 className="font-semibold mb-2 text-foreground">
-                    2.3. Données collectées via OAuth Microsoft
+                    2.3. Services Google et Microsoft que vous reliez
                   </h3>
                   <p>
-                    Lorsque vous vous connectez avec votre compte Microsoft
-                    (Outlook, Hotmail, Live, ou Microsoft 365 Work/School),
-                    Veridian collecte :
+                    Si, et seulement si, vous (ou l&apos;administrateur de votre
+                    organisation) reliez un service à Veridian, nous accédons
+                    aux données de ce service pour les fonctions que vous avez
+                    choisies, et à rien d&apos;autre :
                   </p>
                   <ul className="list-disc pl-6 space-y-1 mt-2">
                     <li>
-                      Votre <strong>email vérifié</strong> Microsoft
+                      <strong>Gmail</strong> (<code>gmail.readonly</code>,{' '}
+                      <code>gmail.send</code>) et{' '}
+                      <strong>Outlook</strong> (<code>Mail.Read</code>,{' '}
+                      <code>Mail.ReadWrite</code>, <code>Mail.Send</code>) :
+                      afficher vos emails dans
+                      l&apos;application (CRM, boîte de réception) et envoyer
+                      les emails que vous écrivez depuis Veridian, en votre nom.
                     </li>
                     <li>
-                      Votre <strong>nom complet</strong>
+                      <strong>Google Agenda</strong> (
+                      <code>calendar.events.readonly</code>) et{' '}
+                      <strong>Calendrier Outlook</strong> (
+                      <code>Calendars.ReadWrite</code>) : afficher vos
+                      événements à côté de vos contacts, et créer ceux que vous
+                      planifiez depuis Veridian (Outlook seulement).
                     </li>
                     <li>
-                      Votre <strong>identifiant Microsoft Entra</strong> (Object
-                      ID) pour reconnecter votre compte
+                      <strong>Contacts Google</strong> (
+                      <code>contacts.readonly</code>) et{' '}
+                      <strong>Contacts Outlook</strong> (<code>Contacts.Read</code>) :
+                      rapprocher vos
+                      contacts de ceux du CRM.
+                    </li>
+                    <li>
+                      <strong>Google Drive</strong> (<code>drive.file</code>) :
+                      uniquement les fichiers que vous ouvrez ou créez avec
+                      Veridian ; <strong>OneDrive</strong> (<code>Files.Read</code>) :
+                      lire les fichiers qu&apos;une fonction vous propose
+                      d&apos;ouvrir.
                     </li>
                   </ul>
                   <p className="mt-2">
-                    Veridian <strong>n'accède PAS</strong> à votre Outlook,
-                    OneDrive, Teams, SharePoint ou tout autre service
-                    Microsoft. Aucun scope étendu n'est demandé.
+                    Les jetons d&apos;accès de ces services sont{' '}
+                    <strong>chiffrés au repos</strong> (AES-256-GCM, clé gardée
+                    hors de la base de données), ne sont jamais journalisés et
+                    ne sont jamais transmis à votre navigateur. Le contenu de vos
+                    emails, événements et contacts est lu au moment où vous
+                    l&apos;affichez ; il n&apos;est ni vendu, ni utilisé pour de
+                    la publicité, ni utilisé pour entraîner un modèle
+                    d&apos;intelligence artificielle. Aucune personne de Veridian
+                    ne le lit, sauf avec votre accord explicite pour un message
+                    précis, pour une raison de sécurité (enquête sur un abus) ou
+                    pour respecter la loi.
+                  </p>
+                  <p className="mt-2">
+                    Vous pouvez couper ces accès à tout moment (section{' '}
+                    <a href="#supprimer" className="text-primary underline">
+                      Supprimer vos données
+                    </a>
+                    ).
+                  </p>
+                </div>
+
+                <div id="limited-use" className="rounded-md border p-4">
+                  <h3 className="font-semibold mb-2 text-foreground">
+                    Utilisation limitée des données Google (Limited Use)
+                  </h3>
+                  <p lang="en">
+                    Veridian&apos;s use and transfer to any other app of
+                    information received from Google APIs will adhere to the{' '}
+                    <a
+                      href="https://developers.google.com/terms/api-services-user-data-policy"
+                      className="text-primary underline"
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    >
+                      Google API Services User Data Policy
+                    </a>
+                    , including the Limited Use requirements.
+                  </p>
+                  <p className="mt-2">
+                    En français : l&apos;utilisation et le transfert vers toute
+                    autre application, par Veridian, des informations reçues des
+                    API Google respectent la{' '}
+                    <a
+                      href="https://developers.google.com/terms/api-services-user-data-policy"
+                      className="text-primary underline"
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    >
+                      Règle sur les données utilisateur des services d&apos;API
+                      Google
+                    </a>
+                    , y compris les exigences d&apos;utilisation limitée. Ces
+                    données ne servent qu&apos;à fournir les fonctions visibles
+                    que vous utilisez ; elles ne sont transférées à un tiers que
+                    pour ces fonctions, pour la sécurité ou la loi, ou lors
+                    d&apos;une fusion ou acquisition avec votre accord ; elles ne
+                    servent jamais à la publicité ni à entraîner des modèles
+                    d&apos;intelligence artificielle généralistes.
                   </p>
                 </div>
 
@@ -192,7 +249,7 @@ export default function PrivacyPage() {
                     </li>
                     <li>
                       Cookies de session strictement nécessaires (Auth.js JWT,
-                      durée 90 jours)
+                      un an, prolongée à chaque visite)
                     </li>
                   </ul>
                 </div>
@@ -310,6 +367,56 @@ export default function PrivacyPage() {
                     <strong>Cookies session</strong> : 90 jours maximum
                   </li>
                 </ul>
+              </div>
+            </section>
+
+            <hr />
+
+            {/* ============================================================ */}
+            <section id="supprimer">
+              <h2 className="text-2xl font-semibold mb-4">
+                Supprimer vos données et révoquer l&apos;accès
+              </h2>
+              <div className="space-y-2 text-muted-foreground">
+                <ul className="list-disc pl-6 space-y-1">
+                  <li>
+                    <strong>Supprimer votre compte</strong> : connectez-vous,
+                    puis{' '}
+                    <Link href="/dashboard/settings#supprimer" className="text-primary underline">
+                      Paramètres, Zone de danger, « Supprimer mon compte »
+                    </Link>
+                    . Votre compte, vos organisations et leurs données dans les
+                    applications Veridian sont supprimés, et chaque accès que
+                    vous avez donné (Google, Microsoft, Gmail, services reliés)
+                    est révoqué auprès du service, immédiatement.
+                  </li>
+                  <li>
+                    <strong>Couper un seul accès</strong> : Paramètres
+                    (méthodes de connexion, envoi Gmail), ou directement depuis{' '}
+                    <a href="https://myaccount.google.com/permissions" className="text-primary underline" target="_blank" rel="noopener noreferrer">
+                      votre compte Google
+                    </a>{' '}
+                    ou{' '}
+                    <a href="https://myapps.microsoft.com" className="text-primary underline" target="_blank" rel="noopener noreferrer">
+                      votre compte Microsoft
+                    </a>
+                    . Veridian cesse alors d&apos;y accéder.
+                  </li>
+                  <li>
+                    <strong>Sans accès à votre compte</strong> : écrivez à{' '}
+                    <a href="mailto:contact@veridian.site" className="text-primary underline">
+                      contact@veridian.site
+                    </a>{' '}
+                    depuis l&apos;adresse du compte ; nous supprimons sous 30
+                    jours au plus et vous le confirmons.
+                  </li>
+                </ul>
+                <p>
+                  Les jetons d&apos;accès sont effacés à la suppression. Les
+                  journaux techniques (sans contenu de vos emails) disparaissent
+                  au terme de leur durée de conservation, et les factures sont
+                  gardées le temps exigé par la loi.
+                </p>
               </div>
             </section>
 

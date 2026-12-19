@@ -86,6 +86,7 @@ régénère `docs/API.md`). Organisation as code : `hub appliquer` (`docs/ORGANI
 - **Couper un compte en urgence** : `hub app-access <email> --app twenty|analytics|cms --enabled false`, `hub unlink <email> --app <app>`
   ou `hub delete-tenant <email> --confirm` (irréversible, propage aux apps). Membre : `hub membre retirer` ; organisation :
   `hub suspension poser` (0 coupé et relu, 1 une app n'a pas suivi ; §5.19.3). Sessions : le client les coupe.
+- **Un client veut supprimer son compte** : Paramètres, Zone de danger ; même chemin que `hub delete-tenant` (`lib/comptes/supprimer.ts`), cas 83.
 - **Cookie volé suspecté** : le client « se déconnecte partout » et change son mot de passe.
 - **Clé de `nomad/jobs/hub`** : `nomad-v acl mint var-hub`, puis `nomad-v var hub fusionner nomad/jobs/hub` (JSON en entrée, `null` retire).
   Gabarits en `noop` (11/12 : une écriture redémarrait les deux copies ensemble) : elle agit au déploiement ou par `scripts/redemarrer-roulant.sh`.
