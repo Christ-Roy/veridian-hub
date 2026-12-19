@@ -18,7 +18,7 @@ import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { getCurrentUser } from '@/lib/auth/get-user';
-import { getMailAuthUrl } from '@/lib/mail/gmail-oauth';
+import { getMailAuthUrl, langueConsentement } from '@/lib/mail/gmail-oauth';
 import {
   STATE_COOKIE,
   RETURN_COOKIE,
@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
 
   let consentUrl: string;
   try {
-    consentUrl = getMailAuthUrl(state, redirectUri);
+    consentUrl = getMailAuthUrl(state, redirectUri, langueConsentement(url.searchParams.get('hl')));
   } catch (err) {
     return NextResponse.json(
       {

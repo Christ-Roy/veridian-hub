@@ -54,9 +54,20 @@ describe('GET /api/gmail/connect', () => {
     expect(loc).toContain('client_id=client-id');
     expect(loc).toContain('access_type=offline');
     expect(loc).toContain('prompt=consent');
+    // Écran Google en anglais par défaut (vidéo de vérification, VER-296).
+    expect(new URL(loc).searchParams.get('hl')).toBe('en');
 
     const setCookie = res.headers.get('set-cookie') ?? '';
     expect(setCookie).toContain('mail-oauth-state=');
+  });
+
+  it("passe l'écran Google en français sur ?hl=fr, et ignore une langue hors liste", async () => {
+    getCurrentUserMock.mockResolvedValueOnce(sessionUser);
+    const fr = await callRoute('https://hub.staging.veridian.site/api/gmail/connect?hl=fr');
+    expect(new URL(fr.headers.get('location') ?? '').searchParams.get('hl')).toBe('fr');
+    getCurrentUserMock.mockResolvedValueOnce(sessionUser);
+    const de = await callRoute('https://hub.staging.veridian.site/api/gmail/connect?hl=de');
+    expect(new URL(de.headers.get('location') ?? '').searchParams.get('hl')).toBe('en');
   });
 
   it('preserves return param when starts with /', async () => {

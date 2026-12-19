@@ -114,16 +114,30 @@ export function getMailOAuthClient(redirectUri: string): OAuth2Client {
  *     a déjà consenti à `openid email profile` côté Client 1 sign-in, le
  *     consent fusionne plutôt que de tout réinitialiser.
  *   - `state` : opaque, vérifié par le callback (CSRF).
+ *   - `hl` : langue de l'écran Google. Anglais par défaut (Robert, 19/12 : la vidéo de vérification et les relecteurs Google
+ *     lisent « Allow », sans toucher aux réglages du compte) ; `fr` reste possible par `?hl=fr` sur /api/gmail/connect.
  */
-export function getMailAuthUrl(state: string, redirectUri: string): string {
+export const LANGUES_CONSENTEMENT = ['en', 'fr'] as const;
+export type LangueConsentement = (typeof LANGUES_CONSENTEMENT)[number];
+
+/** Langue demandée si elle est dans la liste, sinon l'anglais. */
+export function langueConsentement(demande: string | null | undefined): LangueConsentement {
+  return (LANGUES_CONSENTEMENT as readonly string[]).includes(demande ?? '') ? (demande as LangueConsentement) : 'en';
+}
+
+export function getMailAuthUrl(state: string, redirectUri: string, langue: LangueConsentement = 'en'): string {
   const client = getMailOAuthClient(redirectUri);
-  return client.generateAuthUrl({
-    access_type: 'offline',
-    prompt: 'consent',
-    include_granted_scopes: true,
-    scope: [...GMAIL_SEND_SCOPES],
-    state,
-  });
+  const url = new URL(
+    client.generateAuthUrl({
+      access_type: 'offline',
+      prompt: 'consent',
+      include_granted_scopes: true,
+      scope: [...GMAIL_SEND_SCOPES],
+      state,
+    }),
+  );
+  url.searchParams.set('hl', langue);
+  return url.toString();
 }
 
 /**

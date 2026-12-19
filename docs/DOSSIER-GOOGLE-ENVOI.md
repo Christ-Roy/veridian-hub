@@ -67,10 +67,36 @@ montage ffmpeg par la session Hub sous `lourd`, sous-titres anglais incrustés q
 | 3:10 à 3:30 | **prise de Robert** | Déconnexion de la boîte dans le CRM, puis https://myaccount.google.com/permissions : Veridian n'y est plus | « Disconnecting revokes access at Google; tokens are deleted » |
 | 3:30 à 3:40 | carton (Hub) | Rappel : aucune lecture, jetons chiffrés, Limited Use | « No mailbox reading. Tokens encrypted at rest. Google API Services User Data Policy, Limited Use » |
 
-La prise de Robert est UNE seule séquence (0:55 à 3:30), découpée au montage ; il suit le tableau, sans parler. Condition : le bouton
-« Connecter Gmail » du CRM servi en prod sur le client 493… (session CRM).
+### La prise de Robert : étapes jouées par la parente (Robert, 19/12 : « je veux juste avoir à filmer la connexion OAuth »)
 
-Hébergement : YouTube non répertoriée (ou Drive partagé « toute personne disposant du lien »).
+La parente pilote le Chrome de Robert sur rbt (Claude in Chrome, ses sessions déjà ouvertes) ; l'enregistreur d'écran de rbt tourne de
+l'étape 0 à l'étape 12 sans coupure, le montage découpe. **Robert ne fait qu'une chose : le clic « Allow » (étape 5).** Aucun agent ne
+saisit un mot de passe ni ne consent. Les durées sont le temps à l'écran à tenir (pause immobile), pas un plafond.
+
+| # | Action (parente) | URL ou élément | À l'écran, tenir |
+|---|---|---|---|
+| 0 | Fenêtre Chrome plein écran 1920 × 1080, onglets privés fermés, zoom 100 %, enregistreur lancé | | 3 s |
+| 1 | Ouvrir le CRM, espace Veridian de Robert | https://crm.app.veridian.site | 5 s |
+| 2 | Ouvrir le contact de test (Personnes → « Test Recipient ») | fiche du contact | 5 s |
+| 3 | « Nouveau message » → menu → **« Relier une boîte Gmail »** : la fenêtre surgissante 520 × 720 s'ouvre sur le Hub, qui renvoie vers Google | `…/api/gmail/connect?return=…` puis `accounts.google.com` | 3 s |
+| 4 | Google « Choose an account » : choisir **r.brunon@veridian.site** (la parente clique la ligne ; aucun mot de passe si la session Google est ouverte, sinon Robert le tape lui-même) | | 4 s |
+| 5 | Écran de consentement **en anglais** (`hl=en` posé par le Hub) : survoler la ligne « Send email on your behalf », montrer la barre d'adresse de la fenêtre (`client_id=493229977035-…`, `scope=…gmail.send`), puis **Robert clique « Allow »** | | 10 s avant le clic |
+| 6 | La fenêtre se ferme seule ; message « Boîte Gmail reliée » dans le CRM | | 4 s |
+| 7 | Écrire au contact de test : « Envoyer depuis » = r.brunon@veridian.site, objet « Veridian test message », corps d'une ligne ; **Envoyer** | compositeur du CRM | 8 s |
+| 8 | Ouvrir la boîte du destinataire de test, afficher le message reçu et son expéditeur | webmail du destinataire | 6 s |
+| 9 | Ouvrir Gmail de r.brunon@veridian.site, dossier **Sent** : le message y est | https://mail.google.com/mail/u/?authuser=r.brunon@veridian.site#sent | 5 s |
+| 10 | Déconnecter la boîte : bouton **Déconnecter** (confirmer la boîte de dialogue) | https://app.veridian.site/dashboard/settings/mail | 5 s |
+| 11 | Montrer que Veridian n'a plus d'accès chez Google | https://myaccount.google.com/permissions?authuser=r.brunon@veridian.site | 6 s |
+| 12 | Arrêter l'enregistreur, rendre le fichier brut à la session Hub (chemin sur rbt) | | |
+
+Conditions avant de tourner :
+- le CRM sert le bouton « Relier une boîte Gmail » en prod, éprouvé jusqu'à l'écran Google par la session Hub (« prêt pour la prise ») ;
+- aucune boîte r.brunon@veridian.site déjà reliée (sinon l'écran saute) : `GET /api/mail/gmail/comptes` vide ;
+- un contact « Test Recipient » dans le CRM dont l'adresse est une boîte de test ouverte dans un onglet (ni la boîte perso de Robert ni
+  un client) ;
+- au montage, l'écran « Choose an account » est flouté sauf la ligne choisie (les autres comptes de Robert n'apparaissent pas en clair).
+
+Hébergement (Robert, 19/12) : Google Drive Veridian, dossier « Verification Google », partage « toute personne disposant du lien ».
 
 Recette déjà faite (19/12, staging) : `scripts/recette-consentement-gmail.mjs` mène du Hub à l'écran Google ; projet lu dans l'URL
 493229977035, scopes exactement `openid email profile gmail.send`.
@@ -79,7 +105,6 @@ Recette déjà faite (19/12, staging) : `scripts/recette-consentement-gmail.mjs`
 
 - **Robert ou la parente** : créer le projet neuf, son écran de consentement et son client (console Google) ; déposer l'identifiant et le
   secret dans le coffre.
-- **Robert** : la vidéo demande une vraie connexion Google et le clic « Allow » sur son compte ; aucun agent ne saisit son mot de passe ni
-  ne consent à sa place. Un compte Hub doit exister à l'adresse Google reliée (le Hub refuse un Gmail d'une autre adresse) : aujourd'hui
-  il existe pour r.brunon@veridian.site depuis le 19/12 (`provisionne_max`, invitation envoyée dans sa boîte).
+- **Robert** : le seul clic « Allow » de la prise (étape 5) ; aucun agent ne saisit son mot de passe ni ne consent à sa place. Le Hub
+  n'exige plus que la boîte Gmail ait la même adresse que le compte Veridian (19/12) : la boîte reliée appartient au compte connecté.
 - **Relecteur Google** : son adresse reçoit l'accès (compte de test sans double authentification, ou invitation) avant le dépôt.

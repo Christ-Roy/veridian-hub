@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   getMailOAuthClient,
   getMailAuthUrl,
+  langueConsentement,
   normalizeTokens,
   scopeIncludesGmailSend,
   GMAIL_SEND_SCOPES,
@@ -85,6 +86,14 @@ describe('getMailAuthUrl', () => {
     const parsed = new URL(url);
     expect(parsed.searchParams.get('access_type')).toBe('offline');
     expect(parsed.searchParams.get('prompt')).toBe('consent');
+  });
+
+  it("affiche l'écran Google en anglais par défaut, en français seulement sur demande", () => {
+    expect(new URL(getMailAuthUrl('s', REDIRECT)).searchParams.get('hl')).toBe('en');
+    expect(new URL(getMailAuthUrl('s', REDIRECT, 'fr')).searchParams.get('hl')).toBe('fr');
+    expect(langueConsentement('de')).toBe('en');
+    expect(langueConsentement(null)).toBe('en');
+    expect(langueConsentement('fr')).toBe('fr');
   });
 
   it('propagates state opaque', () => {
