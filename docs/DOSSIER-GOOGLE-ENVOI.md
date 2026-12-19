@@ -46,17 +46,29 @@ des destinataires consentants (RGPD), sans liste achetée, avec désinscription,
 > receive their messages (GDPR), forbid purchased or rented lists, require a one-click unsubscribe in every campaign, and let us suspend
 > any sending profile on complaints or abnormal spam reports.
 
-## Vidéo de démonstration (scénario, une seule prise, navigateur en anglais)
+## Vidéo de démonstration : scénario minute par minute (navigateur en anglais, 1920 × 1080)
 
-Elle ne se tourne qu'une fois le bouton « Connecter Gmail » du CRM servi sur ce client : elle doit montrer l'usage réel.
+Robert, 19/12 : les agents font la vidéo ; Robert ne filme que ce qui exige ses mots de passe (sa session Veridian, le consentement
+Google, sa boîte Gmail). Prise de Robert sur rbt (enregistreur « VeridianCapture » de la parente, MKV), le reste en navigateur automatisé,
+montage ffmpeg par la session Hub sous `lourd`, sous-titres anglais incrustés qui nomment la portée au moment où elle sert.
 
-1. https://veridian.site : section « La plateforme Veridian », lien vers la politique.
-2. Robert se connecte au CRM avec son compte Veridian (robert.brunon@veridian.site), ouvre un contact, bouton « Connecter Gmail ».
-3. Fenêtre de consentement Google, **en anglais**, sur la boîte r.brunon@veridian.site (utilisatrice de test) : la barre d'adresse
-   montre `client_id=493229977035-…` ; on montre les autorisations (l'identité et « Send email on your behalf »), puis **Allow**.
-4. Retour au contact : « Gmail relié : r.brunon@veridian.site ». Robert écrit un message à un contact de test et l'envoie.
-5. La boîte du contact de test : le message reçu, expéditeur r.brunon@veridian.site ; puis le dossier « Envoyés » de cette boîte.
-6. Révocation : déconnexion de la boîte, puis https://myaccount.google.com/permissions où Veridian n'apparaît plus.
+| Temps | Source | Ce qu'on voit | Sous-titre anglais |
+|---|---|---|---|
+| 0:00 à 0:10 | carton (Hub) | Titre, nom « Veridian », projet 493229977035, portée demandée | « Veridian: Gmail send-only integration. Requested scope: gmail.send » |
+| 0:10 à 0:30 | automatisé (Hub) | https://veridian.site, défilement jusqu'à « La plateforme Veridian » | « Public homepage: what Veridian does and why it asks for Gmail » |
+| 0:30 à 0:45 | automatisé (Hub) | https://veridian.site/confidentialite#donnees-google puis #limited-use | « Privacy policy: Google data use and the Limited Use disclosure » |
+| 0:45 à 0:55 | automatisé (Hub) | https://app.veridian.site/terms#envoi-emails | « Terms: users may only email contacts who agreed to receive messages » |
+| 0:55 à 1:15 | **prise de Robert** | Connexion à Veridian (robert.brunon@veridian.site), ouverture du CRM, d'un contact de test | « The user signs in to the Veridian CRM » |
+| 1:15 à 1:25 | **prise de Robert** | Bouton « Connecter Gmail » : fenêtre surgissante | « The user chooses to send from their own Gmail » |
+| 1:25 à 2:05 | **prise de Robert** | Choix de la boîte r.brunon@veridian.site ; écran de consentement EN ANGLAIS ; on montre la barre d'adresse (`client_id=493229977035-…`) et la ligne « Send email on your behalf » ; **Allow** | « OAuth consent: client 493229977035. Scope gmail.send: send email on the user's behalf. The mailbox is never read » |
+| 2:05 à 2:15 | **prise de Robert** | Retour au CRM : « Gmail relié : r.brunon@veridian.site » | « The connected mailbox is shown before any sending » |
+| 2:15 à 2:45 | **prise de Robert** | Message écrit à un contact de test, envoyé | « gmail.send is used here: users.messages.send, one recipient, sent by the user » |
+| 2:45 à 3:10 | **prise de Robert** | La boîte du contact de test : le message reçu ; puis « Sent » de r.brunon@veridian.site | « The message arrives from the user's own address and appears in their Sent folder » |
+| 3:10 à 3:30 | **prise de Robert** | Déconnexion de la boîte dans le CRM, puis https://myaccount.google.com/permissions : Veridian n'y est plus | « Disconnecting revokes access at Google; tokens are deleted » |
+| 3:30 à 3:40 | carton (Hub) | Rappel : aucune lecture, jetons chiffrés, Limited Use | « No mailbox reading. Tokens encrypted at rest. Google API Services User Data Policy, Limited Use » |
+
+La prise de Robert est UNE seule séquence (0:55 à 3:30), découpée au montage ; il suit le tableau, sans parler. Condition : le bouton
+« Connecter Gmail » du CRM servi en prod sur le client 493… (session CRM).
 
 Hébergement : YouTube non répertoriée (ou Drive partagé « toute personne disposant du lien »).
 
